@@ -125,7 +125,8 @@ Rules for audit records:
 - Dependabot for Python, npm and GitHub Actions.
 - CI: `ruff`, `mypy`, `pytest`, `pip-audit`, `eslint`, `tsc`, `vitest`, `npm audit`
   (high+), `gitleaks`.
-- GitHub Actions use pinned versions and least-privilege `permissions:`.
+- GitHub Actions use pinned major versions (kept current by Dependabot) and least-privilege `permissions:`.
+- Containers run as non-root with dropped capabilities; MongoDB is never published to the host (see [architecture §7](architecture.md#7-deployment-local-docker)).
 - Branch protection on `main` (required PR + passing CI) once CI is green.
 
 ## 10. Security testing

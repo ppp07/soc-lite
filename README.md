@@ -15,7 +15,7 @@ dashboard with live updates.
 
 ## Project status
 
-🚧 **In development. Day 3 of 30: architecture, backend scaffold and frontend foundation.**
+🚧 **In development. Day 4 of 30: architecture, backend scaffold, frontend foundation, Docker and CI.**
 Track progress in the [roadmap](docs/roadmap.md).
 
 ## Features (planned)
@@ -82,9 +82,17 @@ Full details: [docs/architecture.md](docs/architecture.md).
 
 ## Getting started
 
-Backend and frontend setup commands are in the [developer guide](docs/development.md).
-Full installation instructions will be added as Docker Compose lands (Day 4).
-Planned prerequisites: Docker, Python 3.12+ with `uv`, Node.js 22.22+.
+Prerequisites: Docker with Compose v2 (full stack), Python 3.12+ with `uv` and Node.js 22.22+
+(native development).
+
+```bash
+cp .env.example .env              # then set MONGO_INITDB_ROOT_PASSWORD in .env
+docker compose up --build         # UI at http://localhost:8080
+```
+
+Only the web UI is published, on `127.0.0.1`; MongoDB is never exposed to the host. Native
+development commands, Docker details and troubleshooting are in the
+[developer guide](docs/development.md).
 
 ## Contributing
 

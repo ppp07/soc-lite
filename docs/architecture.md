@@ -225,11 +225,23 @@ client, and a dashboard built on clearly labelled simulated data.
 - Alerts, incidents, events, rules, response, ML, audit and administration pages
   (Days 14–29); today they are placeholders.
 
-## 7. Deployment (development)
+## 7. Deployment (local Docker)
 
-`docker-compose.yml` will run three services: `mongo` (auth enabled, least-privilege
-app user), `backend` (uvicorn), and `frontend` (Vite dev server). Configuration comes
-from environment variables; `.env.example` documents them with placeholders.
+`docker-compose.yml` runs three services:
+
+| Service | Image | Notes |
+|---|---|---|
+| `mongo` | `mongo:8` | Authentication enabled, named volume `mongo-data`, **no published port**, internal-only network. Not used by the application yet. |
+| `backend` | `backend/Dockerfile` (python slim, uv-resolved venv) | Non-root (UID 10001), read-only root filesystem, all capabilities dropped. Reachable only through the frontend proxy. |
+| `frontend` | `frontend/Dockerfile` (Node build, unprivileged nginx) | Non-root, port 8080 published on `127.0.0.1` only. Serves the SPA with `index.html` fallback and proxies `/api/` and `/health` to the backend. |
+
+The browser talks to a single origin (nginx), so no CORS round-trip is needed and the
+backend URL never appears in the public bundle. Networks: `data` (internal; mongo and
+backend) and `web` (backend and frontend). Start-up order is enforced with health checks
+(`mongo` → `backend` → `frontend`). Configuration comes from environment variables;
+`.env.example` documents them with placeholders. TLS termination and a hosted production
+deployment are out of scope for now; the backend's production mode (https-only CORS)
+is intended for that stage.
 
 ## 8. Architecture decision records
 
