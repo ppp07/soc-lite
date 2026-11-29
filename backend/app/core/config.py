@@ -4,13 +4,17 @@ All settings are read from ``SOC_*`` environment variables (or a local, git-igno
 ``.env`` file). Secrets must never have defaults committed to the repository.
 """
 
+import secrets
 from enum import StrEnum
 from functools import lru_cache
+from ipaddress import IPv4Network, IPv6Network, ip_network
 from typing import Annotated, Self
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+MIN_JWT_SECRET_LENGTH = 32
 
 
 class Environment(StrEnum):
@@ -67,11 +71,54 @@ class Settings(BaseSettings):
     )
     cors_max_age_seconds: int = Field(default=600, ge=0, le=86400)
 
+    # --- MongoDB -------------------------------------------------------------------------
+    # Full connection string for the least-privilege application user (never the root
+    # account). Optional in development/test so the API can start without a database;
+    # required, with credentials, in production.
+    mongodb_uri: SecretStr | None = None
+    # Optional separate credentials, passed to the driver as-is. Prefer these to embedding
+    # them in the URI: no percent-encoding is needed, so any password character works.
+    mongodb_username: str | None = Field(default=None, min_length=1)
+    mongodb_password: SecretStr | None = None
+    mongodb_db: str = Field(default="soclite", pattern=r"^[A-Za-z0-9_-]{1,63}$")
+    mongodb_timeout_ms: int = Field(default=3000, ge=100, le=60000)
+
+    # --- Authentication ------------------------------------------------------------------
+    # HMAC signing key for access tokens. No default: development/test get an ephemeral
+    # random key (tokens die on restart); production refuses to start without one.
+    jwt_secret: SecretStr | None = None
+    jwt_issuer: str = "soc-lite"
+    jwt_audience: str = "soc-lite-api"
+    access_token_ttl_minutes: int = Field(default=15, ge=1, le=60)
+
+    # Reverse proxies whose X-Forwarded-For header is trusted (comma-separated CIDRs). Empty =
+    # never trust the header (the socket peer address is the client). Set this when running
+    # behind nginx/a load balancer, otherwise every client appears as the proxy address.
+    trusted_proxies: Annotated[list[IPv4Network | IPv6Network], NoDecode] = Field(
+        default_factory=list
+    )
+
+    # --- Ingestion limits ----------------------------------------------------------------
+    ingest_max_body_bytes: int = Field(default=1_048_576, ge=1024, le=10_485_760)
+    ingest_max_batch_size: int = Field(default=500, ge=1, le=5000)
+    ingest_rate_limit_per_minute: int = Field(default=600, ge=1)  # per API key (events)
+    login_rate_limit_per_minute: int = Field(default=10, ge=1)  # per client IP
+    login_max_failures: int = Field(default=5, ge=1)  # account lockout threshold
+    login_lockout_minutes: int = Field(default=15, ge=1)
+    event_retention_days: int = Field(default=30, ge=0)  # 0 disables the TTL index
+
     @field_validator("cors_allowed_origins", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:
         if isinstance(value, str):
             return [item for item in (part.strip() for part in value.split(",")) if item]
+        return value
+
+    @field_validator("trusted_proxies", mode="before")
+    @classmethod
+    def _parse_trusted_proxies(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [ip_network(p.strip(), strict=False) for p in value.split(",") if p.strip()]
         return value
 
     @field_validator("cors_allowed_origins")
@@ -93,10 +140,49 @@ class Settings(BaseSettings):
             if self.debug:
                 msg = "SOC_DEBUG must be false in production"
                 raise ValueError(msg)
+            uri = self.mongodb_uri.get_secret_value() if self.mongodb_uri else ""
+            separate = bool(self.mongodb_username and self.mongodb_password)
+            if not uri.startswith(("mongodb://", "mongodb+srv://")) or not ("@" in uri or separate):
+                msg = (
+                    "SOC_MONGODB_URI with credentials (in the URI, or via SOC_MONGODB_USERNAME "
+                    "and SOC_MONGODB_PASSWORD) is required in production"
+                )
+                raise ValueError(msg)
+            secret = self.jwt_secret.get_secret_value() if self.jwt_secret else ""
+            if len(secret) < MIN_JWT_SECRET_LENGTH or secret.lower().startswith("change"):
+                msg = (
+                    f"SOC_JWT_SECRET must be a random value of at least "
+                    f"{MIN_JWT_SECRET_LENGTH} characters in production"
+                )
+                raise ValueError(msg)
             insecure = [o for o in self.cors_allowed_origins if not o.startswith("https://")]
             if insecure:
                 msg = f"production CORS origins must use https: {insecure}"
                 raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _mongodb_credentials_pair(self) -> Self:
+        if bool(self.mongodb_username) != bool(self.mongodb_password):
+            msg = "SOC_MONGODB_USERNAME and SOC_MONGODB_PASSWORD must be set together"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _ingest_limits_consistent(self) -> Self:
+        if self.ingest_rate_limit_per_minute < self.ingest_max_batch_size:
+            msg = "SOC_INGEST_RATE_LIMIT_PER_MINUTE must be >= SOC_INGEST_MAX_BATCH_SIZE"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _jwt_secret_policy(self) -> Self:
+        if self.jwt_secret is None:
+            # Ephemeral per-process key (non-production only; production is rejected above).
+            self.jwt_secret = SecretStr(secrets.token_urlsafe(48))
+        elif len(self.jwt_secret.get_secret_value()) < MIN_JWT_SECRET_LENGTH:
+            msg = f"SOC_JWT_SECRET must be at least {MIN_JWT_SECRET_LENGTH} characters"
+            raise ValueError(msg)
         return self
 
     @property

@@ -1,0 +1,173 @@
+import asyncio
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from app.common.ids import parse_object_id
+from app.core.errors import ConflictError, NotFoundError, ValidationFailedError
+from app.core.security import hash_password_async, validate_password_policy
+from app.db.client import Document
+from app.modules.audit.schemas import AuditAction, AuditOutcome
+from app.modules.audit.service import AuditService
+from app.modules.users.repository import UsersRepository
+from app.modules.users.schemas import Role, UserCreate, UserRecord, UserUpdate
+
+
+class UsersService:
+    def __init__(
+        self,
+        repository: UsersRepository,
+        audit: AuditService,
+        admin_lock: asyncio.Lock | None = None,
+    ) -> None:
+        self._repository = repository
+        self._audit = audit
+        # Serializes guard+update so concurrent requests in this process can't race past the
+        # last-admin check. Other processes are covered by the post-update verification.
+        self._admin_lock = admin_lock or asyncio.Lock()
+
+    async def create_user(
+        self, data: UserCreate, *, actor: UserRecord | None, ip: str | None, request_id: str | None
+    ) -> UserRecord:
+        try:
+            validate_password_policy(data.password, username=data.username)
+        except ValueError as exc:
+            raise ValidationFailedError(str(exc)) from None
+        user = await self._repository.create(
+            email=str(data.email),
+            username=data.username,
+            password_hash=await hash_password_async(data.password),
+            role=data.role,
+        )
+        await self._audit.record(
+            AuditAction.USER_CREATE if actor else AuditAction.SYSTEM_BOOTSTRAP_ADMIN,
+            AuditOutcome.SUCCESS,
+            actor_id=actor.id if actor else None,
+            actor_role=actor.role.value if actor else None,
+            target_type="user",
+            target_id=user.id,
+            ip=ip,
+            request_id=request_id,
+            details={"role": user.role.value, "username": user.username},
+        )
+        return user
+
+    async def get_user(self, user_id: str) -> UserRecord:
+        user = await self._repository.get_by_id(parse_object_id(user_id))
+        if user is None:
+            raise NotFoundError
+        return user
+
+    async def get_active_user(self, user_id: str) -> UserRecord | None:
+        """For token validation: None when missing, malformed or deactivated."""
+        try:
+            user = await self._repository.get_by_id(parse_object_id(user_id))
+        except NotFoundError:
+            return None
+        return user if user and user.is_active else None
+
+    async def list_users(self) -> list[UserRecord]:
+        return await self._repository.list_all()
+
+    async def update_user(
+        self,
+        user_id: str,
+        data: UserUpdate,
+        *,
+        actor: UserRecord,
+        ip: str | None,
+        request_id: str | None,
+    ) -> UserRecord:
+        target = await self.get_user(user_id)
+        changes: Document = {}
+        events: list[tuple[AuditAction, dict[str, Any]]] = []
+
+        if data.role is not None and data.role != target.role:
+            changes["role"] = data.role.value
+            events.append(
+                (AuditAction.USER_ROLE_CHANGE, {"from": target.role.value, "to": data.role.value})
+            )
+        if data.is_active is not None and data.is_active != target.is_active:
+            changes["is_active"] = data.is_active
+            # Either direction invalidates tokens issued before now: a deactivated-then-
+            # reactivated account must not resurrect old tokens.
+            changes["tokens_valid_from"] = datetime.now(UTC)
+            events.append(
+                (
+                    AuditAction.USER_DEACTIVATE
+                    if not data.is_active
+                    else AuditAction.USER_REACTIVATE,
+                    {},
+                )
+            )
+        if data.password is not None:
+            try:
+                validate_password_policy(data.password, username=target.username)
+            except ValueError as exc:
+                raise ValidationFailedError(str(exc)) from None
+            changes["password_hash"] = await hash_password_async(data.password)
+            changes["tokens_valid_from"] = datetime.now(UTC)
+            changes["failed_login_count"] = 0
+            changes["locked_until"] = None
+            events.append((AuditAction.USER_PASSWORD_CHANGE, {}))
+
+        async with self._admin_lock:
+            # Guard rails: an admin cannot lock themselves out or remove the last administrator.
+            if target.id == actor.id and (
+                ("role" in changes and target.role is Role.ADMIN)
+                or changes.get("is_active") is False
+            ):
+                raise ConflictError("You cannot demote or deactivate your own account.")
+            # Only a change to an *active* admin can reduce the number of active admins.
+            removes_admin = (
+                target.role is Role.ADMIN
+                and target.is_active
+                and (
+                    changes.get("role") not in (None, Role.ADMIN.value)
+                    or changes.get("is_active") is False
+                )
+            )
+            if removes_admin and await self._repository.count_active_admins() <= 1:
+                raise ConflictError("At least one active administrator must remain.")
+
+            if not changes:
+                return target
+            object_id = parse_object_id(user_id)
+            updated = await self._repository.update(object_id, changes)
+            if updated is None:
+                raise NotFoundError
+            if removes_admin and await self._repository.count_active_admins() == 0:
+                # Lost a race with a concurrent demotion/deactivation: undo this change so the
+                # system never ends up without an administrator (fails safe, may reject both).
+                await self._repository.update(
+                    object_id, {"role": target.role.value, "is_active": target.is_active}
+                )
+                raise ConflictError("At least one active administrator must remain.")
+        for action, details in events or [(AuditAction.USER_UPDATE, {})]:
+            await self._audit.record(
+                action,
+                AuditOutcome.SUCCESS,
+                actor_id=actor.id,
+                actor_role=actor.role.value,
+                target_type="user",
+                target_id=target.id,
+                ip=ip,
+                request_id=request_id,
+                details=details,
+            )
+        return updated
+
+    async def find_by_username(self, username: str) -> UserRecord | None:
+        return await self._repository.get_by_username(username.strip().lower())
+
+    async def register_failed_login(
+        self, user: UserRecord, *, lock_after: int, lock_minutes: int
+    ) -> bool:
+        """Count a failed login; True when this failure locked the account."""
+        return await self._repository.register_failed_login(
+            parse_object_id(user.id),
+            lock_after=lock_after,
+            lock_until=datetime.now(UTC) + timedelta(minutes=lock_minutes),
+        )
+
+    async def register_successful_login(self, user: UserRecord) -> None:
+        await self._repository.register_successful_login(parse_object_id(user.id))

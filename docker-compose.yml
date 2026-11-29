@@ -15,8 +15,14 @@ services:
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:?set MONGO_INITDB_ROOT_USERNAME in .env}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:?set MONGO_INITDB_ROOT_PASSWORD in .env}
+      # Least-privilege application account (readWrite on one database), created by the
+      # init script on first start. The backend uses this, never the root account.
+      MONGO_APP_USERNAME: ${MONGO_APP_USERNAME:?set MONGO_APP_USERNAME in .env}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?set MONGO_APP_PASSWORD in .env}
+      MONGO_APP_DB: ${MONGO_APP_DB:-soclite}
     volumes:
       - mongo-data:/data/db
+      - ./docker/mongo/create-app-user.js:/docker-entrypoint-initdb.d/10-create-app-user.js:ro
     networks: [data]
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
@@ -34,15 +40,25 @@ services:
       context: ./backend
     image: soc-lite-backend:local
     restart: unless-stopped
-    # Only non-secret SOC_* settings are read here; Mongo credentials are deliberately not
-    # passed to the backend until it actually uses the database.
+    # The backend receives the least-privilege app-user URI and its own signing secret. The
+    # MongoDB root credentials are never passed to it.
     environment:
+      # Credentials are passed separately (not embedded in the URI) so the password needs no
+      # URL-encoding.
+      SOC_MONGODB_URI: mongodb://mongo:27017/${MONGO_APP_DB:-soclite}?authSource=${MONGO_APP_DB:-soclite}
+      SOC_MONGODB_USERNAME: ${MONGO_APP_USERNAME}
+      SOC_MONGODB_PASSWORD: ${MONGO_APP_PASSWORD}
+      SOC_MONGODB_DB: ${MONGO_APP_DB:-soclite}
+      SOC_JWT_SECRET: ${SOC_JWT_SECRET:?set SOC_JWT_SECRET in .env (openssl rand -base64 48)}
       SOC_APP_NAME: ${SOC_APP_NAME:-SOC-Lite}
       SOC_ENVIRONMENT: ${SOC_ENVIRONMENT:-development}
       SOC_DEBUG: ${SOC_DEBUG:-false}
       SOC_LOG_LEVEL: ${SOC_LOG_LEVEL:-INFO}
       SOC_LOG_JSON: ${SOC_LOG_JSON:-true}
       SOC_CORS_ALLOWED_ORIGINS: ${SOC_CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+      # nginx (the only client of the backend, on the private `web` network) sets
+      # X-Forwarded-For; trust it only from private address ranges.
+      SOC_TRUSTED_PROXIES: ${SOC_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
     depends_on:
       mongo:
         condition: service_healthy

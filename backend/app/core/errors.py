@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from pymongo.errors import PyMongoError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.request_id import REQUEST_ID_HEADER, get_request_id, new_request_id
@@ -64,6 +65,37 @@ class PermissionDeniedError(AppError):
     title = "Permission denied"
 
 
+class UnauthorizedError(AppError):
+    """401. Always sent with a ``WWW-Authenticate`` challenge by the handler."""
+
+    status_code = HTTPStatus.UNAUTHORIZED
+    problem_slug = "unauthorized"
+    title = "Authentication required"
+    challenge = "Bearer"
+
+
+class ServiceUnavailableError(AppError):
+    status_code = HTTPStatus.SERVICE_UNAVAILABLE
+    problem_slug = "service-unavailable"
+    title = "Service unavailable"
+
+
+class PayloadTooLargeError(AppError):
+    status_code = HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+    problem_slug = "payload-too-large"
+    title = "Payload too large"
+
+
+class TooManyRequestsError(AppError):
+    status_code = HTTPStatus.TOO_MANY_REQUESTS
+    problem_slug = "rate-limited"
+    title = "Too many requests"
+
+    def __init__(self, detail: str | None = None, *, retry_after: int = 1) -> None:
+        super().__init__(detail)
+        self.retry_after = retry_after
+
+
 class ValidationFailedError(AppError):
     status_code = HTTPStatus.UNPROCESSABLE_ENTITY
     problem_slug = "validation-error"
@@ -102,12 +134,18 @@ def problem_response(
 
 async def _handle_app_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, AppError)  # noqa: S101 - narrowing for the type checker
+    headers: dict[str, str] = {}
+    if isinstance(exc, UnauthorizedError):
+        headers["WWW-Authenticate"] = exc.challenge
+    if isinstance(exc, TooManyRequestsError):
+        headers["Retry-After"] = str(exc.retry_after)
     return problem_response(
         request,
         status_code=exc.status_code,
         slug=exc.problem_slug,
         title=exc.title,
         detail=exc.detail,
+        headers=headers or None,
     )
 
 
@@ -143,6 +181,19 @@ async def _handle_validation_error(request: Request, exc: Exception) -> JSONResp
     )
 
 
+async def _handle_database_error(request: Request, exc: Exception) -> JSONResponse:
+    # Driver errors can contain hostnames; log server-side, return nothing specific.
+    _logger.error("request.database_error", path=request.url.path, exc_info=exc)
+    return problem_response(
+        request,
+        status_code=HTTPStatus.SERVICE_UNAVAILABLE,
+        slug="service-unavailable",
+        title="Service unavailable",
+        detail="The database is temporarily unavailable.",
+        headers={"Retry-After": "5"},
+    )
+
+
 async def _handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
     _logger.error(
         "request.unhandled_exception",
@@ -163,4 +214,5 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AppError, _handle_app_error)
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(RequestValidationError, _handle_validation_error)
+    app.add_exception_handler(PyMongoError, _handle_database_error)
     app.add_exception_handler(Exception, _handle_unexpected)

@@ -13,8 +13,8 @@ Legend: ☐ planned · ◐ in progress (implemented, awaiting merge) · ☑ merg
 | 2 | `chore/backend-scaffold` | FastAPI app factory, settings, structured logging, problem+json errors, `/health`, pytest, ruff, mypy, uv | ◐ |
 | 3 | `feat/frontend-foundation` | Vite + React + TS + Tailwind design tokens (light editorial theme), routing, layout shell, base UI, API client (React Query + Zod), sample-data dashboard, ESLint/Prettier, Vitest | ◐ |
 | 4 | `chore/docker-ci` | docker-compose (Mongo with auth), GitHub Actions CI, gitleaks, pip-audit, npm audit, Dependabot; **enable branch protection once CI passes** | ◐ |
-| 5 | `feat/db-layer` | Mongo client (PyMongo async), index bootstrap, repository base, test fixtures | ☐ |
-| 6–7 | `feat/auth` | Users, Argon2id, JWT + rotating refresh, RBAC, rate limiting, lockout, **audit module**, security tests | ☐ |
+| 5 | `feat/backend-core` | Mongo client (PyMongo async), index bootstrap, test fixtures, users, Argon2id, JWT, RBAC, basic audit, API-key ingestion, event storage and search (see [ADR-0008](adr/0008-day5-backend-core-decisions.md)) | ◐ |
+| 6–7 | `feat/auth` | Rotating refresh tokens, logout, audit read API (the rest of the original scope shipped on Day 5) | ☐ |
 
 ## Week 2: Data pipeline
 

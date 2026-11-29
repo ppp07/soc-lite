@@ -10,10 +10,15 @@ dependencies = [
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
     "structlog>=24.4",
+    "pymongo>=4.13",
+    "pwdlib[argon2]>=0.2",
+    "pyjwt>=2.9",
+    "email-validator>=2.2",
 ]
 
 [dependency-groups]
 dev = [
+    "anyio>=4.16.0",
     "httpx2>=2.16.2",
     "mypy>=1.13",
     "pytest>=8.3",
@@ -32,6 +37,7 @@ packages = ["app"]
 minversion = "8.0"
 testpaths = ["tests"]
 addopts = "-ra --strict-markers --strict-config"
+markers = ["mongo: needs a real MongoDB (set TEST_MONGODB_URI); skipped when unset"]
 filterwarnings = ["error"]
 
 [tool.coverage.run]
@@ -62,7 +68,7 @@ select = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]  # asserts are expected in tests
+"tests/**" = ["S101", "S105", "S106"]  # asserts and throwaway test credentials
 
 [tool.mypy]
 python_version = "3.12"

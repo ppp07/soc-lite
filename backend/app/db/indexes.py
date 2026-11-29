@@ -1,0 +1,84 @@
+"""Idempotent index bootstrap for every collection (run at startup).
+
+Creating an index that already exists with identical options is a no-op, so this is safe on
+every start. Changing an existing index's options requires a deliberate migration.
+"""
+
+import structlog
+from pymongo import ASCENDING, DESCENDING, IndexModel
+from pymongo.asynchronous.database import AsyncDatabase
+
+from app.core.config import Settings
+from app.db.client import Document
+
+USERS = "users"
+API_KEYS = "api_keys"
+EVENTS = "events"
+AUDIT_LOGS = "audit_logs"
+
+_logger = structlog.get_logger(__name__)
+
+
+def index_definitions(_settings: Settings) -> dict[str, list[IndexModel]]:
+    events = [
+        IndexModel([("timestamp", DESCENDING), ("_id", DESCENDING)], name="ts_id"),
+        IndexModel([("severity_rank", DESCENDING), ("timestamp", DESCENDING)], name="sev_ts"),
+        IndexModel([("category", ASCENDING), ("timestamp", DESCENDING)], name="cat_ts"),
+        IndexModel([("source_ip", ASCENDING), ("timestamp", DESCENDING)], name="srcip_ts"),
+        IndexModel([("source_app", ASCENDING), ("timestamp", DESCENDING)], name="app_ts"),
+        # Idempotent re-delivery: one event per (credential, client-supplied fingerprint).
+        IndexModel(
+            [("source_key_id", ASCENDING), ("fingerprint", ASCENDING)],
+            name="dedupe",
+            unique=True,
+            partialFilterExpression={"fingerprint": {"$type": "string"}},
+        ),
+    ]
+    return {
+        USERS: [
+            IndexModel([("email", ASCENDING)], name="email_unique", unique=True),
+            IndexModel([("username", ASCENDING)], name="username_unique", unique=True),
+        ],
+        API_KEYS: [IndexModel([("key_prefix", ASCENDING)], name="prefix_unique", unique=True)],
+        EVENTS: events,
+        AUDIT_LOGS: [
+            IndexModel([("ts", DESCENDING)], name="ts"),
+            IndexModel([("actor_id", ASCENDING), ("ts", DESCENDING)], name="actor_ts"),
+            IndexModel([("action", ASCENDING), ("ts", DESCENDING)], name="action_ts"),
+        ],
+    }
+
+
+TTL_INDEX = "ttl_ingested_at"
+
+
+async def _sync_ttl_index(database: AsyncDatabase[Document], settings: Settings) -> None:
+    """Keep the events TTL index in line with SOC_EVENT_RETENTION_DAYS.
+
+    ``create_indexes`` alone cannot change ``expireAfterSeconds`` (name/options conflict), and
+    could never drop the index when retention is switched off.
+    """
+    collection = database[EVENTS]
+    existing = await collection.index_information()
+    wanted = settings.event_retention_days * 86400
+    if wanted == 0:
+        if TTL_INDEX in existing:
+            await collection.drop_index(TTL_INDEX)
+        return
+    if TTL_INDEX not in existing:
+        await collection.create_index(
+            [("ingested_at", ASCENDING)], name=TTL_INDEX, expireAfterSeconds=wanted
+        )
+    elif existing[TTL_INDEX].get("expireAfterSeconds") != wanted:
+        await database.command(
+            "collMod",
+            EVENTS,
+            index={"name": TTL_INDEX, "expireAfterSeconds": wanted},
+        )
+
+
+async def ensure_indexes(database: AsyncDatabase[Document], settings: Settings) -> None:
+    for collection, models in index_definitions(settings).items():
+        await database[collection].create_indexes(models)
+    await _sync_ttl_index(database, settings)
+    _logger.info("db.indexes_ready")
