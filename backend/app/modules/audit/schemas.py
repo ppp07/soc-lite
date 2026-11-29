@@ -23,4 +23,8 @@ class AuditAction(StrEnum):
     APIKEY_CREATE = "apikey.create"
     APIKEY_REVOKE = "apikey.revoke"
     APIKEY_AUTH_FAILURE = "apikey.auth.failure"
+    RULE_ENABLE = "rule.enable"
+    RULE_DISABLE = "rule.disable"
+    RULE_PARAMS_UPDATE = "rule.params_update"
+    DETECTION_RUN = "detection.run"
     SYSTEM_BOOTSTRAP_ADMIN = "system.bootstrap_admin"

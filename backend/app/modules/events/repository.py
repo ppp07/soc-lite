@@ -137,3 +137,29 @@ class EventsRepository:
         direction = ASCENDING if ascending else DESCENDING
         cursor = self._collection.find(query).sort([("timestamp", direction), ("_id", direction)])
         return [doc async for doc in cursor.limit(limit)]
+
+    async def scan(
+        self, *, start: datetime, end: datetime, categories: frozenset[Category] | None, limit: int
+    ) -> tuple[list[Document], bool]:
+        """Events in ``[start, end]`` for detection: only the fields rules need (no ``raw``).
+
+        Newest events win when ``limit`` is hit, so a flood cannot hide the most recent
+        activity. Returns (documents, truncated).
+        """
+        query: dict[str, Any] = {"timestamp": {"$gte": start, "$lte": end}}
+        if categories is not None:
+            query["category"] = {"$in": sorted(c.value for c in categories)}
+        projection = {
+            "timestamp": 1, "category": 1, "action": 1, "outcome": 1, "severity": 1,
+            "source_ip": 1, "destination_ip": 1, "source_app": 1,
+            "metadata.username": 1, "metadata.status_code": 1,
+        }  # fmt: skip
+        cursor = self._collection.find(query, projection).sort("timestamp", DESCENDING)
+        docs = [doc async for doc in cursor.limit(limit + 1)]
+        return docs[:limit], len(docs) > limit
+
+    async def find_by_ids(self, ids: list[ObjectId]) -> list[Document]:
+        if not ids:
+            return []
+        cursor = self._collection.find({"_id": {"$in": ids}}).sort("timestamp", ASCENDING)
+        return [doc async for doc in cursor]

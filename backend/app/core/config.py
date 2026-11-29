@@ -107,6 +107,16 @@ class Settings(BaseSettings):
     login_lockout_minutes: int = Field(default=15, ge=1)
     event_retention_days: int = Field(default=30, ge=0)  # 0 disables the TTL index
 
+    # --- Detection -----------------------------------------------------------------------
+    # Seconds between automatic detection runs inside the API process; 0 = off (run on demand
+    # via POST /detection/run or ``python -m app.cli detect``).
+    detection_interval_seconds: int = Field(default=0, ge=0, le=86_400)
+    # Extra history evaluated beyond each rule's own window, to tolerate gaps between runs and
+    # late-arriving events. Re-evaluating old events is harmless: alerts are deduplicated.
+    detection_lookback_slack_seconds: int = Field(default=900, ge=0, le=86_400)
+    # Hard cap on events loaded per scan (newest kept); a truncated scan is logged and reported.
+    detection_max_events_per_scan: int = Field(default=100_000, ge=1_000, le=1_000_000)
+
     @field_validator("cors_allowed_origins", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:

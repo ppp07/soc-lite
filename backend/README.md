@@ -37,7 +37,7 @@ uv run mypy                    # strict type checking
 backend/
 ├── app/
 │   ├── main.py             # create_app() factory: settings, logging, CORS, errors, routers
-│   ├── cli.py              # python -m app.cli create-admin
+│   ├── cli.py              # python -m app.cli create-admin | detect
 │   ├── db/                 # AsyncMongoClient factory, index bootstrap, get_database
 │   ├── core/
 │   │   ├── config.py       # Settings (pydantic-settings, SOC_* env vars)
@@ -93,6 +93,9 @@ All settings are environment variables prefixed `SOC_` (read from the process en
 | `SOC_INGEST_MAX_BATCH_SIZE` | `500` | Events per request (413) |
 | `SOC_INGEST_RATE_LIMIT_PER_MINUTE` | `600` | Events per API key per minute (429); must be ≥ the batch size |
 | `SOC_EVENT_RETENTION_DAYS` | `30` | TTL on `events.ingested_at`; `0` disables |
+| `SOC_DETECTION_INTERVAL_SECONDS` | `0` | Run detection every N seconds inside the API process; `0` = off (Compose sets 60) |
+| `SOC_DETECTION_LOOKBACK_SLACK_SECONDS` | `900` | Extra history re-evaluated beyond each rule's window (tolerates gaps/late events; alerts are deduplicated) |
+| `SOC_DETECTION_MAX_EVENTS_PER_SCAN` | `100000` | Cap on events loaded per scan (newest kept); truncation is logged and reported |
 
 Invalid configuration fails fast at startup. Secrets (`SOC_MONGODB_URI`, `SOC_JWT_SECRET`) never have
 committed defaults and are masked in settings output ([security §6](../docs/security.md#6-secrets-management)).
@@ -113,6 +116,10 @@ Full contract: [api.md](../docs/api.md) (live OpenAPI at `/docs` outside product
 | DELETE | `/api/v1/api-keys/{id}` | admin | Revoke a key |
 | POST | `/api/v1/ingest/events` | `X-API-Key` (`ingest:write`) | Batch event ingestion |
 | GET | `/api/v1/events`, `/events/{id}` | viewer+ | Search (filters, cursor pagination) / detail |
+| GET | `/api/v1/rules`, `/rules/{key}` | viewer+ | Detection rules, effective params, ATT&CK mapping |
+| PATCH | `/api/v1/rules/{key}` | admin | Enable/disable or tune a rule (validated, audited) |
+| GET | `/api/v1/alerts`, `/alerts/{id}` | viewer+ | Alerts (filters, cursor pagination) / detail with evidence events |
+| POST | `/api/v1/detection/run` | admin | Evaluate all enabled rules now; records alerts only |
 
 `/ready` runs checks registered in `app.state.readiness_checks`; the MongoDB ping registers itself
 at startup when `SOC_MONGODB_URI` is set. Check exceptions are logged, never returned to clients.
@@ -127,6 +134,9 @@ an anonymous request to any other route does not get `401`.
 uv run python -m app.cli create-admin --username alice --email alice@example.com
 # in Docker:
 docker compose exec backend python -m app.cli create-admin --username alice --email alice@example.com
+
+# Run all enabled detection rules once (records alerts only; safe to repeat):
+uv run python -m app.cli detect
 ```
 
 ## Integration tests (real MongoDB)

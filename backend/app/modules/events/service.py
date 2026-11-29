@@ -46,6 +46,10 @@ class EventsService:
             raise NotFoundError
         return EventDetail.model_validate({**_public(doc), "raw": doc.get("raw")})
 
+    async def get_many(self, event_ids: list[ObjectId]) -> list[EventOut]:
+        """Events by id (missing ones, e.g. expired by retention, are simply absent)."""
+        return [_out(d) for d in await self._repository.find_by_ids(event_ids)]
+
     async def search(
         self, flt: EventFilter, *, limit: int, cursor: str | None, ascending: bool
     ) -> EventPage:

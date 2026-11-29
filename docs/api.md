@@ -130,21 +130,36 @@ cursor is only valid with the sort order it was issued for. Planned: `user`, fre
 
 ### Detection rules
 
+**Day 6.** Rule keys: `auth.repeated_failed_login`, `auth.brute_force`,
+`auth.success_after_failures`, `auth.multiple_source_ips`, `auth.unusual_source_ip`,
+`events.high_volume`, `access.repeated_denied`.
+
 | Method | Path | Auth |
 |---|---|---|
 | GET | `/rules` | viewer |
 | GET | `/rules/{key}` | viewer |
-| PATCH | `/rules/{key}` | admin (enable/disable, params validated per rule) |
+| PATCH | `/rules/{key}` | admin: body `{enabled?, params?}`; `params` is merged into the current values and validated against that rule's bounded model (`422` otherwise; unknown fields rejected). Audited as `rule.enable` / `rule.disable` / `rule.params_update` |
+| POST | `/detection/run` | admin: evaluate all enabled rules now and record alerts; returns counts (`alerts_created`, `alerts_updated`, `alerts_unchanged`, `alerts_suppressed`, `rule_errors`, `detection_errors`, `scans_truncated`, `rules_skipped_incomplete_history`, ...); success and failure are both audited as `detection.run`; `409` if a run is already in progress. Takes no action beyond writing alerts |
+
+A rule is returned with `enabled`, `params`, `default_params`, `lookback_seconds`, its `mitre`
+mapping (tactic, technique, explanation) or `mitre_unmapped_reason`, and `attack_version`.
+
+Events may carry two optional `metadata` keys that rules use: `username` (account name) and
+`status_code` (HTTP status). Without them, account-based rules ignore the event.
 
 ### Alerts
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/alerts` | viewer | filters: `status`, `severity`, `rule_key`, `technique_id`, `ip`, `user`, time |
-| GET | `/alerts/{id}` | viewer | with evidence events and MITRE context |
-| PATCH | `/alerts/{id}` | analyst | status, assignee (state machine enforced) |
-| POST | `/alerts/{id}/comments` | analyst | |
-| POST | `/alerts/bulk` | analyst | bulk status/assign |
+| GET | `/alerts` | viewer | **Day 6.** Filters: `severity` (repeatable), `min_severity`, `status` (repeatable), `rule_key`, `technique_id`, `ip`, `from`/`to` (alert `created_at`, timezone required, `from < to`), `sort` (`-created_at` default, or `created_at`), `limit` (1-200), `cursor`. Unknown parameters are `422`. Response `{items, next_cursor}` |
+| GET | `/alerts/{id}` | viewer | **Day 6.** Adds `rule_params`, `details`, `window_seconds` and `evidence` (the linked events that still exist; no `raw`) |
+| PATCH | `/alerts/{id}` | analyst | planned (alerts lifecycle milestone): status, assignee (state machine enforced) |
+| POST | `/alerts/{id}/comments` | analyst | planned |
+| POST | `/alerts/bulk` | analyst | planned |
+
+Alert fields: `id`, `rule_key`, `rule_name`, `title`, `description`, `severity`,
+`severity_reason` (why this level), `status`, `first_seen`, `last_seen`, `count`, `entities`
+(`ips`, `users`), `mitre`, `mitre_unmapped_reason`, `evidence_event_ids`, `created_at`, `updated_at`.
 
 ### Incidents
 

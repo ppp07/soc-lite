@@ -31,6 +31,8 @@ def test_every_non_public_operation_rejects_anonymous_requests(db_client: TestCl
             path.replace("{user_id}", "507f1f77bcf86cd799439011")
             .replace("{event_id}", "507f1f77bcf86cd799439011")
             .replace("{key_id}", "507f1f77bcf86cd799439011")
+            .replace("{alert_id}", "507f1f77bcf86cd799439011")
+            .replace("{key}", "auth.brute_force")
         )
         status = db_client.request(method.upper(), url, json={}).status_code
         if status != 401:
