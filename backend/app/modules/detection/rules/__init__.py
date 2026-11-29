@@ -1,0 +1,25 @@
+"""Rule registry. Adding a rule = write the class, add it here, map (or explain) it in mitre.py."""
+
+from typing import Any
+
+from app.modules.detection.rules.auth_failures import (
+    BruteForce,
+    RepeatedFailedLogin,
+    SuccessAfterFailures,
+)
+from app.modules.detection.rules.auth_sources import MultipleSourceIps, UnusualSourceIp
+from app.modules.detection.rules.base import Detection, Rule, RuleParams
+from app.modules.detection.rules.volume import HighVolume, RepeatedDenied
+
+ALL_RULES: tuple[Rule[Any], ...] = (
+    RepeatedFailedLogin(),
+    BruteForce(),
+    SuccessAfterFailures(),
+    MultipleSourceIps(),
+    UnusualSourceIp(),
+    HighVolume(),
+    RepeatedDenied(),
+)
+RULES_BY_KEY: dict[str, Rule[Any]] = {rule.key: rule for rule in ALL_RULES}
+
+__all__ = ["ALL_RULES", "RULES_BY_KEY", "Detection", "Rule", "RuleParams"]
