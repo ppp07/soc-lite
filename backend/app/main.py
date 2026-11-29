@@ -19,6 +19,7 @@ from app.db.client import create_client, ping
 from app.db.indexes import ensure_indexes
 from app.modules.api_keys.router import router as api_keys_router
 from app.modules.auth.router import router as auth_router
+from app.modules.detection.router import alerts_router, rules_router, run_router
 from app.modules.events.router import router as events_router
 from app.modules.health.router import system_router, v1_router
 from app.modules.health.service import ReadinessCheck
@@ -99,6 +100,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.readiness_checks = readiness_checks
     app.state.db = None
     app.state.admin_lock = asyncio.Lock()
+    app.state.detection_lock = asyncio.Lock()  # one evaluation run at a time per process
     app.state.login_limiter = RateLimiter(settings.login_rate_limit_per_minute)
     app.state.apikey_failure_limiter = RateLimiter(APIKEY_FAILURES_PER_MINUTE)
     app.state.ingest_limiter = RateLimiter(settings.ingest_rate_limit_per_minute)
@@ -131,6 +133,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api_v1.include_router(api_keys_router)
     api_v1.include_router(ingestion_router)
     api_v1.include_router(events_router)
+    api_v1.include_router(rules_router)
+    api_v1.include_router(alerts_router)
+    api_v1.include_router(run_router)
     app.include_router(api_v1)
 
     return app
