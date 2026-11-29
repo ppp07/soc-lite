@@ -1,73 +1,17 @@
 """Authentication, RBAC, user management and audit trail against a real MongoDB."""
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
 import jwt
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from pymongo import MongoClient
 
 from app.core.config import Settings
-from app.core.security import hash_password
 from app.main import create_app
+from tests.integration.helpers import API, PASSWORD, Seeder, bearer, login
 
 pytestmark = pytest.mark.mongo
-
-PASSWORD = "correct horse battery staple"
-API = "/api/v1"
-
-
-class Seeder:
-    """Inserts users directly (the API intentionally has no public registration)."""
-
-    def __init__(self, uri: str, db_name: str) -> None:
-        self._uri, self._db = uri, db_name
-
-    def user(self, username: str, role: str = "viewer", *, active: bool = True) -> str:
-        with MongoClient[dict[str, Any]](self._uri) as client:
-            result = client[self._db].users.insert_one(
-                {
-                    "email": f"{username}@example.com",
-                    "username": username,
-                    "password_hash": hash_password(PASSWORD),
-                    "role": role,
-                    "is_active": active,
-                    "failed_login_count": 0,
-                    "locked_until": None,
-                    "created_at": datetime.now(UTC),
-                    "last_login_at": None,
-                }
-            )
-            return str(result.inserted_id)
-
-    def audit(self, **query: Any) -> list[dict[str, Any]]:
-        with MongoClient[dict[str, Any]](self._uri) as client:
-            return list(client[self._db].audit_logs.find(query))
-
-    def user_doc(self, username: str) -> dict[str, Any]:
-        with MongoClient[dict[str, Any]](self._uri) as client:
-            doc = client[self._db].users.find_one({"username": username})
-            assert doc is not None
-            return doc
-
-
-@pytest.fixture
-def seed(mongo_uri: str, db_name: str, db_client: TestClient) -> Seeder:
-    _ = db_client  # app started => indexes exist
-    return Seeder(mongo_uri, db_name)
-
-
-def login(client: TestClient, username: str, password: str = PASSWORD) -> Any:
-    return client.post(f"{API}/auth/login", json={"username": username, "password": password})
-
-
-def bearer(client: TestClient, username: str) -> dict[str, str]:
-    response = login(client, username)
-    assert response.status_code == 200, response.text
-    return {"Authorization": f"Bearer {response.json()['access_token']}"}
-
 
 # --- login / token -----------------------------------------------------------------------
 

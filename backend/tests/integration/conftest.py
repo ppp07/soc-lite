@@ -18,6 +18,7 @@ from pymongo import MongoClient
 
 from app.core.config import Environment, Settings
 from app.main import create_app
+from tests.integration.helpers import Seeder
 
 # Read at import time: the autouse ``_clean_env`` fixture strips SOC_* variables per test.
 TEST_MONGODB_URI = os.environ.get("TEST_MONGODB_URI")
@@ -73,3 +74,9 @@ def db_app(db_settings: Settings) -> FastAPI:
 def db_client(db_app: FastAPI) -> Iterator[TestClient]:
     with TestClient(db_app, raise_server_exceptions=False) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def seed(mongo_uri: str, db_name: str, db_client: TestClient) -> Seeder:
+    _ = db_client  # app started => indexes exist
+    return Seeder(mongo_uri, db_name)

@@ -38,6 +38,18 @@ class RateLimiter:
         hits.extend([now] * cost)
         return None
 
+    def peek(self, key: str) -> int | None:
+        """Seconds until retry if ``key`` is already at its limit, without recording a hit."""
+        now = self._clock()
+        hits = self._hits.get(key)
+        if not hits:
+            return None
+        while hits and now - hits[0] >= self.window:
+            hits.popleft()
+        if len(hits) >= self.limit:
+            return max(math.ceil(self.window - (now - hits[0])), 1)
+        return None
+
     def reset(self, key: str) -> None:
         self._hits.pop(key, None)
 

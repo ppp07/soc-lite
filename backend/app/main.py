@@ -9,16 +9,24 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
 from app.common.ratelimit import RateLimiter
+from app.core.body_limit import BodySizeLimitMiddleware
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.request_id import REQUEST_ID_HEADER, RequestContextMiddleware
 from app.db.client import create_client, ping
 from app.db.indexes import ensure_indexes
+from app.modules.api_keys.router import router as api_keys_router
 from app.modules.auth.router import router as auth_router
+from app.modules.events.router import router as events_router
 from app.modules.health.router import system_router, v1_router
 from app.modules.health.service import ReadinessCheck
+from app.modules.ingestion.router import router as ingestion_router
 from app.modules.users.router import router as users_router
+
+# Non-ingest request bodies (login, user/key management) are tiny; cap them tightly.
+DEFAULT_MAX_BODY_BYTES = 65_536
+APIKEY_FAILURES_PER_MINUTE = 20
 
 CORS_ALLOWED_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 CORS_ALLOWED_HEADERS = ["Authorization", "Content-Type", REQUEST_ID_HEADER]
@@ -79,11 +87,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.readiness_checks = readiness_checks
     app.state.db = None
     app.state.login_limiter = RateLimiter(settings.login_rate_limit_per_minute)
+    app.state.apikey_failure_limiter = RateLimiter(APIKEY_FAILURES_PER_MINUTE)
+    app.state.ingest_limiter = RateLimiter(settings.ingest_rate_limit_per_minute)
 
     register_exception_handlers(app)
 
     # Middleware order: the last added is outermost. CORS must be outermost so that
     # preflight and error responses carry CORS headers; request context wraps the rest.
+    app.add_middleware(
+        BodySizeLimitMiddleware,
+        default_limit=DEFAULT_MAX_BODY_BYTES,
+        path_limits={f"{settings.api_v1_prefix}/ingest": settings.ingest_max_body_bytes},
+    )
     app.add_middleware(RequestContextMiddleware)
     app.add_middleware(
         CORSMiddleware,
@@ -100,6 +115,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api_v1.include_router(v1_router)
     api_v1.include_router(auth_router)
     api_v1.include_router(users_router)
+    api_v1.include_router(api_keys_router)
+    api_v1.include_router(ingestion_router)
+    api_v1.include_router(events_router)
     app.include_router(api_v1)
 
     return app
