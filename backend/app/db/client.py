@@ -16,8 +16,11 @@ def create_client(settings: Settings) -> AsyncMongoClient[Document]:
     if settings.mongodb_uri is None:
         msg = "SOC_MONGODB_URI is not configured"
         raise RuntimeError(msg)
+    password = settings.mongodb_password.get_secret_value() if settings.mongodb_password else None
     return AsyncMongoClient(
         settings.mongodb_uri.get_secret_value(),
+        username=settings.mongodb_username,
+        password=password,
         serverSelectionTimeoutMS=settings.mongodb_timeout_ms,
         connectTimeoutMS=settings.mongodb_timeout_ms,
         appname="soc-lite-backend",

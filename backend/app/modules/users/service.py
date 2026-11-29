@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -12,9 +13,17 @@ from app.modules.users.schemas import Role, UserCreate, UserRecord, UserUpdate
 
 
 class UsersService:
-    def __init__(self, repository: UsersRepository, audit: AuditService) -> None:
+    def __init__(
+        self,
+        repository: UsersRepository,
+        audit: AuditService,
+        admin_lock: asyncio.Lock | None = None,
+    ) -> None:
         self._repository = repository
         self._audit = audit
+        # Serializes guard+update so concurrent requests in this process can't race past the
+        # last-admin check. Other processes are covered by the post-update verification.
+        self._admin_lock = admin_lock or asyncio.Lock()
 
     async def create_user(
         self, data: UserCreate, *, actor: UserRecord | None, ip: str | None, request_id: str | None
@@ -87,40 +96,43 @@ class UsersService:
             except ValueError as exc:
                 raise ValidationFailedError(str(exc)) from None
             changes["password_hash"] = await hash_password_async(data.password)
+            changes["password_changed_at"] = datetime.now(UTC)
             changes["failed_login_count"] = 0
             changes["locked_until"] = None
             events.append((AuditAction.USER_PASSWORD_CHANGE, {}))
 
-        # Guard rails: an admin cannot lock themselves out or remove the last administrator.
-        if target.id == actor.id and (
-            ("role" in changes and target.role is Role.ADMIN) or changes.get("is_active") is False
-        ):
-            raise ConflictError("You cannot demote or deactivate your own account.")
-        # Only a change to an *active* admin can reduce the number of active admins.
-        removes_admin = (
-            target.role is Role.ADMIN
-            and target.is_active
-            and (
-                changes.get("role") not in (None, Role.ADMIN.value)
+        async with self._admin_lock:
+            # Guard rails: an admin cannot lock themselves out or remove the last administrator.
+            if target.id == actor.id and (
+                ("role" in changes and target.role is Role.ADMIN)
                 or changes.get("is_active") is False
+            ):
+                raise ConflictError("You cannot demote or deactivate your own account.")
+            # Only a change to an *active* admin can reduce the number of active admins.
+            removes_admin = (
+                target.role is Role.ADMIN
+                and target.is_active
+                and (
+                    changes.get("role") not in (None, Role.ADMIN.value)
+                    or changes.get("is_active") is False
+                )
             )
-        )
-        if removes_admin and await self._repository.count_active_admins() <= 1:
-            raise ConflictError("At least one active administrator must remain.")
+            if removes_admin and await self._repository.count_active_admins() <= 1:
+                raise ConflictError("At least one active administrator must remain.")
 
-        if not changes:
-            return target
-        object_id = parse_object_id(user_id)
-        updated = await self._repository.update(object_id, changes)
-        if updated is None:
-            raise NotFoundError
-        if removes_admin and await self._repository.count_active_admins() == 0:
-            # Lost a race with a concurrent demotion/deactivation: undo this change so the
-            # system never ends up without an administrator (fails safe, may reject both).
-            await self._repository.update(
-                object_id, {"role": target.role.value, "is_active": target.is_active}
-            )
-            raise ConflictError("At least one active administrator must remain.")
+            if not changes:
+                return target
+            object_id = parse_object_id(user_id)
+            updated = await self._repository.update(object_id, changes)
+            if updated is None:
+                raise NotFoundError
+            if removes_admin and await self._repository.count_active_admins() == 0:
+                # Lost a race with a concurrent demotion/deactivation: undo this change so the
+                # system never ends up without an administrator (fails safe, may reject both).
+                await self._repository.update(
+                    object_id, {"role": target.role.value, "is_active": target.is_active}
+                )
+                raise ConflictError("At least one active administrator must remain.")
         for action, details in events or [(AuditAction.USER_UPDATE, {})]:
             await self._audit.record(
                 action,

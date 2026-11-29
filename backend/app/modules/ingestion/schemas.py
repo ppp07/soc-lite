@@ -24,6 +24,7 @@ class IngestError(BaseModel):
 class IngestResult(BaseModel):
     accepted: int
     duplicates: int
-    rejected: int
+    rejected: int  # invalid; fix before resubmitting
+    failed: int = 0  # valid but not stored (storage error); resubmitting these is safe
     errors: list[IngestError]
     errors_truncated: bool = False

@@ -99,6 +99,7 @@ class TokenClaims:
     user_id: str
     role: str
     jti: str
+    issued_at: datetime
 
 
 def create_access_token(
@@ -141,4 +142,7 @@ def decode_access_token(settings: Settings, token: str) -> TokenClaims:
     sub, role, jti = payload.get("sub"), payload.get("role"), payload.get("jti")
     if not (isinstance(sub, str) and isinstance(role, str) and isinstance(jti, str)):
         raise UnauthorizedError("Invalid or expired token.")
-    return TokenClaims(user_id=sub, role=role, jti=jti)
+    iat = payload.get("iat")
+    if not isinstance(iat, int | float):
+        raise UnauthorizedError("Invalid or expired token.")
+    return TokenClaims(user_id=sub, role=role, jti=jti, issued_at=datetime.fromtimestamp(iat, UTC))

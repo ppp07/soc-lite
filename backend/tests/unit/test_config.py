@@ -129,3 +129,29 @@ def test_trusted_proxies_default_empty_and_invalid_rejected(
 def test_ingest_rate_limit_must_cover_one_batch() -> None:
     with pytest.raises(ValidationError, match="INGEST_RATE_LIMIT"):
         make(ingest_rate_limit_per_minute=100, ingest_max_batch_size=500)
+
+
+def test_mongodb_credentials_must_be_paired() -> None:
+    with pytest.raises(ValidationError, match="together"):
+        make(mongodb_username="app")
+
+
+def test_production_accepts_separate_mongodb_credentials() -> None:
+    values = {**PROD_OK, "mongodb_uri": "mongodb://mongo:27017/soclite"}
+    with pytest.raises(ValidationError, match="SOC_MONGODB_URI"):
+        make(**values)
+    ok = make(**values, mongodb_username="app", mongodb_password="p@ss/w:rd?#")
+    assert ok.mongodb_password is not None
+    assert "p@ss" not in repr(ok)
+
+
+def test_client_accepts_password_with_url_special_characters() -> None:
+    from app.db.client import create_client
+
+    settings = make(
+        mongodb_uri="mongodb://mongo:27017/soclite",
+        mongodb_username="app",
+        mongodb_password="p@ss/w:rd?#%",
+    )
+    client = create_client(settings)  # an unescaped password inside a URI would raise here
+    assert client is not None

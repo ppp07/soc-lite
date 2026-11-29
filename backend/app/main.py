@@ -1,5 +1,6 @@
 """Application factory."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -86,6 +87,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     readiness_checks: dict[str, ReadinessCheck] = {}
     app.state.readiness_checks = readiness_checks
     app.state.db = None
+    app.state.admin_lock = asyncio.Lock()
     app.state.login_limiter = RateLimiter(settings.login_rate_limit_per_minute)
     app.state.apikey_failure_limiter = RateLimiter(APIKEY_FAILURES_PER_MINUTE)
     app.state.ingest_limiter = RateLimiter(settings.ingest_rate_limit_per_minute)

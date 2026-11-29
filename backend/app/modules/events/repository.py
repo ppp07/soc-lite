@@ -89,22 +89,33 @@ def to_document(event: EventIn, *, source_key_id: ObjectId, ingested_at: datetim
     return doc
 
 
+@dataclass(frozen=True, slots=True)
+class InsertOutcome:
+    inserted: int
+    duplicates: int
+    failed: list[int]  # indices into the submitted list
+
+
 class EventsRepository:
     def __init__(self, database: AsyncDatabase[Document]) -> None:
         self._collection = database[EVENTS]
 
-    async def insert_many(self, documents: list[Document]) -> tuple[int, int]:
-        """Insert documents; returns (inserted, duplicates). Duplicates are fingerprint hits."""
+    async def insert_many(self, documents: list[Document]) -> "InsertOutcome":
+        """Insert unordered; report per-document outcomes instead of failing the whole batch.
+
+        Duplicates are fingerprint hits (already stored). ``failed`` are documents that were
+        NOT stored for any other reason, so resubmitting exactly those is safe.
+        """
         if not documents:
-            return 0, 0
+            return InsertOutcome(0, 0, [])
         try:
             result = await self._collection.insert_many(documents, ordered=False)
         except BulkWriteError as exc:
             errors = exc.details.get("writeErrors", [])
-            if any(err.get("code") != _DUPLICATE_KEY for err in errors):
-                raise
-            return int(exc.details.get("nInserted", 0)), len(errors)
-        return len(result.inserted_ids), 0
+            duplicates = sum(1 for e in errors if e.get("code") == _DUPLICATE_KEY)
+            failed = sorted(int(e["index"]) for e in errors if e.get("code") != _DUPLICATE_KEY)
+            return InsertOutcome(int(exc.details.get("nInserted", 0)), duplicates, failed)
+        return InsertOutcome(len(result.inserted_ids), 0, [])
 
     async def get(self, event_id: ObjectId) -> Document | None:
         return await self._collection.find_one({"_id": event_id})

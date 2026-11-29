@@ -367,3 +367,53 @@ def test_concurrent_logins_hash_off_event_loop(db_client: TestClient, seed: Seed
     with ThreadPoolExecutor(4) as pool:
         codes = list(pool.map(lambda _: login(db_client, "alice").status_code, range(4)))
     assert codes == [200] * 4
+
+
+def test_password_change_invalidates_previously_issued_tokens(
+    db_client: TestClient, seed: Seeder
+) -> None:
+    import time
+
+    seed.user("root", "admin")
+    target = seed.user("bob", "viewer")
+    admin = bearer(db_client, "root")
+    old = bearer(db_client, "bob")
+    assert db_client.get(f"{API}/auth/me", headers=old).status_code == 200
+    time.sleep(1.1)  # JWT iat has 1-second resolution
+    new_password = "another long passphrase 42"
+    patch = db_client.patch(f"{API}/users/{target}", json={"password": new_password}, headers=admin)
+    assert patch.status_code == 200
+    assert db_client.get(f"{API}/auth/me", headers=old).status_code == 401
+    fresh = login(db_client, "bob", new_password)
+    assert fresh.status_code == 200
+    headers = {"Authorization": f"Bearer {fresh.json()['access_token']}"}
+    assert db_client.get(f"{API}/auth/me", headers=headers).status_code == 200  # same second ok
+
+
+def test_concurrent_cross_demotion_never_leaves_zero_admins(
+    db_client: TestClient, seed: Seeder
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    a_id, b_id = seed.user("admin-a", "admin"), seed.user("admin-b", "admin")
+    ha, hb = bearer(db_client, "admin-a"), bearer(db_client, "admin-b")
+
+    def demote(args: tuple[str, dict[str, str]]) -> int:
+        target, headers = args
+        return int(
+            db_client.patch(
+                f"{API}/users/{target}", json={"is_active": False}, headers=headers
+            ).status_code
+        )
+
+    with ThreadPoolExecutor(2) as pool:
+        codes = list(pool.map(demote, [(b_id, ha), (a_id, hb)]))
+    # Whatever the interleaving, at least one admin must remain active.
+    survivor = ha if codes[1] == 409 or codes == [409, 409] else hb
+    users = db_client.get(f"{API}/users", headers=survivor)
+    if users.status_code != 200:  # the caller itself was deactivated; use the other admin
+        survivor = hb if survivor is ha else ha
+        users = db_client.get(f"{API}/users", headers=survivor)
+    assert users.status_code == 200
+    active_admins = [u for u in users.json()["items"] if u["role"] == "admin" and u["is_active"]]
+    assert len(active_admins) >= 1

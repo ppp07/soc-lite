@@ -43,7 +43,11 @@ services:
     # The backend receives the least-privilege app-user URI and its own signing secret. The
     # MongoDB root credentials are never passed to it.
     environment:
-      SOC_MONGODB_URI: mongodb://${MONGO_APP_USERNAME}:${MONGO_APP_PASSWORD}@mongo:27017/${MONGO_APP_DB:-soclite}?authSource=${MONGO_APP_DB:-soclite}
+      # Credentials are passed separately (not embedded in the URI) so the password needs no
+      # URL-encoding.
+      SOC_MONGODB_URI: mongodb://mongo:27017/${MONGO_APP_DB:-soclite}?authSource=${MONGO_APP_DB:-soclite}
+      SOC_MONGODB_USERNAME: ${MONGO_APP_USERNAME}
+      SOC_MONGODB_PASSWORD: ${MONGO_APP_PASSWORD}
       SOC_MONGODB_DB: ${MONGO_APP_DB:-soclite}
       SOC_JWT_SECRET: ${SOC_JWT_SECRET:?set SOC_JWT_SECRET in .env (openssl rand -base64 48)}
       SOC_APP_NAME: ${SOC_APP_NAME:-SOC-Lite}

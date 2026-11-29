@@ -6,7 +6,12 @@ from app.common.ids import parse_object_id
 from app.common.pagination import decode_cursor, encode_cursor
 from app.core.errors import NotFoundError
 from app.db.client import Document
-from app.modules.events.repository import EventFilter, EventsRepository, to_document
+from app.modules.events.repository import (
+    EventFilter,
+    EventsRepository,
+    InsertOutcome,
+    to_document,
+)
 from app.modules.events.schemas import EventDetail, EventIn, EventOut, EventPage
 
 _PUBLIC_FIELDS = (
@@ -28,8 +33,8 @@ class EventsService:
     def __init__(self, repository: EventsRepository) -> None:
         self._repository = repository
 
-    async def store_batch(self, events: list[EventIn], *, source_key_id: str) -> tuple[int, int]:
-        """Persist validated events. Returns (stored, duplicates)."""
+    async def store_batch(self, events: list[EventIn], *, source_key_id: str) -> InsertOutcome:
+        """Persist validated events; see ``InsertOutcome`` for the per-document result."""
         now = datetime.now(UTC)
         key_id = parse_object_id(source_key_id)
         docs = [to_document(e, source_key_id=key_id, ingested_at=now) for e in events]

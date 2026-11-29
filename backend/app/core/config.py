@@ -76,6 +76,10 @@ class Settings(BaseSettings):
     # account). Optional in development/test so the API can start without a database;
     # required, with credentials, in production.
     mongodb_uri: SecretStr | None = None
+    # Optional separate credentials, passed to the driver as-is. Prefer these to embedding
+    # them in the URI: no percent-encoding is needed, so any password character works.
+    mongodb_username: str | None = Field(default=None, min_length=1)
+    mongodb_password: SecretStr | None = None
     mongodb_db: str = Field(default="soclite", pattern=r"^[A-Za-z0-9_-]{1,63}$")
     mongodb_timeout_ms: int = Field(default=3000, ge=100, le=60000)
 
@@ -137,8 +141,12 @@ class Settings(BaseSettings):
                 msg = "SOC_DEBUG must be false in production"
                 raise ValueError(msg)
             uri = self.mongodb_uri.get_secret_value() if self.mongodb_uri else ""
-            if not uri.startswith(("mongodb://", "mongodb+srv://")) or "@" not in uri:
-                msg = "SOC_MONGODB_URI with credentials is required in production"
+            separate = bool(self.mongodb_username and self.mongodb_password)
+            if not uri.startswith(("mongodb://", "mongodb+srv://")) or not ("@" in uri or separate):
+                msg = (
+                    "SOC_MONGODB_URI with credentials (in the URI, or via SOC_MONGODB_USERNAME "
+                    "and SOC_MONGODB_PASSWORD) is required in production"
+                )
                 raise ValueError(msg)
             secret = self.jwt_secret.get_secret_value() if self.jwt_secret else ""
             if len(secret) < MIN_JWT_SECRET_LENGTH or secret.lower().startswith("change"):
@@ -151,6 +159,13 @@ class Settings(BaseSettings):
             if insecure:
                 msg = f"production CORS origins must use https: {insecure}"
                 raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _mongodb_credentials_pair(self) -> Self:
+        if bool(self.mongodb_username) != bool(self.mongodb_password):
+            msg = "SOC_MONGODB_USERNAME and SOC_MONGODB_PASSWORD must be set together"
+            raise ValueError(msg)
         return self
 
     @model_validator(mode="after")

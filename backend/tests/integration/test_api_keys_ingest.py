@@ -150,7 +150,8 @@ def test_batch_is_stored_with_server_set_fields(
     response = ingest(db_client, key, events)
     assert response.status_code == 201
     assert response.json() == {
-        "accepted": 3, "duplicates": 0, "rejected": 0, "errors": [], "errors_truncated": False,
+        "accepted": 3, "duplicates": 0, "rejected": 0, "failed": 0, "errors": [],
+        "errors_truncated": False,
     }  # fmt: skip
     docs = stored_events(mongo_uri, db_name)
     assert len(docs) == 3

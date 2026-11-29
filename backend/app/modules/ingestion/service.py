@@ -34,11 +34,13 @@ class IngestionService:
             raise TooManyRequestsError("Ingestion rate limit exceeded.", retry_after=retry_after)
 
         valid: list[EventIn] = []
+        valid_indices: list[int] = []
         errors: list[IngestError] = []
         rejected = 0
         for index, raw in enumerate(request.events):
             try:
                 valid.append(EventIn.model_validate(raw))
+                valid_indices.append(index)
             except ValidationError as exc:
                 rejected += 1
                 if len(errors) < MAX_REPORTED_ERRORS:
@@ -52,13 +54,24 @@ class IngestionService:
                             ],
                         )
                     )
-        stored, duplicates = await self._events.store_batch(valid, source_key_id=principal.id)
+        outcome = await self._events.store_batch(valid, source_key_id=principal.id)
+        for position in outcome.failed:
+            if len(errors) < MAX_REPORTED_ERRORS:
+                errors.append(
+                    IngestError(
+                        index=valid_indices[position],
+                        errors=[
+                            FieldError(loc=[], msg="not stored (storage error); safe to retry")
+                        ],
+                    )
+                )
         return IngestResult(
-            accepted=stored,
-            duplicates=duplicates,
+            accepted=outcome.inserted,
+            duplicates=outcome.duplicates,
             rejected=rejected,
+            failed=len(outcome.failed),
             errors=errors,
-            errors_truncated=rejected > len(errors),
+            errors_truncated=rejected + len(outcome.failed) > len(errors),
         )
 
 

@@ -17,6 +17,7 @@ router = APIRouter(prefix="/ingest", tags=["ingestion"])
     responses={
         status.HTTP_207_MULTI_STATUS: {"model": IngestResult, "description": "Partially accepted"},
         status.HTTP_422_UNPROCESSABLE_CONTENT: {"description": "No event was valid"},
+        status.HTTP_503_SERVICE_UNAVAILABLE: {"description": "Nothing stored (storage error)"},
         status.HTTP_413_CONTENT_TOO_LARGE: {"description": "Body or batch too large"},
         status.HTTP_429_TOO_MANY_REQUESTS: {"description": "Rate limit exceeded"},
     },
@@ -29,8 +30,12 @@ async def ingest_events(
     service: Annotated[IngestionService, Depends(get_ingestion_service)],
 ) -> IngestResult:
     result = await service.ingest(body, principal)
-    if result.rejected and result.accepted + result.duplicates == 0:
+    stored_ok = result.accepted + result.duplicates
+    if stored_ok == 0 and result.failed:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        response.headers["Retry-After"] = "5"
+    elif stored_ok == 0 and result.rejected:
         response.status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
-    elif result.rejected:
+    elif result.rejected or result.failed:
         response.status_code = status.HTTP_207_MULTI_STATUS
     return result

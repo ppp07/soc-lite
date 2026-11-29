@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import Depends
+from fastapi import Depends, Request
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.db.client import Document
@@ -12,7 +12,8 @@ from app.modules.users.service import UsersService
 
 
 def get_users_service(
+    request: Request,
     database: Annotated[AsyncDatabase[Document], Depends(get_database)],
     audit: Annotated[AuditService, Depends(get_audit_service)],
 ) -> UsersService:
-    return UsersService(UsersRepository(database), audit)
+    return UsersService(UsersRepository(database), audit, request.app.state.admin_lock)
