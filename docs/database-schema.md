@@ -33,7 +33,8 @@ erDiagram
 ## Implemented on Day 5
 
 - **`users`**: as designed (Argon2id `password_hash`, `role`, `is_active`, `failed_login_count`,
-  `locked_until`, timestamps). `email` and `username` are stored lower-cased; unique indexes
+  `locked_until`, timestamps) plus `tokens_valid_from` (tokens issued up to that second are
+  rejected; set on password change, deactivation and reactivation). `email` and `username` are stored lower-cased; unique indexes
   `email_unique`, `username_unique`.
 - **`api_keys`**: as designed, plus `revoked_at` is not stored (only `revoked`). Scopes: `ingest:write`.
   Unique index `prefix_unique`. Only the SHA-256 of the key is stored.
@@ -62,7 +63,7 @@ erDiagram
 | `fingerprint` | string? | optional idempotency key |
 
   Indexes: `ts_id` (`timestamp` ↓, `_id` ↓), `sev_ts`, `cat_ts`, `srcip_ts`, `app_ts`, unique
-  partial `dedupe` (`source_key_id`, `fingerprint`), TTL `ttl_ingested_at`. The events API never
+  partial `dedupe` (`source_key_id`, `fingerprint`), TTL `ttl_ingested_at` (created, retuned with `collMod` or dropped at startup to match `SOC_EVENT_RETENTION_DAYS`). The events API never
   returns `_id`, `severity_rank`, `source_key_id` or `fingerprint`.
 - Not yet created: `refresh_tokens`, `raw_logs`, `detection_rules`, `alerts`, `incidents`,
   `playbooks`, `response_actions`, `blocklist`, `ml_models`.

@@ -5,7 +5,7 @@ from pydantic import SecretStr
 from pymongo import MongoClient
 
 from app.core.config import Settings
-from app.db.indexes import AUDIT_LOGS, EVENTS, USERS, ensure_indexes, index_definitions
+from app.db.indexes import AUDIT_LOGS, EVENTS, USERS, ensure_indexes
 from app.main import create_app
 
 pytestmark = pytest.mark.mongo
@@ -47,10 +47,33 @@ async def test_ensure_indexes_is_idempotent(db_settings: Settings) -> None:
         await client.close()
 
 
-def test_retention_zero_disables_ttl_index(db_settings: Settings) -> None:
-    disabled = db_settings.model_copy(update={"event_retention_days": 0})
-    names = {m.document["name"] for m in index_definitions(disabled)[EVENTS]}
-    assert "ttl_ingested_at" not in names
+@pytest.mark.anyio
+async def test_ttl_index_follows_retention_setting(db_settings: Settings) -> None:
+    from app.db.client import create_client
+
+    client = create_client(db_settings)
+    try:
+        database = client[db_settings.mongodb_db]
+        await ensure_indexes(database, db_settings)  # 30 days
+        events = database[EVENTS]
+        assert (await events.index_information())["ttl_ingested_at"][
+            "expireAfterSeconds"
+        ] == 30 * 86400
+
+        longer = db_settings.model_copy(update={"event_retention_days": 90})
+        await ensure_indexes(database, longer)  # used to fail with an index-options conflict
+        assert (await events.index_information())["ttl_ingested_at"][
+            "expireAfterSeconds"
+        ] == 90 * 86400
+
+        off = db_settings.model_copy(update={"event_retention_days": 0})
+        await ensure_indexes(database, off)  # used to leave the old TTL in place
+        assert "ttl_ingested_at" not in await events.index_information()
+
+        await ensure_indexes(database, db_settings)  # and it can come back
+        assert "ttl_ingested_at" in await events.index_information()
+    finally:
+        await client.close()
 
 
 def test_ready_503_when_mongodb_unreachable(db_settings: Settings) -> None:

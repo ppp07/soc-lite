@@ -384,10 +384,11 @@ def test_password_change_invalidates_previously_issued_tokens(
     patch = db_client.patch(f"{API}/users/{target}", json={"password": new_password}, headers=admin)
     assert patch.status_code == 200
     assert db_client.get(f"{API}/auth/me", headers=old).status_code == 401
+    time.sleep(1.1)  # a token minted within the same second as the change is rejected too
     fresh = login(db_client, "bob", new_password)
     assert fresh.status_code == 200
     headers = {"Authorization": f"Bearer {fresh.json()['access_token']}"}
-    assert db_client.get(f"{API}/auth/me", headers=headers).status_code == 200  # same second ok
+    assert db_client.get(f"{API}/auth/me", headers=headers).status_code == 200
 
 
 def test_concurrent_cross_demotion_never_leaves_zero_admins(
@@ -417,3 +418,32 @@ def test_concurrent_cross_demotion_never_leaves_zero_admins(
     assert users.status_code == 200
     active_admins = [u for u in users.json()["items"] if u["role"] == "admin" and u["is_active"]]
     assert len(active_admins) >= 1
+
+
+def test_reactivation_is_audited_and_does_not_resurrect_old_tokens(
+    db_client: TestClient, seed: Seeder
+) -> None:
+    import time
+
+    seed.user("root", "admin")
+    target = seed.user("bob", "viewer")
+    admin = bearer(db_client, "root")
+    old = bearer(db_client, "bob")
+    time.sleep(1.1)
+    assert (
+        db_client.patch(
+            f"{API}/users/{target}", json={"is_active": False}, headers=admin
+        ).status_code
+        == 200
+    )
+    time.sleep(1.1)
+    assert (
+        db_client.patch(
+            f"{API}/users/{target}", json={"is_active": True}, headers=admin
+        ).status_code
+        == 200
+    )
+    assert db_client.get(f"{API}/auth/me", headers=old).status_code == 401  # pre-deactivation token
+    assert seed.audit(action="user.deactivate")
+    assert seed.audit(action="user.reactivate")
+    assert login(db_client, "bob").status_code == 200

@@ -52,10 +52,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             client = create_client(settings)
             database = client[settings.mongodb_db]
             app.state.db = database
-            readiness_checks["mongodb"] = lambda: ping(database)
+            indexes_ready = False
+
+            async def mongodb_ready() -> bool:
+                # Also (re)creates indexes the first time the database is reachable, so a
+                # database that came up after the API still gets its unique indexes.
+                nonlocal indexes_ready
+                ok = await ping(database)
+                if ok and not indexes_ready:
+                    await ensure_indexes(database, settings)
+                    indexes_ready = True
+                return ok
+
+            readiness_checks["mongodb"] = mongodb_ready
             try:
-                await ping(database)
-                await ensure_indexes(database, settings)
+                await mongodb_ready()
             except Exception:
                 # Never log the URI; the exception text from the driver may contain hosts only.
                 logger.error("db.startup_failed", exc_info=True)

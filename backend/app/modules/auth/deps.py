@@ -46,10 +46,10 @@ async def get_current_user(
     user = await users.get_active_user(claims.user_id)
     if user is None:
         raise UnauthorizedError("Invalid or expired token.")
-    changed = user.password_changed_at
-    # JWT ``iat`` has whole-second resolution: compare against the same resolution so a token
-    # minted right after the change is accepted while any earlier token is not.
-    if changed is not None and claims.issued_at < changed.replace(microsecond=0):
+    changed = user.tokens_valid_from
+    # JWT ``iat`` has whole-second resolution, so a token minted in the same second as the
+    # change is rejected too (fail closed); a fresh login a moment later is unaffected.
+    if changed is not None and claims.issued_at <= changed.replace(microsecond=0):
         raise UnauthorizedError("Invalid or expired token.")
     return user
 

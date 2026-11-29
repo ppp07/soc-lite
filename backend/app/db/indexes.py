@@ -19,7 +19,7 @@ AUDIT_LOGS = "audit_logs"
 _logger = structlog.get_logger(__name__)
 
 
-def index_definitions(settings: Settings) -> dict[str, list[IndexModel]]:
+def index_definitions(_settings: Settings) -> dict[str, list[IndexModel]]:
     events = [
         IndexModel([("timestamp", DESCENDING), ("_id", DESCENDING)], name="ts_id"),
         IndexModel([("severity_rank", DESCENDING), ("timestamp", DESCENDING)], name="sev_ts"),
@@ -34,14 +34,6 @@ def index_definitions(settings: Settings) -> dict[str, list[IndexModel]]:
             partialFilterExpression={"fingerprint": {"$type": "string"}},
         ),
     ]
-    if settings.event_retention_days > 0:
-        events.append(
-            IndexModel(
-                [("ingested_at", ASCENDING)],
-                name="ttl_ingested_at",
-                expireAfterSeconds=settings.event_retention_days * 86400,
-            )
-        )
     return {
         USERS: [
             IndexModel([("email", ASCENDING)], name="email_unique", unique=True),
@@ -57,7 +49,36 @@ def index_definitions(settings: Settings) -> dict[str, list[IndexModel]]:
     }
 
 
+TTL_INDEX = "ttl_ingested_at"
+
+
+async def _sync_ttl_index(database: AsyncDatabase[Document], settings: Settings) -> None:
+    """Keep the events TTL index in line with SOC_EVENT_RETENTION_DAYS.
+
+    ``create_indexes`` alone cannot change ``expireAfterSeconds`` (name/options conflict), and
+    could never drop the index when retention is switched off.
+    """
+    collection = database[EVENTS]
+    existing = await collection.index_information()
+    wanted = settings.event_retention_days * 86400
+    if wanted == 0:
+        if TTL_INDEX in existing:
+            await collection.drop_index(TTL_INDEX)
+        return
+    if TTL_INDEX not in existing:
+        await collection.create_index(
+            [("ingested_at", ASCENDING)], name=TTL_INDEX, expireAfterSeconds=wanted
+        )
+    elif existing[TTL_INDEX].get("expireAfterSeconds") != wanted:
+        await database.command(
+            "collMod",
+            EVENTS,
+            index={"name": TTL_INDEX, "expireAfterSeconds": wanted},
+        )
+
+
 async def ensure_indexes(database: AsyncDatabase[Document], settings: Settings) -> None:
     for collection, models in index_definitions(settings).items():
         await database[collection].create_indexes(models)
+    await _sync_ttl_index(database, settings)
     _logger.info("db.indexes_ready")

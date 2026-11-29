@@ -37,14 +37,25 @@ See [ADR-0003](adr/0003-simulated-response-only.md).
 | Payload limits: 1 MiB ingest, 64 KiB elsewhere (declared and streamed), 500-event batches, per-key event rate limit | implemented |
 | NoSQL injection: typed inputs, `$`/dotted metadata keys rejected, allow-listed filters/sort, strict cursors | implemented |
 | Audit trail (append-only) for auth, authz denials, users and API keys | implemented (subset of the catalog; no read API yet) |
+| Audit also records `user.reactivate`; `tokens_valid_from` invalidates tokens on credential/active-state changes | implemented |
 | MongoDB: auth enabled, internal network only, app user with `readWrite` on one database | implemented |
 | Security headers, CSP, audit read API, ML integrity | not yet |
 
-Known limits: rate-limit state is per process and resets on restart; behind a reverse proxy per-IP
-limits see the proxy's address unless `SOC_TRUSTED_PROXIES` is set (it is in Compose); lockout lets someone who knows a
-username lock that account temporarily; access tokens cannot be revoked before they expire (the
-database check removes this for deactivation and role changes only); API keys are shown over
-whatever transport the deployment uses, so TLS termination is required for any non-local use.
+### Known limitations and mitigations (Day 5)
+
+| Limitation | Impact | Mitigation / plan |
+|---|---|---|
+| Access tokens are not individually revocable | A stolen token works until `exp` (15 min default) | Role/`is_active` are re-read per request; password changes, deactivation and reactivation set `tokens_valid_from`, rejecting every token issued up to that second. Refresh tokens/logout planned (ADR-0004) |
+| Rate-limit and lockout counters are in memory | Reset on restart, not shared across workers | Fine for the single-process model (ADR-0002); needs a shared store to scale out |
+| Client IP behind a proxy | Per-IP limits and audit IPs need a trusted proxy | `SOC_TRUSTED_PROXIES` (set in Compose); only the LAST `X-Forwarded-For` entry from a trusted peer is used (one hop; forged earlier entries are ignored). Under Docker Desktop the "client" may appear as the Docker gateway address, i.e. a shared limit, never a spoofable one. Multi-proxy chains are unsupported |
+| Account lockout can be triggered by someone who knows a username | Temporary denial of service for that account (15 min) | Per-IP login throttle slows it; no unlock endpoint yet |
+| Last-admin guard across several worker processes | An in-process lock serializes updates; a cross-process race is repaired by a post-update check that rolls back (both requests may then be rejected) | Never leaves zero admins; run a single worker or add a DB-level guard when scaling out |
+| `POST /ingest/events` parses the body before API-key authentication | An unauthenticated client can make the server read and JSON-parse up to `SOC_INGEST_MAX_BODY_BYTES` per request before the 401 | Bounded by the body cap (1 MiB default) and the failed-key throttle; fix = authenticate in a router dependency and parse the body afterwards (deferred, resource-exhaustion class) |
+| Storage failures mid-batch | Events not stored are reported per index (`failed`, safe to retry); a driver/network error that aborts a bulk insert can leave the outcome unknown | Send a `fingerprint` on every event so retries are idempotent; without it a retry after an unknown outcome can duplicate |
+| Duplicate detection is per API key and only for events with a `fingerprint` | Re-sent events without one are stored again | Collectors should always set it |
+| Metadata/description are attacker-controlled text | Rendered by a future UI or exported | Control characters are neutralized on ingest; consumers must still escape (React escaping, no `dangerouslySetInnerHTML`) |
+| API keys and tokens cross the network as bearer secrets | Interception on plain HTTP | Terminate TLS in front of the stack for any non-local use |
+| MongoDB connection | URI credentials need RFC 3986 escaping | Prefer `SOC_MONGODB_USERNAME`/`SOC_MONGODB_PASSWORD` (any characters; Compose uses them) |
 
 ## 2. Authentication
 

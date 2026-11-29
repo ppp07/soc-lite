@@ -90,3 +90,18 @@ def test_main_without_database_configured_fails_cleanly(
     assert main(["create-admin", "--username", "root", "--email", "root@example.com"]) == 1
     assert "SOC_MONGODB_URI" in capsys.readouterr().err
     get_settings.cache_clear()
+
+
+def test_main_reports_unreachable_database_without_traceback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("SOC_MONGODB_URI", "mongodb://127.0.0.1:1")
+    monkeypatch.setenv("SOC_MONGODB_TIMEOUT_MS", "200")
+    get_settings.cache_clear()
+    _prompts(monkeypatch, "a perfectly fine passphrase", "a perfectly fine passphrase")
+    assert main(["create-admin", "--username", "root", "--email", "root@example.com"]) == 1
+    err = capsys.readouterr().err
+    assert "could not reach or authenticate to MongoDB" in err
+    assert "Traceback" not in err
+    assert "127.0.0.1" not in err
+    get_settings.cache_clear()

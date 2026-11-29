@@ -28,6 +28,7 @@ MAX_META_KEYS = 50
 MAX_META_STRING = 1024
 MAX_META_KEY = 64
 MAX_FUTURE_SKEW = timedelta(minutes=5)
+MIN_TIMESTAMP_YEAR = 2000
 _INT64 = 2**63
 
 
@@ -94,7 +95,7 @@ def _check_metadata(value: Any, depth: int, counter: list[int]) -> Any:
         if len(value) > MAX_META_STRING:
             msg = f"strings must be at most {MAX_META_STRING} characters"
             raise ValueError(msg)
-        return value
+        return strip_control_chars(value)
     if depth >= MAX_META_DEPTH:
         msg = f"metadata may be nested at most {MAX_META_DEPTH} levels deep"
         raise ValueError(msg)
@@ -114,8 +115,8 @@ def _check_metadata(value: Any, depth: int, counter: list[int]) -> Any:
             if not isinstance(key, str) or not key or len(key) > MAX_META_KEY:
                 msg = f"metadata keys must be 1-{MAX_META_KEY} character strings"
                 raise ValueError(msg)
-            if key.startswith("$") or "." in key or "\x00" in key:
-                msg = "metadata keys must not start with '$' or contain '.'"
+            if key.startswith("$") or "." in key or strip_control_chars(key) != key:
+                msg = "metadata keys must not start with '$' or contain '.' or control characters"
                 raise ValueError(msg)
             clean[key] = _check_metadata(item, depth + 1, counter)
         return clean
@@ -149,7 +150,14 @@ class EventIn(BaseModel):
         if value.tzinfo is None or value.utcoffset() is None:
             msg = "timestamp must include a timezone (e.g. 2026-11-29T10:00:00Z)"
             raise ValueError(msg)
-        value = value.astimezone(UTC)
+        try:
+            value = value.astimezone(UTC)
+        except (OverflowError, ValueError):  # offset pushes it outside datetime's range
+            msg = "timestamp is out of range"
+            raise ValueError(msg) from None
+        if value.year < MIN_TIMESTAMP_YEAR:
+            msg = "timestamp is out of range"
+            raise ValueError(msg)
         if value > datetime.now(UTC) + MAX_FUTURE_SKEW:
             msg = "timestamp is in the future"
             raise ValueError(msg)

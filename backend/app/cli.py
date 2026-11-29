@@ -14,6 +14,7 @@ import getpass
 import sys
 
 from pydantic import ValidationError
+from pymongo.errors import PyMongoError
 
 from app.core.config import get_settings
 from app.core.errors import AppError
@@ -69,6 +70,13 @@ def main(argv: list[str] | None = None) -> int:
         for err in exc.errors():
             print(f"error: {'.'.join(map(str, err['loc']))}: {err['msg']}", file=sys.stderr)
         return 2
+    except PyMongoError:
+        # Driver messages can contain topology/host details; keep the CLI output generic.
+        print(
+            "error: could not reach or authenticate to MongoDB (check SOC_MONGODB_*)",
+            file=sys.stderr,
+        )
+        return 1
     except (AppError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

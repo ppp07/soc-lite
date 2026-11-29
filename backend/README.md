@@ -80,6 +80,7 @@ All settings are environment variables prefixed `SOC_` (read from the process en
 | `SOC_CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Comma-separated exact origins; `*` is rejected; `https` required in production |
 | `SOC_CORS_MAX_AGE_SECONDS` | `600` | Preflight cache |
 | `SOC_MONGODB_URI` | unset | App-user connection string (secret). Unset in dev/test = no database; **required with credentials in production** |
+| `SOC_MONGODB_USERNAME` / `SOC_MONGODB_PASSWORD` | unset | Optional credentials passed to the driver separately from the URI (no percent-encoding needed; set together). Compose uses these |
 | `SOC_MONGODB_DB` | `soclite` | Database name |
 | `SOC_MONGODB_TIMEOUT_MS` | `3000` | Server selection / connect timeout |
 | `SOC_JWT_SECRET` | unset | HS256 key, min 32 chars. Dev/test generate an ephemeral key; **production refuses to start without a strong one** |

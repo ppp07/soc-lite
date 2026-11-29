@@ -18,6 +18,7 @@ class AuditAction(StrEnum):
     USER_UPDATE = "user.update"
     USER_ROLE_CHANGE = "user.role_change"
     USER_DEACTIVATE = "user.deactivate"
+    USER_REACTIVATE = "user.reactivate"
     USER_PASSWORD_CHANGE = "user.password_change"  # noqa: S105 - action name, not a secret
     APIKEY_CREATE = "apikey.create"
     APIKEY_REVOKE = "apikey.revoke"

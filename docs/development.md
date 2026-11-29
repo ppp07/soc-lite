@@ -90,7 +90,7 @@ docker compose config -q          # validate the Compose file
 - **Environment:** `.env.example` lists every variable. `MONGO_INITDB_ROOT_PASSWORD` has no
   default and Compose refuses to start without it (likewise `MONGO_APP_PASSWORD` and
   `SOC_JWT_SECRET`). Never commit `.env`. The backend receives the least-privilege app-user URI
-  (`readWrite` on one database) and the JWT secret, never the MongoDB root credentials. `SOC_ENVIRONMENT` must stay `development` for plain-http local use
+  (`readWrite` on one database, passed as `SOC_MONGODB_USERNAME`/`SOC_MONGODB_PASSWORD`) and the JWT secret, never the MongoDB root credentials. `SOC_ENVIRONMENT` must stay `development` for plain-http local use
   (production mode requires https CORS origins).
 - **Mongo credentials** apply only when the volume is first created. The app user is created
   by `docker/mongo/create-app-user.js` on first start. For a volume that already exists (e.g.

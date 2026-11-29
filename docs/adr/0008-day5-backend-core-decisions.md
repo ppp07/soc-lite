@@ -48,14 +48,20 @@ concrete choice to ship a safe first version.
 
 - Smaller attack surface and review burden for the first authenticated release.
 - Behind a reverse proxy every client appears with the proxy's address unless
-  `SOC_TRUSTED_PROXIES` lists it; only then is `X-Forwarded-For` honoured (right-most untrusted
-  entry). Compose trusts the private ranges its internal network uses. With the setting empty the
+  `SOC_TRUSTED_PROXIES` lists it; only then is `X-Forwarded-For` honoured, and only its last
+  entry (the one the directly connected proxy appended; a single trusted hop). Earlier entries
+  are client-controlled and ignored. Compose trusts the private ranges its internal network uses. With the setting empty the
   header is never trusted. Failed-key throttling applies only to callers presenting a bad key, so
   valid collectors are not blocked by another client's failures.
 - Account lockout is a deliberate denial-of-service trade-off: an attacker who knows a username
   can lock that account for `SOC_LOGIN_LOCKOUT_MINUTES`. Per-IP throttling limits how quickly.
 - Existing Docker volumes need `scripts/create-mongo-app-user.sh` once (the init script only
   runs on an empty volume).
+- Password changes, deactivation and reactivation set `tokens_valid_from` on the user, so tokens
+  issued before then are rejected (same-second tokens included). Other tokens stay valid until
+  `exp`.
+- Known, deliberately deferred items and their mitigations are tabulated in
+  [security.md](../security.md#known-limitations-and-mitigations-day-5).
 - A lost `SOC_JWT_SECRET` or a rotation invalidates all access tokens (acceptable at 15 minutes).
 
 ## Alternatives considered

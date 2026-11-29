@@ -87,7 +87,7 @@ Request: `{"events": [ {event}, ... ]}`. Each event (unknown fields rejected):
 
 | Field | Rules |
 |---|---|
-| `timestamp` | ISO-8601 **with timezone**, normalized to UTC, at most 5 minutes in the future |
+| `timestamp` | ISO-8601 **with timezone**, normalized to UTC, year ≥ 2000, at most 5 minutes in the future |
 | `category` | `authentication` \| `network` \| `web` \| `process` \| `file` \| `system` \| `other` |
 | `action` | `^[a-z0-9][a-z0-9._-]{0,63}$` (lower-cased), e.g. `ssh_login` |
 | `outcome` | `success` \| `failure` \| `unknown` (default) |
@@ -95,18 +95,19 @@ Request: `{"events": [ {event}, ... ]}`. Each event (unknown fields rejected):
 | `description` | 1-1000 chars, control characters replaced by spaces |
 | `source_ip`, `destination_ip` | valid IPv4/IPv6, normalized (destination optional) |
 | `source_app` | `^[a-z0-9][a-z0-9._-]{0,63}$` |
-| `metadata` | object: max depth 3, 50 entries, strings ≤ 1024, keys must not start with `$` or contain `.` |
+| `metadata` | object: max depth 3, 50 entries, strings ≤ 1024 (control characters replaced by spaces), keys must not start with `$`, contain `.` or control characters |
 | `raw` | optional string ≤ 8192 |
 | `fingerprint` | optional idempotency key (`[A-Za-z0-9._:-]{1,128}`): re-sending it from the same key stores one event |
 
-Response (`{accepted, duplicates, rejected, errors:[{index, errors:[{loc, msg}]}], errors_truncated}`;
+Response (`{accepted, duplicates, rejected, failed, errors:[{index, errors:[{loc, msg}]}], errors_truncated}`;
 submitted values are never echoed):
 
 | Status | Meaning |
 |---|---|
 | `201` | every event accepted (or recognized as a duplicate) |
-| `207` | some events accepted, some rejected; see `errors` (max 100 reported) |
+| `207` | some events accepted, others rejected (`rejected`: invalid, fix first) or not stored (`failed`: storage error, safe to retry as-is); see `errors` (max 100 reported) |
 | `422` | no event was valid, or the body is malformed; nothing stored |
+| `503` | every valid event failed to store (`failed` > 0, `Retry-After`); resubmit |
 | `401` | missing/invalid/revoked key or missing scope (`WWW-Authenticate: ApiKey`) |
 | `413` | body over `SOC_INGEST_MAX_BODY_BYTES` (1 MiB) or more than `SOC_INGEST_MAX_BATCH_SIZE` (500) events |
 | `429` | per-key limit (`SOC_INGEST_RATE_LIMIT_PER_MINUTE`, counted in events) or too many failed key attempts; `Retry-After` set |

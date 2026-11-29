@@ -88,15 +88,24 @@ class UsersService:
             )
         if data.is_active is not None and data.is_active != target.is_active:
             changes["is_active"] = data.is_active
-            if not data.is_active:
-                events.append((AuditAction.USER_DEACTIVATE, {}))
+            # Either direction invalidates tokens issued before now: a deactivated-then-
+            # reactivated account must not resurrect old tokens.
+            changes["tokens_valid_from"] = datetime.now(UTC)
+            events.append(
+                (
+                    AuditAction.USER_DEACTIVATE
+                    if not data.is_active
+                    else AuditAction.USER_REACTIVATE,
+                    {},
+                )
+            )
         if data.password is not None:
             try:
                 validate_password_policy(data.password, username=target.username)
             except ValueError as exc:
                 raise ValidationFailedError(str(exc)) from None
             changes["password_hash"] = await hash_password_async(data.password)
-            changes["password_changed_at"] = datetime.now(UTC)
+            changes["tokens_valid_from"] = datetime.now(UTC)
             changes["failed_login_count"] = 0
             changes["locked_until"] = None
             events.append((AuditAction.USER_PASSWORD_CHANGE, {}))

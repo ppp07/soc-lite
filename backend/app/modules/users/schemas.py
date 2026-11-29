@@ -95,7 +95,7 @@ class UserRecord(BaseModel):
     created_at: datetime
     last_login_at: datetime | None = None
     # Tokens issued before this instant are rejected (set on every password change).
-    password_changed_at: datetime | None = None
+    tokens_valid_from: datetime | None = None
 
     def public(self) -> UserPublic:
         return UserPublic(

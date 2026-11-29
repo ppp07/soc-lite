@@ -43,6 +43,10 @@ def test_valid_event_is_normalized() -> None:
     [
         {"timestamp": "2026-11-01T10:00:00"},  # naive
         {"timestamp": "2999-01-01T00:00:00Z"},  # future
+        {"timestamp": "9999-12-31T23:00:00-05:00"},  # offset overflows datetime range
+        {"timestamp": "0001-01-01T00:00:00+01:00"},  # underflow
+        {"timestamp": "1999-12-31T23:59:59Z"},  # before the accepted floor
+        {"metadata": {"bad\nkey": 1}},  # control character in a key
         {"timestamp": "yesterday"},
         {"source_ip": "999.1.1.1"},
         {"source_ip": "203.0.113.7/24"},
@@ -119,3 +123,10 @@ def test_cursor_bound_to_sort_direction() -> None:
     cursor = encode_cursor(datetime.now(UTC), ObjectId(), ascending=True)
     with pytest.raises(ValidationFailedError):
         decode_cursor(cursor, ascending=False)
+
+
+def test_metadata_string_values_are_neutralized() -> None:
+    event = EventIn.model_validate(
+        valid(metadata={"user": "bob\n[ALERT] fake\x1b[31m", "n": ["a\x00b"]})
+    )
+    assert event.metadata == {"user": "bob [ALERT] fake [31m", "n": ["a b"]}
