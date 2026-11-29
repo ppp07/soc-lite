@@ -12,6 +12,8 @@ from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.request_id import REQUEST_ID_HEADER, RequestContextMiddleware
+from app.db.client import create_client, ping
+from app.db.indexes import ensure_indexes
 from app.modules.health.router import system_router, v1_router
 from app.modules.health.service import ReadinessCheck
 
@@ -26,15 +28,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     logger = structlog.get_logger(__name__)
 
     @asynccontextmanager
-    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info(
             "app.startup",
             app=settings.app_name,
             version=__version__,
             environment=settings.environment.value,
         )
-        yield
-        logger.info("app.shutdown")
+        client = None
+        if settings.mongodb_uri is not None:
+            client = create_client(settings)
+            database = client[settings.mongodb_db]
+            app.state.db = database
+            readiness_checks["mongodb"] = lambda: ping(database)
+            try:
+                await ping(database)
+                await ensure_indexes(database, settings)
+            except Exception:
+                # Never log the URI; the exception text from the driver may contain hosts only.
+                logger.error("db.startup_failed", exc_info=True)
+                if settings.is_production:
+                    await client.close()
+                    raise
+        else:
+            logger.warning("db.not_configured", detail="SOC_MONGODB_URI is unset")
+        try:
+            yield
+        finally:
+            if client is not None:
+                await client.close()
+                app.state.db = None
+            logger.info("app.shutdown")
 
     app = FastAPI(
         title=settings.app_name,
@@ -50,6 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # name -> async check; later milestones (DB layer) register here.
     readiness_checks: dict[str, ReadinessCheck] = {}
     app.state.readiness_checks = readiness_checks
+    app.state.db = None
 
     register_exception_handlers(app)
 

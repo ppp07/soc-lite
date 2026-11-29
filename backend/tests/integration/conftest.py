@@ -1,0 +1,75 @@
+"""Fixtures for tests that need a real MongoDB (ADR-0005: no database mocks).
+
+Set ``TEST_MONGODB_URI`` to a throwaway server, e.g. the loopback-only container started by
+``scripts/test-mongo.sh``. Every test gets its own uniquely named database, dropped afterwards.
+Tests marked ``mongo`` are skipped when the variable is unset, so the suite still runs without
+Docker.
+"""
+
+import os
+import uuid
+from collections.abc import Iterator
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from pymongo import MongoClient
+
+from app.core.config import Environment, Settings
+from app.main import create_app
+
+# Read at import time: the autouse ``_clean_env`` fixture strips SOC_* variables per test.
+TEST_MONGODB_URI = os.environ.get("TEST_MONGODB_URI")
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    if TEST_MONGODB_URI:
+        return
+    skip = pytest.mark.skip(reason="TEST_MONGODB_URI is not set")
+    for item in items:
+        if "mongo" in item.keywords:
+            item.add_marker(skip)
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+@pytest.fixture
+def mongo_uri() -> str:
+    assert TEST_MONGODB_URI
+    return TEST_MONGODB_URI
+
+
+@pytest.fixture
+def db_name(mongo_uri: str) -> Iterator[str]:
+    name = f"soclite_test_{uuid.uuid4().hex[:12]}"
+    yield name
+    with MongoClient[dict[str, object]](mongo_uri, serverSelectionTimeoutMS=3000) as sync_client:
+        sync_client.drop_database(name)
+
+
+@pytest.fixture
+def db_settings(mongo_uri: str, db_name: str) -> Settings:
+    return Settings(
+        _env_file=None,
+        environment=Environment.TEST,
+        log_json=True,
+        cors_allowed_origins=["http://localhost:5173"],
+        mongodb_uri=SecretStr(mongo_uri),
+        mongodb_db=db_name,
+        jwt_secret=SecretStr("test-only-signing-key-" + "k" * 32),
+    )
+
+
+@pytest.fixture
+def db_app(db_settings: Settings) -> FastAPI:
+    return create_app(db_settings)
+
+
+@pytest.fixture
+def db_client(db_app: FastAPI) -> Iterator[TestClient]:
+    with TestClient(db_app, raise_server_exceptions=False) as test_client:
+        yield test_client

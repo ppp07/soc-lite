@@ -15,8 +15,14 @@ services:
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:?set MONGO_INITDB_ROOT_USERNAME in .env}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:?set MONGO_INITDB_ROOT_PASSWORD in .env}
+      # Least-privilege application account (readWrite on one database), created by the
+      # init script on first start. The backend uses this, never the root account.
+      MONGO_APP_USERNAME: ${MONGO_APP_USERNAME:?set MONGO_APP_USERNAME in .env}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?set MONGO_APP_PASSWORD in .env}
+      MONGO_APP_DB: ${MONGO_APP_DB:-soclite}
     volumes:
       - mongo-data:/data/db
+      - ./docker/mongo/create-app-user.js:/docker-entrypoint-initdb.d/10-create-app-user.js:ro
     networks: [data]
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
@@ -34,9 +40,12 @@ services:
       context: ./backend
     image: soc-lite-backend:local
     restart: unless-stopped
-    # Only non-secret SOC_* settings are read here; Mongo credentials are deliberately not
-    # passed to the backend until it actually uses the database.
+    # The backend receives the least-privilege app-user URI and its own signing secret. The
+    # MongoDB root credentials are never passed to it.
     environment:
+      SOC_MONGODB_URI: mongodb://${MONGO_APP_USERNAME}:${MONGO_APP_PASSWORD}@mongo:27017/${MONGO_APP_DB:-soclite}?authSource=${MONGO_APP_DB:-soclite}
+      SOC_MONGODB_DB: ${MONGO_APP_DB:-soclite}
+      SOC_JWT_SECRET: ${SOC_JWT_SECRET:?set SOC_JWT_SECRET in .env (openssl rand -base64 48)}
       SOC_APP_NAME: ${SOC_APP_NAME:-SOC-Lite}
       SOC_ENVIRONMENT: ${SOC_ENVIRONMENT:-development}
       SOC_DEBUG: ${SOC_DEBUG:-false}
