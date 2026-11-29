@@ -8,14 +8,17 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
+from app.common.ratelimit import RateLimiter
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.request_id import REQUEST_ID_HEADER, RequestContextMiddleware
 from app.db.client import create_client, ping
 from app.db.indexes import ensure_indexes
+from app.modules.auth.router import router as auth_router
 from app.modules.health.router import system_router, v1_router
 from app.modules.health.service import ReadinessCheck
+from app.modules.users.router import router as users_router
 
 CORS_ALLOWED_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 CORS_ALLOWED_HEADERS = ["Authorization", "Content-Type", REQUEST_ID_HEADER]
@@ -75,6 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     readiness_checks: dict[str, ReadinessCheck] = {}
     app.state.readiness_checks = readiness_checks
     app.state.db = None
+    app.state.login_limiter = RateLimiter(settings.login_rate_limit_per_minute)
 
     register_exception_handlers(app)
 
@@ -94,6 +98,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(system_router)
     api_v1 = APIRouter(prefix=settings.api_v1_prefix)
     api_v1.include_router(v1_router)
+    api_v1.include_router(auth_router)
+    api_v1.include_router(users_router)
     app.include_router(api_v1)
 
     return app

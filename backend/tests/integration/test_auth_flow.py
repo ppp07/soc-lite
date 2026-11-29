@@ -1,0 +1,383 @@
+"""Authentication, RBAC, user management and audit trail against a real MongoDB."""
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import jwt
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from pymongo import MongoClient
+
+from app.core.config import Settings
+from app.core.security import hash_password
+from app.main import create_app
+
+pytestmark = pytest.mark.mongo
+
+PASSWORD = "correct horse battery staple"
+API = "/api/v1"
+
+
+class Seeder:
+    """Inserts users directly (the API intentionally has no public registration)."""
+
+    def __init__(self, uri: str, db_name: str) -> None:
+        self._uri, self._db = uri, db_name
+
+    def user(self, username: str, role: str = "viewer", *, active: bool = True) -> str:
+        with MongoClient[dict[str, Any]](self._uri) as client:
+            result = client[self._db].users.insert_one(
+                {
+                    "email": f"{username}@example.com",
+                    "username": username,
+                    "password_hash": hash_password(PASSWORD),
+                    "role": role,
+                    "is_active": active,
+                    "failed_login_count": 0,
+                    "locked_until": None,
+                    "created_at": datetime.now(UTC),
+                    "last_login_at": None,
+                }
+            )
+            return str(result.inserted_id)
+
+    def audit(self, **query: Any) -> list[dict[str, Any]]:
+        with MongoClient[dict[str, Any]](self._uri) as client:
+            return list(client[self._db].audit_logs.find(query))
+
+    def user_doc(self, username: str) -> dict[str, Any]:
+        with MongoClient[dict[str, Any]](self._uri) as client:
+            doc = client[self._db].users.find_one({"username": username})
+            assert doc is not None
+            return doc
+
+
+@pytest.fixture
+def seed(mongo_uri: str, db_name: str, db_client: TestClient) -> Seeder:
+    _ = db_client  # app started => indexes exist
+    return Seeder(mongo_uri, db_name)
+
+
+def login(client: TestClient, username: str, password: str = PASSWORD) -> Any:
+    return client.post(f"{API}/auth/login", json={"username": username, "password": password})
+
+
+def bearer(client: TestClient, username: str) -> dict[str, str]:
+    response = login(client, username)
+    assert response.status_code == 200, response.text
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+# --- login / token -----------------------------------------------------------------------
+
+
+def test_login_returns_short_lived_token_and_profile(db_client: TestClient, seed: Seeder) -> None:
+    seed.user("alice", "analyst")
+    response = login(db_client, "alice")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["token_type"] == "bearer"
+    assert body["expires_in"] == 900
+    assert body["user"]["username"] == "alice"
+    assert body["user"]["role"] == "analyst"
+    assert "password" not in response.text
+    me = db_client.get(
+        f"{API}/auth/me", headers={"Authorization": f"Bearer {body['access_token']}"}
+    )
+    assert me.status_code == 200
+    assert me.json()["username"] == "alice"
+    assert "password_hash" not in me.text
+
+
+def test_login_username_is_case_insensitive(db_client: TestClient, seed: Seeder) -> None:
+    seed.user("alice")
+    assert login(db_client, " ALICE ").status_code == 200
+
+
+def test_login_failures_are_indistinguishable(db_client: TestClient, seed: Seeder) -> None:
+    seed.user("alice")
+    seed.user("dormant", active=False)
+    bodies = []
+    for username, password in [
+        ("alice", "wrong password here"),
+        ("nobody", PASSWORD),
+        ("dormant", PASSWORD),
+    ]:
+        response = login(db_client, username, password)
+        assert response.status_code == 401
+        assert response.headers["www-authenticate"] == "Bearer"
+        body = response.json()
+        body.pop("request_id")
+        bodies.append(body)
+    assert bodies[0] == bodies[1] == bodies[2]
+
+
+def test_account_locks_after_repeated_failures_even_for_correct_password(
+    db_client: TestClient, seed: Seeder
+) -> None:
+    seed.user("alice")
+    for _ in range(5):
+        assert login(db_client, "alice", "wrong password here").status_code == 401
+    assert login(db_client, "alice").status_code == 401  # locked: correct password refused
+    assert seed.audit(action="auth.lockout")
+    assert seed.user_doc("alice")["locked_until"] is not None
+
+
+def test_successful_login_resets_failure_counter(db_client: TestClient, seed: Seeder) -> None:
+    seed.user("alice")
+    for _ in range(3):
+        login(db_client, "alice", "wrong password here")
+    assert login(db_client, "alice").status_code == 200
+    assert seed.user_doc("alice")["failed_login_count"] == 0
+
+
+def test_login_is_rate_limited_per_client(db_settings: Settings) -> None:
+    settings = db_settings.model_copy(update={"login_rate_limit_per_minute": 3})
+    with TestClient(create_app(settings), raise_server_exceptions=False) as client:
+        codes = [login(client, "nobody", "irrelevant-password").status_code for _ in range(5)]
+    assert codes[:3] == [401, 401, 401]
+    assert codes[3:] == [429, 429]
+
+
+def test_login_rejects_unknown_fields_and_oversize_password(db_client: TestClient) -> None:
+    response = db_client.post(
+        f"{API}/auth/login", json={"username": "a", "password": "b", "role": "admin"}
+    )
+    assert response.status_code == 422
+    assert login(db_client, "alice", "p" * 5000).status_code == 422
+
+
+# --- token validation --------------------------------------------------------------------
+
+
+def test_missing_or_malformed_credentials_are_401(db_client: TestClient) -> None:
+    for headers in [{}, {"Authorization": "Bearer nope"}, {"Authorization": "Basic abc"}]:
+        response = db_client.get(f"{API}/auth/me", headers=headers)
+        assert response.status_code == 401
+        assert response.headers["www-authenticate"] == "Bearer"
+
+
+def test_expired_and_forged_tokens_rejected(
+    db_client: TestClient, db_settings: Settings, seed: Seeder
+) -> None:
+    user_id = seed.user("alice", "admin")
+    secret = db_settings.jwt_secret
+    assert secret is not None
+    now = datetime.now(UTC)
+
+    def forge(key: str, exp: timedelta, role: str = "admin") -> dict[str, str]:
+        token = jwt.encode(
+            {
+                "sub": user_id,
+                "role": role,
+                "iat": now - timedelta(hours=2),
+                "exp": now + exp,
+                "jti": "t",
+                "iss": db_settings.jwt_issuer,
+                "aud": db_settings.jwt_audience,
+            },
+            key,
+            algorithm="HS256",
+        )
+        return {"Authorization": f"Bearer {token}"}
+
+    good_key = secret.get_secret_value()
+    assert (
+        db_client.get(f"{API}/auth/me", headers=forge(good_key, timedelta(minutes=5))).status_code
+        == 200
+    )
+    assert (
+        db_client.get(f"{API}/auth/me", headers=forge(good_key, -timedelta(minutes=1))).status_code
+        == 401
+    )
+    assert (
+        db_client.get(f"{API}/auth/me", headers=forge("x" * 40, timedelta(minutes=5))).status_code
+        == 401
+    )
+
+
+def test_deactivated_user_token_stops_working_immediately(
+    db_client: TestClient, seed: Seeder
+) -> None:
+    seed.user("root", "admin")
+    victim_id = seed.user("victim", "viewer")
+    admin, victim = bearer(db_client, "root"), bearer(db_client, "victim")
+    assert db_client.get(f"{API}/auth/me", headers=victim).status_code == 200
+    patch = db_client.patch(f"{API}/users/{victim_id}", json={"is_active": False}, headers=admin)
+    assert patch.status_code == 200
+    assert db_client.get(f"{API}/auth/me", headers=victim).status_code == 401
+
+
+def test_role_in_token_is_not_trusted(db_client: TestClient, seed: Seeder) -> None:
+    seed.user("root", "admin")
+    seed.user("low", "viewer")
+    token = bearer(db_client, "low")
+    # Even though the token was issued as viewer, authority comes from the database.
+    assert db_client.get(f"{API}/users", headers=token).status_code == 403
+
+
+# --- RBAC matrix -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("role", "expected"),
+    [(None, 401), ("viewer", 403), ("analyst", 403), ("admin", 200)],
+)
+def test_user_listing_role_matrix(
+    db_client: TestClient, seed: Seeder, role: str | None, expected: int
+) -> None:
+    headers: dict[str, str] = {}
+    if role:
+        seed.user("someone", role)
+        headers = bearer(db_client, "someone")
+    assert db_client.get(f"{API}/users", headers=headers).status_code == expected
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/users"),
+        ("POST", "/users"),
+        ("GET", "/users/507f1f77bcf86cd799439011"),
+        ("PATCH", "/users/507f1f77bcf86cd799439011"),
+        ("GET", "/auth/me"),
+    ],
+)
+def test_protected_routes_reject_anonymous(db_client: TestClient, method: str, path: str) -> None:
+    assert db_client.request(method, f"{API}{path}", json={}).status_code == 401
+
+
+def test_denied_access_is_audited(db_client: TestClient, seed: Seeder) -> None:
+    seed.user("low", "viewer")
+    db_client.get(f"{API}/users", headers=bearer(db_client, "low"))
+    [entry] = seed.audit(action="authz.denied")
+    assert entry["actor_role"] == "viewer"
+    assert entry["outcome"] == "denied"
+    assert entry["request_id"]
+
+
+# --- user management ---------------------------------------------------------------------
+
+
+def test_admin_creates_user_who_can_then_log_in(db_client: TestClient, seed: Seeder) -> None:
+    seed.user("root", "admin")
+    admin = bearer(db_client, "root")
+    created = db_client.post(
+        f"{API}/users",
+        json={
+            "email": "Bob@Example.com",
+            "username": "Bob",
+            "password": PASSWORD,
+            "role": "analyst",
+        },
+        headers=admin,
+    )
+    assert created.status_code == 201
+    body = created.json()
+    assert (body["email"], body["username"], body["role"]) == ("bob@example.com", "bob", "analyst")
+    assert "password" not in created.text
+    assert login(db_client, "bob").status_code == 200
+    stored = seed.user_doc("bob")
+    assert stored["password_hash"].startswith("$argon2id$")
+    assert PASSWORD not in str(stored)
+    assert seed.audit(action="user.create")
+
+
+def test_create_user_validation(db_client: TestClient, seed: Seeder) -> None:
+    seed.user("root", "admin")
+    admin = bearer(db_client, "root")
+    base = {"email": "x@example.com", "username": "xavier", "password": PASSWORD}
+    bad_payloads = [
+        {**base, "password": "short"},
+        {**base, "password": "password1234"},
+        {**base, "username": "x"},
+        {**base, "username": "has space"},
+        {**base, "email": "not-an-email"},
+        {**base, "role": "superuser"},
+        {**base, "is_active": False},  # unknown field: mass assignment blocked
+        {**base, "username": {"$ne": ""}},
+    ]
+    for payload in bad_payloads:
+        assert db_client.post(f"{API}/users", json=payload, headers=admin).status_code == 422, (
+            payload
+        )
+
+
+def test_duplicate_user_is_conflict(db_client: TestClient, seed: Seeder) -> None:
+    seed.user("root", "admin")
+    admin = bearer(db_client, "root")
+    payload = {"email": "dup@example.com", "username": "dup", "password": PASSWORD}
+    assert db_client.post(f"{API}/users", json=payload, headers=admin).status_code == 201
+    assert db_client.post(f"{API}/users", json=payload, headers=admin).status_code == 409
+    other_email = {**payload, "email": "other@example.com"}
+    assert db_client.post(f"{API}/users", json=other_email, headers=admin).status_code == 409
+
+
+def test_role_change_password_change_and_audit(db_client: TestClient, seed: Seeder) -> None:
+    seed.user("root", "admin")
+    target = seed.user("bob", "viewer")
+    admin = bearer(db_client, "root")
+    new_password = "another long passphrase 42"
+    response = db_client.patch(
+        f"{API}/users/{target}", json={"role": "analyst", "password": new_password}, headers=admin
+    )
+    assert response.status_code == 200
+    assert response.json()["role"] == "analyst"
+    assert login(db_client, "bob").status_code == 401  # old password dead
+    assert login(db_client, "bob", new_password).status_code == 200
+    assert seed.audit(action="user.role_change")
+    assert seed.audit(action="user.password_change")
+    for entry in seed.audit():
+        assert new_password not in str(entry)
+        assert PASSWORD not in str(entry)
+
+
+def test_admin_cannot_demote_self_or_remove_last_admin(db_client: TestClient, seed: Seeder) -> None:
+    root_id = seed.user("root", "admin")
+    admin = bearer(db_client, "root")
+    for change in ({"role": "viewer"}, {"is_active": False}):
+        response = db_client.patch(f"{API}/users/{root_id}", json=change, headers=admin)
+        assert response.status_code == 409
+    # With a second admin, demoting the *other* admin is allowed; the last one is not.
+    other_id = seed.user("root2", "admin")
+    assert (
+        db_client.patch(
+            f"{API}/users/{other_id}", json={"role": "viewer"}, headers=admin
+        ).status_code
+        == 200
+    )
+
+
+def test_malformed_and_unknown_user_ids_are_404(db_client: TestClient, seed: Seeder) -> None:
+    seed.user("root", "admin")
+    admin = bearer(db_client, "root")
+    for user_id in ["not-an-id", "507f1f77bcf86cd799439011", "%7B%22%24ne%22%3A1%7D"]:
+        assert db_client.get(f"{API}/users/{user_id}", headers=admin).status_code == 404
+
+
+def test_login_audit_trail_has_no_secrets(db_client: TestClient, seed: Seeder) -> None:
+    seed.user("alice")
+    login(db_client, "alice", "wrong password here")
+    login(db_client, "alice")
+    assert seed.audit(action="auth.login.failure")
+    assert seed.audit(action="auth.login.success")
+    dump = str(seed.audit())
+    assert "wrong password here" not in dump
+    assert PASSWORD not in dump
+    assert "$argon2" not in dump
+
+
+def test_no_public_registration_route(db_client: TestClient) -> None:
+    for path in ["/auth/register", "/register", "/users/register"]:
+        assert db_client.post(f"{API}{path}", json={}).status_code in {404, 405}
+
+
+def test_jwt_secret_never_in_responses(
+    db_client: TestClient, db_settings: Settings, seed: Seeder
+) -> None:
+    seed.user("alice")
+    secret = db_settings.jwt_secret
+    assert isinstance(secret, SecretStr)
+    response = login(db_client, "alice")
+    assert secret.get_secret_value() not in response.text

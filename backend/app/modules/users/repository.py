@@ -1,0 +1,95 @@
+"""users collection access. Only this layer builds queries for it."""
+
+from datetime import UTC, datetime
+
+from bson import ObjectId
+from pymongo import ASCENDING
+from pymongo.asynchronous.database import AsyncDatabase
+from pymongo.errors import DuplicateKeyError
+
+from app.core.errors import ConflictError
+from app.db.client import Document
+from app.db.indexes import USERS
+from app.modules.users.schemas import Role, UserRecord
+
+
+def _to_record(doc: Document) -> UserRecord:
+    return UserRecord.model_validate({**doc, "id": str(doc["_id"])})
+
+
+class UsersRepository:
+    def __init__(self, database: AsyncDatabase[Document]) -> None:
+        self._collection = database[USERS]
+
+    async def create(
+        self, *, email: str, username: str, password_hash: str, role: Role
+    ) -> UserRecord:
+        doc: Document = {
+            "email": email,
+            "username": username,
+            "password_hash": password_hash,
+            "role": role.value,
+            "is_active": True,
+            "failed_login_count": 0,
+            "locked_until": None,
+            "created_at": datetime.now(UTC),
+            "last_login_at": None,
+        }
+        try:
+            result = await self._collection.insert_one(doc)
+        except DuplicateKeyError:
+            raise ConflictError("A user with that email or username already exists.") from None
+        doc["_id"] = result.inserted_id
+        return _to_record(doc)
+
+    async def get_by_id(self, user_id: ObjectId) -> UserRecord | None:
+        doc = await self._collection.find_one({"_id": user_id})
+        return _to_record(doc) if doc else None
+
+    async def get_by_username(self, username: str) -> UserRecord | None:
+        doc = await self._collection.find_one({"username": username})
+        return _to_record(doc) if doc else None
+
+    async def list_all(self, limit: int = 200) -> list[UserRecord]:
+        cursor = self._collection.find({}).sort("username", ASCENDING).limit(limit)
+        return [_to_record(doc) async for doc in cursor]
+
+    async def count_active_admins(self) -> int:
+        return await self._collection.count_documents({"role": Role.ADMIN.value, "is_active": True})
+
+    async def update(self, user_id: ObjectId, changes: Document) -> UserRecord | None:
+        doc = await self._collection.find_one_and_update(
+            {"_id": user_id}, {"$set": changes}, return_document=True
+        )
+        return _to_record(doc) if doc else None
+
+    async def register_failed_login(
+        self, user_id: ObjectId, *, lock_after: int, lock_until: datetime
+    ) -> bool:
+        """Increment the failure counter; lock the account at the threshold.
+
+        Returns True when this failure triggered a lockout.
+        """
+        doc = await self._collection.find_one_and_update(
+            {"_id": user_id}, {"$inc": {"failed_login_count": 1}}, return_document=True
+        )
+        count = doc.get("failed_login_count") if doc else None
+        if isinstance(count, int) and count >= lock_after:
+            await self._collection.update_one(
+                {"_id": user_id},
+                {"$set": {"locked_until": lock_until, "failed_login_count": 0}},
+            )
+            return True
+        return False
+
+    async def register_successful_login(self, user_id: ObjectId) -> None:
+        await self._collection.update_one(
+            {"_id": user_id},
+            {
+                "$set": {
+                    "failed_login_count": 0,
+                    "locked_until": None,
+                    "last_login_at": datetime.now(UTC),
+                }
+            },
+        )
