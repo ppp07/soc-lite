@@ -247,6 +247,9 @@ def merge_changes(existing: Document, detection: Detection, *, now: datetime) ->
         changes["details"] = dict(detection.details)
         changes["description"] = detection.description
         changes["title"] = detection.title
+        old_rank_now = existing.get("severity_rank")
+        if isinstance(old_rank_now, int) and detection.severity.rank >= old_rank_now:
+            changes["severity_reason"] = detection.severity_reason  # keep it matching the count
     old_ids = existing.get("evidence_event_ids")
     old_list = old_ids if isinstance(old_ids, list) else []
     merged_ids = [
@@ -289,10 +292,12 @@ class DetectionService:
         now = now or datetime.now(UTC)
         slack = timedelta(seconds=self._settings.detection_lookback_slack_seconds)
         enabled = [e for e in await self._rules.effective() if e.enabled]
-        scans: dict[tuple[frozenset[Category] | None, timedelta], list[NormalizedEvent]] = {}
-        truncated = skipped = evaluated = 0
+        scans: dict[
+            tuple[frozenset[Category] | None, timedelta], tuple[list[NormalizedEvent], bool]
+        ] = {}
+        truncated = skipped = evaluated = incomplete = 0
         summary: dict[str, int] = dict.fromkeys(
-            ("detections", "created", "updated", "unchanged", "suppressed", "errors"), 0
+            ("detections", "created", "updated", "unchanged", "suppressed", "errors", "failed"), 0
         )
         for eff in enabled:
             span = eff.rule.lookback(eff.params) + slack
@@ -308,11 +313,17 @@ class DetectionService:
                     truncated += 1
                     _logger.warning("detection.scan_truncated", span_seconds=span.total_seconds())
                 events, bad = normalize_events(docs)
-                scans[scan_key] = events
+                scans[scan_key] = (events, was_truncated)
                 skipped += bad
                 evaluated += len(events)
+            events, scan_truncated = scans[scan_key]
+            if scan_truncated and eff.rule.requires_complete_history:
+                # Its baseline lost the oldest events: evaluating would raise false alerts.
+                _logger.warning("detection.rule_skipped_incomplete_history", rule=eff.rule.key)
+                incomplete += 1
+                continue
             try:
-                detections = eff.rule.evaluate(scans[scan_key], eff.params, now)
+                detections = eff.rule.evaluate(events, eff.params, now)
             except Exception:
                 # One faulty rule must not stop the others; the failure is logged loudly.
                 _logger.error("detection.rule_failed", rule=eff.rule.key, exc_info=True)
@@ -320,7 +331,13 @@ class DetectionService:
                 continue
             for detection in detections:
                 summary["detections"] += 1
-                outcome = await self._persist(detection, eff, now)
+                try:
+                    outcome = await self._persist(detection, eff, now)
+                except Exception:
+                    # One bad detection/alert document must not abort the rest of the run.
+                    _logger.error("detection.persist_failed", rule=eff.rule.key, exc_info=True)
+                    summary["failed"] += 1
+                    continue
                 summary[outcome] += 1
         _logger.info(
             "detection.run",
@@ -330,8 +347,10 @@ class DetectionService:
             created=summary["created"],
         )
         return RunSummary(
-            rules_evaluated=len(enabled) - summary["errors"],
+            rules_evaluated=len(enabled) - summary["errors"] - incomplete,
             rule_errors=summary["errors"],
+            rules_skipped_incomplete_history=incomplete,
+            detection_errors=summary["failed"],
             events_evaluated=evaluated,
             events_skipped_malformed=skipped,
             scans_truncated=truncated,
@@ -362,8 +381,7 @@ class DetectionService:
             existing = await self._alerts.get_by_fingerprint(fingerprint_for(detection))
             if existing is None:  # pragma: no cover - deleted between the two calls
                 return "unchanged"
-        status = existing.get("status")
-        if not (isinstance(status, str) and AlertStatus(status).is_open):
+        if not _is_open(existing.get("status")):
             return "suppressed"
         changes = merge_changes(existing, detection, now=now)
         if not changes:
@@ -371,6 +389,15 @@ class DetectionService:
         oid = existing["_id"]
         assert isinstance(oid, ObjectId)  # noqa: S101
         return "updated" if await self._alerts.update_open(oid, changes) else "suppressed"
+
+
+def _is_open(status: object) -> bool:
+    """Unknown or malformed statuses count as closed: never modify what we don't understand."""
+    try:
+        return isinstance(status, str) and AlertStatus(status).is_open
+    except ValueError:
+        _logger.warning("detection.unknown_alert_status")
+        return False
 
 
 def _alert_out(doc: Document) -> AlertOut:

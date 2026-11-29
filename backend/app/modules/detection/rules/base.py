@@ -54,6 +54,9 @@ class Rule[P: RuleParams](ABC):
     params_model: type[P]
     # Event categories the rule can use; None = all. Lets the service fetch less.
     categories: ClassVar[frozenset[Category] | None] = None
+    # True when a truncated scan (oldest events dropped) would make results wrong, e.g. a
+    # baseline of 'known' values. The service skips such a rule instead of guessing.
+    requires_complete_history: ClassVar[bool] = False
 
     @abstractmethod
     def default_params(self) -> P: ...

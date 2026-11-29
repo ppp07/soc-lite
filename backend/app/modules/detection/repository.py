@@ -78,16 +78,25 @@ class AlertsRepository:
     async def find_merge_target(
         self, rule_key: str, entity_key: str, *, seen_from: datetime, seen_to: datetime
     ) -> Document | None:
-        """Latest alert for the same rule+entity whose activity overlaps/abuts the range."""
-        return await self._collection.find_one(
-            {
-                "rule_key": rule_key,
-                "entity_key": entity_key,
-                "last_seen": {"$gte": seen_from},
-                "first_seen": {"$lte": seen_to},
-            },
-            sort=[("last_seen", DESCENDING)],
+        """Latest alert for the same rule+entity whose activity overlaps/abuts the range.
+
+        An open alert is preferred; only when none matches is a closed one returned (so the
+        caller can suppress re-raising it). A closed alert never shadows an open one.
+        """
+        query: dict[str, Any] = {
+            "rule_key": rule_key,
+            "entity_key": entity_key,
+            "last_seen": {"$gte": seen_from},
+            "first_seen": {"$lte": seen_to},
+        }
+        newest = [("last_seen", DESCENDING)]
+        open_values = [s.value for s in OPEN_STATUSES]
+        found = await self._collection.find_one(
+            {**query, "status": {"$in": open_values}}, sort=newest
         )
+        if found is not None:
+            return found
+        return await self._collection.find_one(query, sort=newest)
 
     async def update_open(self, alert_id: ObjectId, changes: Document) -> bool:
         """Apply ``changes`` only while the alert is still open (never touches closed ones)."""

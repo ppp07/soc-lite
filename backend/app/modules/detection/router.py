@@ -146,16 +146,28 @@ async def run_detection(
     lock = request.app.state.detection_lock
     if lock.locked():
         raise ConflictError("A detection run is already in progress.")
+
+    async def record(outcome: AuditOutcome, details: dict[str, int]) -> None:
+        await audit.record(
+            AuditAction.DETECTION_RUN,
+            outcome,
+            actor_id=admin.id,
+            actor_role=admin.role.value,
+            ip=get_client_ip(request),
+            request_id=get_request_id(request.scope),
+            details=details,
+        )
+
     async with lock:
-        summary = await service.run()
-    await audit.record(
-        AuditAction.DETECTION_RUN,
+        try:
+            summary = await service.run()
+        except Exception:
+            # A run that fails part-way may still have written alerts: leave a trail.
+            await record(AuditOutcome.FAILURE, {})
+            raise
+    await record(
         AuditOutcome.SUCCESS,
-        actor_id=admin.id,
-        actor_role=admin.role.value,
-        ip=get_client_ip(request),
-        request_id=get_request_id(request.scope),
-        details={
+        {
             "alerts_created": summary.alerts_created,
             "alerts_updated": summary.alerts_updated,
             "detections": summary.detections,

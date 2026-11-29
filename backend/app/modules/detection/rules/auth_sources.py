@@ -135,6 +135,7 @@ class UnusualSourceIp(Rule[UnusualSourceIpParams]):
     )
     params_model = UnusualSourceIpParams
     categories = frozenset({Category.AUTHENTICATION})
+    requires_complete_history = True  # a truncated baseline would flag known IPs as new
 
     def default_params(self) -> UnusualSourceIpParams:
         return UnusualSourceIpParams()

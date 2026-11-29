@@ -9,6 +9,7 @@ from pydantic import Field
 
 from app.modules.detection.normalization import NormalizedEvent
 from app.modules.detection.rules.base import (
+    MAX_EVIDENCE,
     Detection,
     Rule,
     RuleParams,
@@ -161,52 +162,53 @@ class SuccessAfterFailures(Rule[SuccessAfterFailuresParams]):
             success_times = [e.timestamp for e in successes]
             for burst in find_bursts([e.timestamp for e in failures], window, threshold):
                 hits = failures[burst.start : burst.stop]
-                last_failure = hits[-1].timestamp
-                idx = bisect_left(success_times, last_failure)
-                # First success at/after the last failure and within the window.
-                winner = next(
-                    (
-                        s
-                        for s in successes[idx:]
-                        if s.timestamp - last_failure <= window
-                        and (
-                            not params.require_same_username
-                            or (s.username is not None and s.username in {h.username for h in hits})
-                        )
-                    ),
-                    None,
-                )
+                burst_users = {h.username for h in hits if h.username is not None}
+                # The threshold-th failure is the earliest point the burst qualifies; a success
+                # anywhere from there to ``window`` after the burst's end counts, including one
+                # in the middle of it (stuffing IPs keep failing on other accounts afterwards).
+                qualified_at = hits[threshold - 1].timestamp
+                deadline = hits[-1].timestamp + window
+                winner = None
+                for success in successes[bisect_left(success_times, qualified_at) :]:
+                    if success.timestamp > deadline:
+                        break
+                    if not params.require_same_username or (
+                        success.username is not None and success.username in burst_users
+                    ):
+                        winner = success
+                        break
                 if winner is None:
                     continue
-                classified = params.severity.classify(len(hits), noun="failed authentications")
-                if classified is None:  # pragma: no cover
+                before = [h for h in hits if h.timestamp <= winner.timestamp]
+                classified = params.severity.classify(len(before), noun="failed authentications")
+                if (
+                    classified is None
+                ):  # pragma: no cover - winner is after the threshold-th failure
                     continue
                 severity, reason = classified
-                users = distinct_sorted([*(h.username for h in hits), winner.username])
-                same_user = winner.username is not None and winner.username in {
-                    h.username for h in hits
-                }
+                users = distinct_sorted([*(h.username for h in before), winner.username])
+                same_user = winner.username is not None and winner.username in burst_users
                 out.append(
                     Detection(
                         rule_key=self.key,
                         entity_key=f"ip:{ip}",
-                        title=f"Successful login from {ip} after {len(hits)} failures",
+                        title=f"Successful login from {ip} after {len(before)} failures",
                         description=(
-                            f"{ip} failed authentication {len(hits)} times, then succeeded at "
+                            f"{ip} failed authentication {len(before)} times, then succeeded at "
                             f"{winner.timestamp.isoformat()}"
                             + (" using a username that had failed." if same_user else ".")
                         ),
                         severity=severity,
                         severity_reason=reason,
-                        first_seen=hits[0].timestamp,
+                        first_seen=before[0].timestamp,
                         last_seen=winner.timestamp,
-                        count=len(hits) + 1,
+                        count=len(before) + 1,
                         window=window,
                         ips=(ip,),
                         users=users,
-                        evidence_event_ids=cap_ids([*hits[:99], winner]),
+                        evidence_event_ids=cap_ids([*before[: MAX_EVIDENCE - 1], winner]),
                         details={
-                            "failures": len(hits),
+                            "failures": len(before),
                             "success_event_id": winner.id,
                             "same_username": "yes" if same_user else "unknown_or_no",
                         },

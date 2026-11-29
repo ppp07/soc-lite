@@ -97,6 +97,8 @@ class RuleUpdate(BaseModel):
 class RunSummary(BaseModel):
     rules_evaluated: int
     rule_errors: int
+    rules_skipped_incomplete_history: int = 0
+    detection_errors: int = 0
     events_evaluated: int
     events_skipped_malformed: int
     scans_truncated: int

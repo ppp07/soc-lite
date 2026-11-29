@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from bson import ObjectId
@@ -412,3 +412,83 @@ async def test_invalid_stored_params_fall_back_to_defaults(stack: Stack) -> None
     )
     rule = await stack.rules.get_rule("auth.brute_force")
     assert rule.params == rule.default_params
+
+
+async def test_truncated_scan_skips_baseline_rule_instead_of_guessing(stack: Stack) -> None:
+    capped = stack.detection
+    capped._settings = capped._settings.model_copy(update={"detection_max_events_per_scan": 1000})
+    # An established account with a long history from a familiar IP, plus a login from a new
+    # IP. The history is bigger than the scan cap, so the baseline cannot be trusted.
+    history = [
+        event_doc(4000 + i * 10, outcome="success", ip="198.51.100.1", metadata={"username": "u"})
+        for i in range(1100)
+    ]
+    new = event_doc(60, outcome="success", ip="192.0.2.50", metadata={"username": "u"})
+    await add_events(stack, [*history, new])
+    summary = await capped.run(NOW)
+    assert summary.scans_truncated >= 1
+    assert summary.rules_skipped_incomplete_history == 1
+    assert await count_alerts(stack, rule_key="auth.unusual_source_ip") == 0
+
+
+async def test_unusual_ip_still_detected_when_scan_is_complete(stack: Stack) -> None:
+    history = [
+        event_doc(4000 + i * 600, outcome="success", ip="198.51.100.1", metadata={"username": "u"})
+        for i in range(8)
+    ]
+    new = event_doc(60, outcome="success", ip="192.0.2.50", metadata={"username": "u"})
+    await add_events(stack, [*history, new])
+    summary = await stack.detection.run(NOW)
+    assert summary.rules_skipped_incomplete_history == 0
+    assert await count_alerts(stack, rule_key="auth.unusual_source_ip") == 1
+
+
+async def test_unknown_stored_status_does_not_abort_the_run(stack: Stack) -> None:
+    await burst(stack, 6, ends_ago=100)
+    await stack.detection.run(NOW - timedelta(seconds=60))
+    await stack.database[ALERTS].update_many(
+        {"rule_key": "auth.repeated_failed_login"}, {"$set": {"status": "escalated"}}
+    )
+    await burst(stack, 25, ends_ago=5, ip="198.51.100.200")  # unrelated brute force
+    await add_events(stack, [event_doc(30 - i) for i in range(8)])  # extends the odd alert
+    summary = await stack.detection.run(NOW)
+    assert summary.detection_errors == 0
+    assert summary.alerts_suppressed >= 1  # unknown status is treated as closed
+    assert await count_alerts(stack, rule_key="auth.brute_force") == 1
+    odd = await stack.database[ALERTS].find_one({"status": "escalated"})
+    assert odd is not None
+    assert odd["count"] == 6  # untouched
+
+
+async def test_closed_alert_does_not_shadow_an_overlapping_open_one(stack: Stack) -> None:
+    await burst(stack, 6, ends_ago=100)
+    await stack.detection.run(NOW - timedelta(seconds=60))
+    open_alert = await stack.database[ALERTS].find_one({"rule_key": "auth.repeated_failed_login"})
+    assert open_alert is not None
+    seen = cast("datetime", open_alert["last_seen"])
+    closed = {k: v for k, v in open_alert.items() if k != "_id"}
+    closed.update(
+        status="resolved",
+        fingerprint="resolved-copy",
+        last_seen=seen + timedelta(seconds=30),  # later than the open one
+    )
+    await stack.database[ALERTS].insert_one(closed)
+    await add_events(stack, [event_doc(30 - i) for i in range(8)])
+    summary = await stack.detection.run(NOW)
+    assert summary.alerts_updated >= 1
+    refreshed = await stack.database[ALERTS].find_one({"_id": open_alert["_id"]})
+    assert refreshed is not None
+    assert refreshed["count"] == 14
+
+
+async def test_severity_reason_tracks_count_growth(stack: Stack) -> None:
+    await burst(stack, 12, ends_ago=100, ip="198.51.100.5")
+    await stack.detection.run(NOW - timedelta(seconds=60))
+    await add_events(stack, [event_doc(30 - i * 0.2, ip="198.51.100.5") for i in range(18)])
+    await stack.detection.run(NOW)
+    alert = await stack.database[ALERTS].find_one({"rule_key": "auth.repeated_failed_login"})
+    assert alert is not None
+    assert alert["count"] == 30
+    assert alert["severity"] == "medium"
+    reason: str = str(alert["severity_reason"])
+    assert reason.startswith("30 failed")

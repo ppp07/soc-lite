@@ -392,3 +392,21 @@ def test_run_without_events_is_a_clean_noop(
     run = db_client.post(f"{API}/detection/run", headers=tokens["admin"]).json()
     assert run["detections"] == 0
     assert run["alerts_created"] == 0
+
+
+def test_failed_run_is_audited_as_failure(
+    db_client: TestClient,
+    tokens: dict[str, dict[str, str]],
+    seed: Seeder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def boom(*_args: Any, **_kwargs: Any) -> None:
+        msg = "simulated failure"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr("app.modules.detection.service.DetectionService.run", boom)
+    response = db_client.post(f"{API}/detection/run", headers=tokens["admin"])
+    assert response.status_code == 500
+    assert "simulated" not in response.text  # no internals leak
+    [record] = seed.audit(action="detection.run")
+    assert record["outcome"] == "failure"

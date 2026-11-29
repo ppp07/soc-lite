@@ -135,6 +135,24 @@ def test_success_after_failures_require_same_username() -> None:
     assert run("auth.success_after_failures", no_user, require_same_username=True) == []
 
 
+def test_success_in_the_middle_of_a_burst_is_detected() -> None:
+    # Stuffing pattern: the IP keeps failing on other accounts after one account succeeds.
+    events = [
+        *fails(15, user="a"),
+        ev(20, outcome="success", user="victim"),
+        *fails(15, start=21, user="b"),
+    ]
+    [d] = run("auth.success_after_failures", events)
+    assert d.details["failures"] == 15  # only failures before the success count
+    assert d.last_seen == T0 + timedelta(seconds=20)
+    assert d.evidence_event_ids[-1] == d.details["success_event_id"]
+
+
+def test_success_before_the_threshold_is_reached_is_not_flagged() -> None:
+    early = ev(2, outcome="success")  # only 2 failures precede it; 10 are needed
+    assert run("auth.success_after_failures", [*fails(20), early]) == []
+
+
 def test_success_after_failures_critical_when_many_failures() -> None:
     [d] = run("auth.success_after_failures", [*fails(40, step=2), ev(100, outcome="success")])
     assert d.severity is Severity.CRITICAL
