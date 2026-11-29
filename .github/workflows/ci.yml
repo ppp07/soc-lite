@@ -21,6 +21,20 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    # Real MongoDB for the integration tests (ADR-0005: no database mocks). Throwaway, no
+    # auth, reachable only from this job.
+    services:
+      mongo:
+        image: mongo:8
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand(\"ping\").ok'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      TEST_MONGODB_URI: mongodb://localhost:27017
     steps:
       - uses: actions/checkout@v7
         with:
@@ -89,6 +103,9 @@ jobs:
           # Throwaway value so interpolation succeeds; nothing is started with it.
           MONGO_INITDB_ROOT_USERNAME: ci
           MONGO_INITDB_ROOT_PASSWORD: ci-validation-only
+          MONGO_APP_USERNAME: ci
+          MONGO_APP_PASSWORD: ci-validation-only
+          SOC_JWT_SECRET: ci-validation-only
         run: docker compose config --quiet
       - name: Build backend image
         run: docker build --tag soc-lite-backend:ci backend

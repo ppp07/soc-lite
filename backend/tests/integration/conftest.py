@@ -27,6 +27,9 @@ TEST_MONGODB_URI = os.environ.get("TEST_MONGODB_URI")
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     if TEST_MONGODB_URI:
         return
+    if os.environ.get("CI"):
+        # In CI the Mongo-backed tests must run; silently skipping them would hide failures.
+        raise pytest.UsageError("TEST_MONGODB_URI must be set in CI")
     skip = pytest.mark.skip(reason="TEST_MONGODB_URI is not set")
     for item in items:
         if "mongo" in item.keywords:
