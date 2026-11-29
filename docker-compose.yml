@@ -59,6 +59,7 @@ services:
       # nginx (the only client of the backend, on the private `web` network) sets
       # X-Forwarded-For; trust it only from private address ranges.
       SOC_TRUSTED_PROXIES: ${SOC_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      SOC_DETECTION_INTERVAL_SECONDS: ${SOC_DETECTION_INTERVAL_SECONDS:-60}
     depends_on:
       mongo:
         condition: service_healthy

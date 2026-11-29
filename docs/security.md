@@ -23,7 +23,7 @@ Response actions only write records to SOC-Lite's own collections (`response_act
 
 See [ADR-0003](adr/0003-simulated-response-only.md).
 
-## Implementation status (Day 5)
+## Implementation status (Day 6)
 
 | Control | Status |
 |---|---|
@@ -39,6 +39,7 @@ See [ADR-0003](adr/0003-simulated-response-only.md).
 | Audit trail (append-only) for auth, authz denials, users and API keys | implemented (subset of the catalog; no read API yet) |
 | Audit also records `user.reactivate`; `tokens_valid_from` invalidates tokens on credential/active-state changes | implemented |
 | MongoDB: auth enabled, internal network only, app user with `readWrite` on one database | implemented |
+| Detection engine: pure rules over normalized events, bounded configurable params, admin-only rule changes (audited), alerts read-only over the API, no remediation (package covered by the no-process/no-network static test) | implemented (Day 6, [ADR-0009](adr/0009-day6-detection-engine.md)) |
 | Security headers, CSP, audit read API, ML integrity | not yet |
 
 ### Known limitations and mitigations (Day 5)
@@ -55,6 +56,9 @@ See [ADR-0003](adr/0003-simulated-response-only.md).
 | Duplicate detection is per API key and only for events with a `fingerprint` | Re-sent events without one are stored again | Collectors should always set it |
 | Metadata/description are attacker-controlled text | Rendered by a future UI or exported | Control characters are neutralized on ingest; consumers must still escape (React escaping, no `dangerouslySetInnerHTML`) |
 | API keys and tokens cross the network as bearer secrets | Interception on plain HTTP | Terminate TLS in front of the stack for any non-local use |
+| Detection evaluates attacker-influenced event content | A crafted event could try to starve or confuse a rule | Events are re-validated on load (malformed ones are skipped and counted); rules are pure and never build queries or commands from event data; usernames are control-char stripped and capped at 64; scans are capped (`SOC_DETECTION_MAX_EVENTS_PER_SCAN`, newest kept) and a failing rule is isolated |
+| Account-based rules trust `metadata.username` from collectors | A compromised collector can fabricate or hide account names | Ingest keys are scoped and revocable; IP-based rules do not depend on it |
+| Alerts have no status API yet | Alerts cannot be acknowledged/closed over HTTP | Lifecycle (analyst role, audited) arrives with the alerts milestone; closed alerts are never modified or re-raised by the engine |
 | MongoDB connection | URI credentials need RFC 3986 escaping | Prefer `SOC_MONGODB_USERNAME`/`SOC_MONGODB_PASSWORD` (any characters; Compose uses them) |
 
 ## 2. Authentication
@@ -129,7 +133,7 @@ Audit writes happen in the service layer so they cannot be bypassed by a new rou
 | Authorization | `authz.denied` |
 | Users | `user.create`, `user.update`, `user.role_change`, `user.deactivate`, `user.delete`, `user.password_change` |
 | API keys | `apikey.create`, `apikey.revoke`, `apikey.auth.failure` |
-| Rules | `rule.enable`, `rule.disable`, `rule.params_update` |
+| Rules | `rule.enable`, `rule.disable`, `rule.params_update` (implemented Day 6), `detection.run` (admin-triggered run) |
 | Alerts | `alert.status_change`, `alert.assign`, `alert.comment`, `alert.bulk_update` |
 | Incidents | `incident.create`, `incident.update`, `incident.status_change`, `incident.alert_link` |
 | Response | `playbook.create`, `playbook.update`, `playbook.delete`, `response.execute`, `response.approve`, `response.reject`, `response.revert`, `blocklist.remove` |

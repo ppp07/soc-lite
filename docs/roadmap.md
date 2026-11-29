@@ -30,7 +30,7 @@ Legend: ☐ planned · ◐ in progress (implemented, awaiting merge) · ☑ merg
 
 | Day | Branch | Deliverable | Status |
 |---|---|---|---|
-| 15–16 | `feat/detection-engine` | Rule interface, sliding windows, rule config, **MITRE mapping module** | ☐ |
+| 15–16 | `feat/detection-engine` | Rule interface, sliding windows, rule config, **MITRE mapping module** | ✔ (built as Day 6 of the build log, with seven rules and alert persistence; [ADR-0009](adr/0009-day6-detection-engine.md)) |
 | 17 | `feat/brute-force-rules` | Classic, spraying, distributed (T1110.x) | ☐ |
 | 18 | `feat/suspicious-login-rules` | Impossible travel, new country, off-hours, success-after-failures (T1078) | ☐ |
 | 19–20 | `feat/alerts` | Dedup, lifecycle, API, Alerts UI with severity + MITRE badges | ☐ |

@@ -2,7 +2,7 @@
 
 > Status: **Approved design (Day 1)**. Collections are created incrementally; indexes are
 > bootstrapped idempotently at startup by `backend/app/db/indexes.py`. Implemented on Day 5:
-> `users`, `api_keys`, `events`, `audit_logs`. **Where the implementation differs from the
+> `users`, `api_keys`, `events`, `audit_logs`; Day 6: `alerts`, `detection_rules`. **Where the implementation differs from the
 > tables below, see the "Implemented on Day 5" section and [ADR-0008](adr/0008-day5-backend-core-decisions.md).**
 
 ## Conventions
@@ -65,7 +65,22 @@ erDiagram
   Indexes: `ts_id` (`timestamp` ↓, `_id` ↓), `sev_ts`, `cat_ts`, `srcip_ts`, `app_ts`, unique
   partial `dedupe` (`source_key_id`, `fingerprint`), TTL `ttl_ingested_at` (created, retuned with `collMod` or dropped at startup to match `SOC_EVENT_RETENTION_DAYS`). The events API never
   returns `_id`, `severity_rank`, `source_key_id` or `fingerprint`.
-- Not yet created: `refresh_tokens`, `raw_logs`, `detection_rules`, `alerts`, `incidents`,
+- Implemented on Day 6 (differs from the design tables below; see
+  [ADR-0009](adr/0009-day6-detection-engine.md)):
+  - `detection_rules` stores **overrides only**: `key` (unique), `enabled`, `params` (validated
+    per rule), `updated_by`, `updated_at`. No document = defaults (enabled). `mitre` is not stored
+    (it lives in code, `detection/mitre.py`).
+  - `alerts`: `rule_key`, `rule_name`, `title`, `description`, `severity`, `severity_rank`,
+    `severity_reason`, `status` (`new` \| `acknowledged` \| `in_progress` \| `resolved` \|
+    `false_positive`), `fingerprint` (unique), `entity_key`, `entities{ips[], users[]}`,
+    `first_seen`, `last_seen`, `count`, `window_seconds`, `mitre[]` (snapshot, with
+    explanation), `mitre_unmapped_reason`, `evidence_event_ids` (ObjectIds, max 100), `rule_params`
+    (thresholds in force), `details`, `created_at`, `updated_at`. Not yet: `assignee_id`,
+    `incident_id`, `comments`, `ml_score`.
+  - Alert indexes: unique `fingerprint_unique`; `created_id`; `status_sev_created`;
+    `rule_entity_seen` (dedup merge lookup); `technique`; `ip_created`. The API never returns
+    `_id`, `fingerprint`, `severity_rank`, `entity_key`.
+- Not yet created: `refresh_tokens`, `raw_logs`, `incidents`,
   `playbooks`, `response_actions`, `blocklist`, `ml_models`.
 
 ## Collections

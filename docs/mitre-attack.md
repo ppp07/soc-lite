@@ -1,8 +1,8 @@
 # MITRE ATT&CK Mapping
 
-> Status: **Approved design (Day 1)**. Mappings are implemented as rule metadata in
-> `backend/app/modules/detection/mitre.py` (planned, Days 15–18). The exact ATT&CK
-> Enterprise version used will be recorded in that module when it is implemented.
+> Status: **Partly implemented (Day 6)** in `backend/app/modules/detection/mitre.py`
+> (ATT&CK Enterprise **v20.1**, IDs checked against attack.mitre.org). The rules and
+> mappings in the "Implemented" table below are live; the "Planned" table is the longer-term design.
 
 ## How mapping works
 
@@ -18,6 +18,22 @@
   (`TA####`, `T####`, `T####.###`).
 
 See [ADR-0007](adr/0007-mitre-attack-mapping.md).
+
+## Implemented rule mappings (Day 6)
+
+| Rule key | Tactic | Technique | Note |
+|---|---|---|---|
+| `auth.brute_force` | Credential Access (TA0006) | T1110 Brute Force | Parent technique: the events do not reveal guessing vs spraying vs stuffing |
+| `auth.success_after_failures` | Credential Access (TA0006); Initial Access (TA0001) | T1110 Brute Force; T1078 Valid Accounts | A success after a failure burst may be a guess that worked |
+| `auth.multiple_source_ips` | Initial Access (TA0001) | T1078 Valid Accounts | Can be benign (VPN, NAT) |
+| `auth.unusual_source_ip` | Initial Access (TA0001) | T1078 Valid Accounts | Can be benign (new device) |
+| `auth.repeated_failed_login` | unmapped | n/a | A few failures are usually a typo; volume is covered by `auth.brute_force` |
+| `events.high_volume` | unmapped | n/a | Volume alone is not adversary behaviour |
+| `access.repeated_denied` | unmapped | n/a | Denials do not show what the actor is trying to do |
+
+T1078 spans four tactics (Initial Access, Persistence, Privilege Escalation, Stealth); only
+Initial Access is attached because that is what the rules observe. Each mapping carries an
+`explanation`; a unit test asserts every rule is either mapped or listed with a reason.
 
 ## Planned rule mappings
 
