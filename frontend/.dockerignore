@@ -1,0 +1,13 @@
+# Build context hygiene: keep secrets, dependencies and build output out of the image.
+node_modules/
+dist/
+coverage/
+.vite/
+*.tsbuildinfo
+.eslintcache
+.env
+.env.*
+!.env.example
+Dockerfile
+.dockerignore
+*.md

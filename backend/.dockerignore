@@ -1,0 +1,16 @@
+# Build context hygiene: keep secrets, caches and dev-only files out of the image.
+.venv/
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage*
+htmlcov/
+tests/
+.env
+.env.*
+!.env.example
+Dockerfile
+.dockerignore
+*.md

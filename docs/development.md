@@ -1,6 +1,6 @@
 # Developer Guide
 
-> Status: **Day 3**. Backend and frontend setup commands are available; Docker and CI arrive on Day 4.
+> Status: **Day 4**. Backend, frontend, Docker Compose and CI are available.
 
 ## Prerequisites
 
@@ -51,9 +51,69 @@ npm run preview           # serve the production build locally
 - **Sample-data states (dev/test only):** append `?sample=slow|empty|error|flaky` to the
   dashboard URL to see loading, empty, error and retry states. Production builds ignore it.
 - **Production build:** `npm run build` emits static files to `frontend/dist/` (git-ignored).
-  There is no production hosting or Docker image yet (Day 4).
+  The Docker image serves it with nginx (see [Docker](#docker) below).
 
 See [frontend.md](frontend.md) for the frontend architecture and its current limitations.
+
+## Docker
+
+The full stack (frontend, backend, MongoDB) runs with Docker Compose. Native `uv` / `npm`
+development above is unchanged and needs no Docker.
+
+```bash
+cp .env.example .env              # git-ignored; set MONGO_INITDB_ROOT_PASSWORD
+                                  # e.g. openssl rand -base64 24
+docker compose up --build -d      # build and start; UI at http://localhost:8080
+docker compose ps                 # all three services should become "healthy"
+docker compose logs -f backend    # follow logs
+docker compose down               # stop; data volume is kept
+docker compose down -v            # stop AND delete the MongoDB volume
+docker compose config -q          # validate the Compose file
+```
+
+- **Entry point:** `http://localhost:8080` (`FRONTEND_PORT` in `.env`). nginx serves the SPA
+  and proxies `/api/` and `/health` to the backend, so `http://localhost:8080/api/v1/health`
+  works. The backend and MongoDB have no published ports. To reach the backend directly for
+  debugging, add a git-ignored `docker-compose.override.yml` with
+  `services: { backend: { ports: ["127.0.0.1:8000:8000"] } }`.
+- **Environment:** `.env.example` lists every variable. `MONGO_INITDB_ROOT_PASSWORD` has no
+  default and Compose refuses to start without it. Never commit `.env`. The backend receives
+  only non-secret `SOC_*` settings; Mongo credentials are not passed to it until the
+  database layer exists. `SOC_ENVIRONMENT` must stay `development` for plain-http local use
+  (production mode requires https CORS origins).
+- **Mongo credentials** apply only when the volume is first created. After changing them,
+  run `docker compose down -v` (this deletes the data).
+- **Security posture:** non-root containers, read-only root filesystems for backend and
+  frontend, `cap_drop: ALL`, `no-new-privileges`, MongoDB on an internal network.
+
+### Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `required variable MONGO_INITDB_ROOT_PASSWORD is missing` | Create `.env` from `.env.example` and set the password. |
+| `port is already allocated` on 8080 | Set another `FRONTEND_PORT` in `.env`. |
+| A service stays `unhealthy` | `docker compose logs <service>`. The backend waits for MongoDB; MongoDB needs ~20 s on first start. |
+| Mongo auth fails after changing the password | The volume keeps the old credentials: `docker compose down -v`. |
+| Deep link (e.g. `/alerts`) returns 404 | You are using `npm run preview` or another server; the Docker image has the SPA fallback. |
+| UI shows API error state | Check `curl localhost:8080/health` and `docker compose logs backend`. |
+| Stale UI after a code change | `docker compose up --build` (images are not rebuilt automatically). |
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on pull requests and pushes to `main`, with read-only
+permissions:
+
+| Job | Checks |
+|---|---|
+| `backend` | `ruff check`, `ruff format --check`, `mypy`, `pytest --cov`, `pip-audit` (runtime lockfile) |
+| `frontend` | Prettier, ESLint, `tsc`, Vitest, production build, `npm audit` (high+) |
+| `docker` | `docker compose config`, build of both images (not pushed) |
+| `secrets` | gitleaks over the full git history |
+
+uv and npm caches are enabled. Dependabot (`.github/dependabot.yml`) opens weekly updates for
+uv, npm, Docker base images and GitHub Actions. Run the same checks locally with the
+commands in the quick-start sections above. Gitleaks locally:
+`docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo`.
 
 ## Git workflow
 

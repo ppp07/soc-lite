@@ -27,7 +27,7 @@ Recharts, lucide-react icons. Tests: Vitest, Testing Library, MSW (jsdom).
 | Authentication and authorization | Not implemented; admin areas are labelled only |
 | Realtime (WebSocket), MITRE heatmap, live feed, time-range selection | Not implemented (planned) |
 | Topbar search and time-range controls | Disabled placeholders |
-| Docker image / hosted production deployment | Not yet (Day 4) |
+| Docker image | Yes (nginx, SPA fallback, same-origin `/api` proxy); hosted production deployment and TLS: not yet |
 
 ## Architecture
 
