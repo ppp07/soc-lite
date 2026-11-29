@@ -7,6 +7,7 @@ All settings are read from ``SOC_*`` environment variables (or a local, git-igno
 import secrets
 from enum import StrEnum
 from functools import lru_cache
+from ipaddress import IPv4Network, IPv6Network, ip_network
 from typing import Annotated, Self
 from urllib.parse import urlsplit
 
@@ -86,6 +87,13 @@ class Settings(BaseSettings):
     jwt_audience: str = "soc-lite-api"
     access_token_ttl_minutes: int = Field(default=15, ge=1, le=60)
 
+    # Reverse proxies whose X-Forwarded-For header is trusted (comma-separated CIDRs). Empty =
+    # never trust the header (the socket peer address is the client). Set this when running
+    # behind nginx/a load balancer, otherwise every client appears as the proxy address.
+    trusted_proxies: Annotated[list[IPv4Network | IPv6Network], NoDecode] = Field(
+        default_factory=list
+    )
+
     # --- Ingestion limits ----------------------------------------------------------------
     ingest_max_body_bytes: int = Field(default=1_048_576, ge=1024, le=10_485_760)
     ingest_max_batch_size: int = Field(default=500, ge=1, le=5000)
@@ -100,6 +108,13 @@ class Settings(BaseSettings):
     def _split_origins(cls, value: object) -> object:
         if isinstance(value, str):
             return [item for item in (part.strip() for part in value.split(",")) if item]
+        return value
+
+    @field_validator("trusted_proxies", mode="before")
+    @classmethod
+    def _parse_trusted_proxies(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [ip_network(p.strip(), strict=False) for p in value.split(",") if p.strip()]
         return value
 
     @field_validator("cors_allowed_origins")
@@ -136,6 +151,13 @@ class Settings(BaseSettings):
             if insecure:
                 msg = f"production CORS origins must use https: {insecure}"
                 raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _ingest_limits_consistent(self) -> Self:
+        if self.ingest_rate_limit_per_minute < self.ingest_max_batch_size:
+            msg = "SOC_INGEST_RATE_LIMIT_PER_MINUTE must be >= SOC_INGEST_MAX_BATCH_SIZE"
+            raise ValueError(msg)
         return self
 
     @model_validator(mode="after")

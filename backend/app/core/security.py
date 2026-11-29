@@ -5,6 +5,7 @@ Nothing here touches the database or logs secrets. Tokens carry ``sub``, ``role`
 confusion). The database stays authoritative for role and active state on every request.
 """
 
+import asyncio
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -75,6 +76,15 @@ def verify_password(password: str, password_hash: str | None) -> bool:
         _hasher.verify(password, _DUMMY_HASH)
         return False
     return _hasher.verify(password, password_hash)
+
+
+async def hash_password_async(password: str) -> str:
+    """Argon2 is deliberately slow; keep it off the event loop."""
+    return await asyncio.to_thread(hash_password, password)
+
+
+async def verify_password_async(password: str, password_hash: str | None) -> bool:
+    return await asyncio.to_thread(verify_password, password, password_hash)
 
 
 @dataclass(frozen=True, slots=True)

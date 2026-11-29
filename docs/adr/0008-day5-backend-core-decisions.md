@@ -47,9 +47,11 @@ concrete choice to ship a safe first version.
 ## Consequences
 
 - Smaller attack surface and review burden for the first authenticated release.
-- Behind a reverse proxy every client appears with the proxy's address, so per-IP limits (login,
-  failed keys) act as a shared limit until trusted-proxy handling is added. `X-Forwarded-For` is
-  deliberately not trusted.
+- Behind a reverse proxy every client appears with the proxy's address unless
+  `SOC_TRUSTED_PROXIES` lists it; only then is `X-Forwarded-For` honoured (right-most untrusted
+  entry). Compose trusts the private ranges its internal network uses. With the setting empty the
+  header is never trusted. Failed-key throttling applies only to callers presenting a bad key, so
+  valid collectors are not blocked by another client's failures.
 - Account lockout is a deliberate denial-of-service trade-off: an attacker who knows a username
   can lock that account for `SOC_LOGIN_LOCKOUT_MINUTES`. Per-IP throttling limits how quickly.
 - Existing Docker volumes need `scripts/create-mongo-app-user.sh` once (the init script only

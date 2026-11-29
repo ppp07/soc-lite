@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 
+from app.core.deps import get_client_ip
 from app.core.request_id import get_request_id
 from app.modules.auth.deps import CurrentUser, enforce_login_rate_limit, get_auth_service
 from app.modules.auth.schemas import LoginRequest, TokenResponse
@@ -23,7 +24,7 @@ async def login(
     return await service.login(
         data.username,
         data.password,
-        ip=request.client.host if request.client else None,
+        ip=get_client_ip(request),
         request_id=get_request_id(request.scope),
     )
 

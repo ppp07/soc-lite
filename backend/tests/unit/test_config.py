@@ -110,3 +110,22 @@ def test_secrets_are_masked_in_repr() -> None:
     s = make(**PROD_OK)
     assert "pw@" not in repr(s)
     assert "x" * 48 not in repr(s)
+
+
+def test_trusted_proxies_parsed_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SOC_TRUSTED_PROXIES", "10.0.0.0/8, 192.168.1.1")
+    assert [str(n) for n in make().trusted_proxies] == ["10.0.0.0/8", "192.168.1.1/32"]
+
+
+def test_trusted_proxies_default_empty_and_invalid_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert make().trusted_proxies == []
+    monkeypatch.setenv("SOC_TRUSTED_PROXIES", "not-a-cidr")
+    with pytest.raises(ValueError):  # noqa: PT011
+        make()
+
+
+def test_ingest_rate_limit_must_cover_one_batch() -> None:
+    with pytest.raises(ValidationError, match="INGEST_RATE_LIMIT"):
+        make(ingest_rate_limit_per_minute=100, ingest_max_batch_size=500)

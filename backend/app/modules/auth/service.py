@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 
 from app.core.config import Settings
 from app.core.errors import UnauthorizedError
-from app.core.security import create_access_token, verify_password
+from app.core.security import create_access_token, verify_password_async
 from app.modules.audit.schemas import AuditAction, AuditOutcome
 from app.modules.audit.service import AuditService
 from app.modules.auth.schemas import TokenResponse
@@ -27,7 +27,7 @@ class AuthService:
         usable = user if user and user.is_active and not locked else None
 
         # Always verify (against a dummy hash when unusable) so timing doesn't leak state.
-        valid = verify_password(password, usable.password_hash if usable else None)
+        valid = await verify_password_async(password, usable.password_hash if usable else None)
 
         if user is None or usable is None or not valid:
             reason = "unknown_user" if user is None else "locked" if locked else "denied"

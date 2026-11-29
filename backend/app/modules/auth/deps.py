@@ -12,7 +12,7 @@ from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.config import Settings
-from app.core.deps import get_app_settings
+from app.core.deps import get_app_settings, get_client_ip
 from app.core.errors import PermissionDeniedError, TooManyRequestsError, UnauthorizedError
 from app.core.request_id import get_request_id
 from app.core.security import decode_access_token
@@ -66,7 +66,7 @@ def require_role(minimum: Role) -> Callable[..., Awaitable[UserRecord]]:
                 AuditOutcome.DENIED,
                 actor_id=user.id,
                 actor_role=user.role.value,
-                ip=request.client.host if request.client else None,
+                ip=get_client_ip(request),
                 request_id=get_request_id(request.scope),
                 details={"path": request.url.path, "required": minimum.value},
             )
@@ -78,7 +78,7 @@ def require_role(minimum: Role) -> Callable[..., Awaitable[UserRecord]]:
 
 async def enforce_login_rate_limit(request: Request) -> None:
     """Per-client-IP throttle on login. Runs before any database or hashing work."""
-    ip = request.client.host if request.client else "unknown"
+    ip = get_client_ip(request)
     retry_after = request.app.state.login_limiter.check(ip)
     if retry_after is not None:
         raise TooManyRequestsError("Too many login attempts.", retry_after=retry_after)

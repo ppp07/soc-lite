@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response, status
 
+from app.core.deps import get_client_ip
 from app.core.request_id import get_request_id
 from app.modules.api_keys.deps import get_api_keys_service
 from app.modules.api_keys.schemas import ApiKeyCreate, ApiKeyCreated, ApiKeyList
@@ -35,7 +36,7 @@ async def create_key(
     return await service.create(
         data,
         actor=admin,
-        ip=request.client.host if request.client else None,
+        ip=get_client_ip(request),
         request_id=get_request_id(request.scope),
     )
 
@@ -45,6 +46,6 @@ async def revoke_key(key_id: str, request: Request, admin: AdminUser, service: S
     await service.revoke(
         key_id,
         actor=admin,
-        ip=request.client.host if request.client else None,
+        ip=get_client_ip(request),
         request_id=get_request_id(request.scope),
     )

@@ -7,6 +7,10 @@ Format: ``soclite_<8-hex prefix>_<43-char secret>``. Only a SHA-256 of the full 
 import hashlib
 import hmac
 import secrets
+from datetime import UTC, datetime, timedelta
+
+import structlog
+from pymongo.errors import PyMongoError
 
 from app.common.ids import parse_object_id
 from app.core.errors import NotFoundError
@@ -17,6 +21,8 @@ from app.modules.audit.service import AuditService
 from app.modules.users.schemas import UserRecord
 
 KEY_PREFIX_LABEL = "soclite"
+_TOUCH_INTERVAL = timedelta(minutes=1)
+_logger = structlog.get_logger(__name__)
 
 
 def hash_key(key: str) -> str:
@@ -102,7 +108,14 @@ class ApiKeysService:
         matches = hmac.compare_digest(hash_key(key), expected)
         if record is None or not matches or record.revoked or required not in record.scopes:
             return None
-        await self._repository.touch(parse_object_id(record.id))
+        # Throttled and best effort: a bookkeeping write must neither slow every ingest request
+        # nor turn a transient database error into a failed (valid) authentication.
+        last = record.last_used_at
+        if last is None or datetime.now(UTC) - last > _TOUCH_INTERVAL:
+            try:
+                await self._repository.touch(parse_object_id(record.id))
+            except PyMongoError:
+                _logger.warning("apikey.touch_failed", exc_info=True)
         return record
 
     async def record_auth_failure(self, *, ip: str | None, request_id: str | None) -> None:

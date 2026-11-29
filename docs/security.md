@@ -38,10 +38,10 @@ See [ADR-0003](adr/0003-simulated-response-only.md).
 | NoSQL injection: typed inputs, `$`/dotted metadata keys rejected, allow-listed filters/sort, strict cursors | implemented |
 | Audit trail (append-only) for auth, authz denials, users and API keys | implemented (subset of the catalog; no read API yet) |
 | MongoDB: auth enabled, internal network only, app user with `readWrite` on one database | implemented |
-| Security headers, CSP, trusted-proxy client IP, audit read API, ML integrity | not yet |
+| Security headers, CSP, audit read API, ML integrity | not yet |
 
 Known limits: rate-limit state is per process and resets on restart; behind a reverse proxy per-IP
-limits see the proxy's address until trusted-proxy support exists; lockout lets someone who knows a
+limits see the proxy's address unless `SOC_TRUSTED_PROXIES` is set (it is in Compose); lockout lets someone who knows a
 username lock that account temporarily; access tokens cannot be revoked before they expire (the
 database check removes this for deactivation and role changes only); API keys are shown over
 whatever transport the deployment uses, so TLS termination is required for any non-local use.

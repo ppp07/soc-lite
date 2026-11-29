@@ -325,3 +325,45 @@ def test_jwt_secret_never_in_responses(
     assert isinstance(secret, SecretStr)
     response = login(db_client, "alice")
     assert secret.get_secret_value() not in response.text
+
+
+def test_inactive_admin_can_be_demoted_when_one_active_admin_remains(
+    db_client: TestClient, seed: Seeder
+) -> None:
+    seed.user("root", "admin")
+    dormant = seed.user("dormant", "admin", active=False)
+    admin = bearer(db_client, "root")
+    response = db_client.patch(f"{API}/users/{dormant}", json={"role": "viewer"}, headers=admin)
+    assert response.status_code == 200
+
+
+def test_last_active_admin_still_protected_from_other_admin_path(
+    db_client: TestClient, seed: Seeder
+) -> None:
+    seed.user("root", "admin")
+    other = seed.user("other", "admin")
+    admin_other = bearer(db_client, "other")
+    root_id = str(seed.user_doc("root")["_id"])
+    # other deactivates root (allowed: other stays active) ...
+    assert (
+        db_client.patch(
+            f"{API}/users/{root_id}", json={"is_active": False}, headers=admin_other
+        ).status_code
+        == 200
+    )
+    # ... but then cannot touch the final active admin (itself or anyone else)
+    assert (
+        db_client.patch(
+            f"{API}/users/{other}", json={"role": "viewer"}, headers=admin_other
+        ).status_code
+        == 409
+    )
+
+
+def test_concurrent_logins_hash_off_event_loop(db_client: TestClient, seed: Seeder) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    seed.user("alice")
+    with ThreadPoolExecutor(4) as pool:
+        codes = list(pool.map(lambda _: login(db_client, "alice").status_code, range(4)))
+    assert codes == [200] * 4

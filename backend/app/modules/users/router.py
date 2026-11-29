@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, status
 
+from app.core.deps import get_client_ip
 from app.core.request_id import get_request_id
 from app.modules.auth.deps import require_role
 from app.modules.users.deps import get_users_service
@@ -16,8 +17,8 @@ AdminUser = Annotated[UserRecord, Depends(require_role(Role.ADMIN))]
 Service = Annotated[UsersService, Depends(get_users_service)]
 
 
-def _ip(request: Request) -> str | None:
-    return request.client.host if request.client else None
+def _ip(request: Request) -> str:
+    return get_client_ip(request)
 
 
 @router.get("", response_model=UserList, summary="List users")

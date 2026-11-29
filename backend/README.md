@@ -85,11 +85,12 @@ All settings are environment variables prefixed `SOC_` (read from the process en
 | `SOC_JWT_SECRET` | unset | HS256 key, min 32 chars. Dev/test generate an ephemeral key; **production refuses to start without a strong one** |
 | `SOC_JWT_ISSUER` / `SOC_JWT_AUDIENCE` | `soc-lite` / `soc-lite-api` | Validated on every token |
 | `SOC_ACCESS_TOKEN_TTL_MINUTES` | `15` | 1 to 60 |
+| `SOC_TRUSTED_PROXIES` | empty | CIDRs whose `X-Forwarded-For` is trusted for client IPs (rate limits, audit); Compose sets private ranges |
 | `SOC_LOGIN_RATE_LIMIT_PER_MINUTE` | `10` | Per client IP |
 | `SOC_LOGIN_MAX_FAILURES` / `SOC_LOGIN_LOCKOUT_MINUTES` | `5` / `15` | Account lockout |
 | `SOC_INGEST_MAX_BODY_BYTES` | `1048576` | Ingest request body cap (413) |
 | `SOC_INGEST_MAX_BATCH_SIZE` | `500` | Events per request (413) |
-| `SOC_INGEST_RATE_LIMIT_PER_MINUTE` | `600` | Events per API key per minute (429) |
+| `SOC_INGEST_RATE_LIMIT_PER_MINUTE` | `600` | Events per API key per minute (429); must be ≥ the batch size |
 | `SOC_EVENT_RETENTION_DAYS` | `30` | TTL on `events.ingested_at`; `0` disables |
 
 Invalid configuration fails fast at startup. Secrets (`SOC_MONGODB_URI`, `SOC_JWT_SECRET`) never have

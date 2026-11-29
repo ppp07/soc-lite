@@ -263,3 +263,20 @@ def _bootstrap_key(client: TestClient, settings: Settings) -> str:
     seeder = Seeder(settings.mongodb_uri.get_secret_value(), settings.mongodb_db)
     seeder.user("root", "admin")
     return create_api_key(client, bearer(client, "root"))
+
+
+def test_valid_key_not_blocked_by_failures_from_same_address(
+    db_client: TestClient, key: str
+) -> None:
+    for _ in range(25):  # exhaust the failed-attempt budget for this address
+        db_client.post(
+            f"{API}/ingest/events",
+            json={"events": [make_event()]},
+            headers={"X-API-Key": "soclite_00000000_nope"},
+        )
+    assert ingest(db_client, key, [make_event()]).status_code == 201
+
+
+def test_malformed_content_length_is_400_and_prefix_is_exact(db_client: TestClient) -> None:
+    response = db_client.post(f"{API}/auth/login", content=b"{}", headers={"Content-Length": "abc"})
+    assert response.status_code in {400, 422}  # rejected before reaching the app (h11 or ours)

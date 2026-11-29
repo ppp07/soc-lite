@@ -28,7 +28,7 @@ class BodySizeLimitMiddleware:
 
     def _limit_for(self, path: str) -> int:
         for prefix, limit in self.path_limits.items():
-            if path.startswith(prefix):
+            if path == prefix or path.startswith(prefix + "/"):
                 return limit
         return self.default_limit
 
@@ -40,7 +40,17 @@ class BodySizeLimitMiddleware:
         limit = self._limit_for(scope["path"])
         headers = dict(scope["headers"])
         declared = headers.get(b"content-length")
-        if declared is not None and (not declared.isdigit() or int(declared) > limit):
+        if declared is not None and not declared.isdigit():
+            response = problem_response(
+                Request(scope),
+                status_code=HTTPStatus.BAD_REQUEST,
+                slug="bad-request",
+                title="Bad Request",
+                detail="Invalid Content-Length header.",
+            )
+            await response(scope, receive, send)
+            return
+        if declared is not None and int(declared) > limit:
             await self._reject(scope, receive, send, limit)
             return
 

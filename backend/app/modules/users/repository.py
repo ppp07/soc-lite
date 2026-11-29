@@ -75,11 +75,13 @@ class UsersRepository:
         )
         count = doc.get("failed_login_count") if doc else None
         if isinstance(count, int) and count >= lock_after:
-            await self._collection.update_one(
-                {"_id": user_id},
+            # Conditional on the counter still being at the threshold: of several concurrent
+            # failing attempts only one wins the transition (and reports the lockout).
+            result = await self._collection.update_one(
+                {"_id": user_id, "failed_login_count": {"$gte": lock_after}},
                 {"$set": {"locked_until": lock_until, "failed_login_count": 0}},
             )
-            return True
+            return result.modified_count == 1
         return False
 
     async def register_successful_login(self, user_id: ObjectId) -> None:
