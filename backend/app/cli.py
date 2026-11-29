@@ -1,6 +1,7 @@
 """Operator commands. Run inside the backend environment/container:
 
     python -m app.cli create-admin --username alice --email alice@example.com
+    python -m app.cli detect
 
 The password is read from an interactive prompt (never from argv or the environment, so it
 cannot leak via process listings or shell history). The command refuses to run if an active
@@ -22,6 +23,7 @@ from app.db.client import create_client
 from app.db.indexes import ensure_indexes
 from app.modules.audit.repository import AuditRepository
 from app.modules.audit.service import AuditService
+from app.modules.detection.runner import build_detection_service
 from app.modules.users.repository import UsersRepository
 from app.modules.users.schemas import Role, UserCreate
 from app.modules.users.service import UsersService
@@ -50,6 +52,30 @@ async def create_admin(username: str, email: str, password: str, *, force: bool)
         await client.close()
 
 
+async def detect() -> str:
+    """Run every enabled detection rule once. Records alerts only; takes no action."""
+    settings = get_settings()
+    if settings.mongodb_uri is None:
+        msg = "SOC_MONGODB_URI is not configured"
+        raise RuntimeError(msg)
+    client = create_client(settings)
+    try:
+        database = client[settings.mongodb_db]
+        await ensure_indexes(database, settings)
+        summary = await build_detection_service(settings, database).run()
+        return summary.model_dump_json()
+    finally:
+        await client.close()
+
+
+def _database_error() -> int:
+    # Driver messages can contain topology/host details; keep the CLI output generic.
+    print(
+        "error: could not reach or authenticate to MongoDB (check SOC_MONGODB_*)", file=sys.stderr
+    )
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -57,7 +83,18 @@ def main(argv: list[str] | None = None) -> int:
     admin.add_argument("--username", required=True)
     admin.add_argument("--email", required=True)
     admin.add_argument("--force", action="store_true", help="allow when an admin already exists")
+    sub.add_parser("detect", help="run all enabled detection rules once and record alerts")
     args = parser.parse_args(argv)
+
+    if args.command == "detect":
+        try:
+            print(asyncio.run(detect()))
+        except PyMongoError:
+            return _database_error()
+        except (AppError, RuntimeError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        return 0
 
     password = getpass.getpass("Password: ")
     if password != getpass.getpass("Repeat password: "):
@@ -71,12 +108,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: {'.'.join(map(str, err['loc']))}: {err['msg']}", file=sys.stderr)
         return 2
     except PyMongoError:
-        # Driver messages can contain topology/host details; keep the CLI output generic.
-        print(
-            "error: could not reach or authenticate to MongoDB (check SOC_MONGODB_*)",
-            file=sys.stderr,
-        )
-        return 1
+        return _database_error()
     except (AppError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

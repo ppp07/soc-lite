@@ -20,6 +20,7 @@ from app.db.indexes import ensure_indexes
 from app.modules.api_keys.router import router as api_keys_router
 from app.modules.auth.router import router as auth_router
 from app.modules.detection.router import alerts_router, rules_router, run_router
+from app.modules.detection.runner import build_detection_service, run_periodically
 from app.modules.events.router import router as events_router
 from app.modules.health.router import system_router, v1_router
 from app.modules.health.service import ReadinessCheck
@@ -76,9 +77,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     raise
         else:
             logger.warning("db.not_configured", detail="SOC_MONGODB_URI is unset")
+        detection_task: asyncio.Task[None] | None = None
+        if client is not None and settings.detection_interval_seconds > 0:
+            detection_task = asyncio.create_task(
+                run_periodically(
+                    build_detection_service(settings, client[settings.mongodb_db]),
+                    settings.detection_interval_seconds,
+                    app.state.detection_lock,
+                )
+            )
+            logger.info("detection.scheduler_started", interval=settings.detection_interval_seconds)
         try:
             yield
         finally:
+            if detection_task is not None:
+                detection_task.cancel()
+                await asyncio.gather(detection_task, return_exceptions=True)
             if client is not None:
                 await client.close()
                 app.state.db = None
