@@ -15,6 +15,8 @@ USERS = "users"
 API_KEYS = "api_keys"
 EVENTS = "events"
 AUDIT_LOGS = "audit_logs"
+ALERTS = "alerts"
+DETECTION_RULES = "detection_rules"
 
 _logger = structlog.get_logger(__name__)
 
@@ -41,6 +43,24 @@ def index_definitions(_settings: Settings) -> dict[str, list[IndexModel]]:
         ],
         API_KEYS: [IndexModel([("key_prefix", ASCENDING)], name="prefix_unique", unique=True)],
         EVENTS: events,
+        ALERTS: [
+            # Deduplication: one alert per rule + entity + window bucket.
+            IndexModel([("fingerprint", ASCENDING)], name="fingerprint_unique", unique=True),
+            IndexModel([("created_at", DESCENDING), ("_id", DESCENDING)], name="created_id"),
+            IndexModel(
+                [("status", ASCENDING), ("severity_rank", DESCENDING), ("created_at", DESCENDING)],
+                name="status_sev_created",
+            ),
+            IndexModel(
+                [("rule_key", ASCENDING), ("entity_key", ASCENDING), ("last_seen", DESCENDING)],
+                name="rule_entity_seen",
+            ),
+            IndexModel([("mitre.technique_id", ASCENDING)], name="technique"),
+            IndexModel(
+                [("entities.ips", ASCENDING), ("created_at", DESCENDING)], name="ip_created"
+            ),
+        ],
+        DETECTION_RULES: [IndexModel([("key", ASCENDING)], name="key_unique", unique=True)],
         AUDIT_LOGS: [
             IndexModel([("ts", DESCENDING)], name="ts"),
             IndexModel([("actor_id", ASCENDING), ("ts", DESCENDING)], name="actor_ts"),

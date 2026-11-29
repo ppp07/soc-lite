@@ -1,0 +1,132 @@
+"""``alerts`` and ``detection_rules`` collection access. Queries use typed values only."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from bson import ObjectId
+from pymongo import ASCENDING, DESCENDING
+from pymongo.asynchronous.database import AsyncDatabase
+from pymongo.errors import DuplicateKeyError
+
+from app.db.client import Document
+from app.db.indexes import ALERTS, DETECTION_RULES
+from app.modules.detection.schemas import OPEN_STATUSES, AlertStatus
+from app.modules.events.schemas import Severity
+
+
+@dataclass(frozen=True, slots=True)
+class AlertFilter:
+    severities: tuple[Severity, ...] = ()
+    min_severity: Severity | None = None
+    statuses: tuple[AlertStatus, ...] = ()
+    rule_key: str | None = None
+    technique_id: str | None = None
+    ip: str | None = None
+    start: datetime | None = None  # created_at, inclusive
+    end: datetime | None = None  # created_at, exclusive
+
+
+def build_alert_query(flt: AlertFilter) -> dict[str, Any]:
+    query: dict[str, Any] = {}
+    sev: dict[str, Any] = {}
+    if flt.severities:
+        sev["$in"] = [s.rank for s in flt.severities]
+    if flt.min_severity is not None:
+        sev["$gte"] = flt.min_severity.rank
+    if sev:
+        query["severity_rank"] = sev
+    if flt.statuses:
+        query["status"] = {"$in": [s.value for s in flt.statuses]}
+    for field, plain in (
+        ("rule_key", flt.rule_key),
+        ("mitre.technique_id", flt.technique_id),
+        ("entities.ips", flt.ip),
+    ):
+        if plain is not None:
+            query[field] = plain
+    window: dict[str, datetime] = {}
+    if flt.start is not None:
+        window["$gte"] = flt.start
+    if flt.end is not None:
+        window["$lt"] = flt.end
+    if window:
+        query["created_at"] = window
+    return query
+
+
+class AlertsRepository:
+    def __init__(self, database: AsyncDatabase[Document]) -> None:
+        self._collection = database[ALERTS]
+
+    async def insert(self, alert: Document) -> ObjectId | None:
+        """Insert; returns None when the fingerprint already exists (a duplicate window)."""
+        try:
+            result = await self._collection.insert_one(alert)
+        except DuplicateKeyError:
+            return None
+        inserted = result.inserted_id
+        assert isinstance(inserted, ObjectId)  # noqa: S101
+        return inserted
+
+    async def get(self, alert_id: ObjectId) -> Document | None:
+        return await self._collection.find_one({"_id": alert_id})
+
+    async def get_by_fingerprint(self, fingerprint: str) -> Document | None:
+        return await self._collection.find_one({"fingerprint": fingerprint})
+
+    async def find_merge_target(
+        self, rule_key: str, entity_key: str, *, seen_from: datetime, seen_to: datetime
+    ) -> Document | None:
+        """Latest alert for the same rule+entity whose activity overlaps/abuts the range."""
+        return await self._collection.find_one(
+            {
+                "rule_key": rule_key,
+                "entity_key": entity_key,
+                "last_seen": {"$gte": seen_from},
+                "first_seen": {"$lte": seen_to},
+            },
+            sort=[("last_seen", DESCENDING)],
+        )
+
+    async def update_open(self, alert_id: ObjectId, changes: Document) -> bool:
+        """Apply ``changes`` only while the alert is still open (never touches closed ones)."""
+        result = await self._collection.update_one(
+            {"_id": alert_id, "status": {"$in": [s.value for s in OPEN_STATUSES]}},
+            {"$set": changes},
+        )
+        return result.matched_count == 1
+
+    async def find_page(
+        self,
+        flt: AlertFilter,
+        *,
+        limit: int,
+        ascending: bool,
+        after: tuple[datetime, ObjectId] | None,
+    ) -> list[Document]:
+        query = build_alert_query(flt)
+        if after is not None:
+            ts, oid = after
+            op = "$gt" if ascending else "$lt"
+            keyset = {"$or": [{"created_at": {op: ts}}, {"created_at": ts, "_id": {op: oid}}]}
+            query = {"$and": [query, keyset]} if query else keyset
+        direction = ASCENDING if ascending else DESCENDING
+        cursor = self._collection.find(query).sort([("created_at", direction), ("_id", direction)])
+        return [doc async for doc in cursor.limit(limit)]
+
+
+class RuleConfigRepository:
+    """Per-rule overrides. Absent document = defaults (enabled, default params)."""
+
+    def __init__(self, database: AsyncDatabase[Document]) -> None:
+        self._collection = database[DETECTION_RULES]
+
+    async def list_all(self) -> list[Document]:
+        return [doc async for doc in self._collection.find({})]
+
+    async def get(self, key: str) -> Document | None:
+        return await self._collection.find_one({"key": key})
+
+    async def upsert(self, key: str, changes: Document) -> None:
+        await self._collection.update_one({"key": key}, {"$set": changes}, upsert=True)
