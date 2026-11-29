@@ -1,6 +1,6 @@
 # 0007. MITRE ATT&CK mapping as rule metadata
 
-- Status: Accepted
+- Status: Accepted (storage detail amended by [ADR-0009](0009-day6-detection-engine.md): the mapping lives in `detection/mitre.py` and is snapshotted onto alerts; `detection_rules` stores only overrides, not `mitre`)
 - Date: 2026-11-26
 
 ## Context

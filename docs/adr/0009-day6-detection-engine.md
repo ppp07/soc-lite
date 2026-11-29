@@ -66,6 +66,18 @@ collection and an event bus.
   truncation; a flood larger than that can hide older activity inside the lookback.
 - The merged alert `count` is approximate for very long attacks (max of per-run counts).
 - Event-time evaluation means events that arrive later than the lookback are not detected.
+- A rule that needs complete history (`auth.unusual_source_ip`, whose baseline is the oldest
+  data in the scan) is **skipped** when its scan is truncated, instead of raising false
+  "new IP" alerts; the run reports `rules_skipped_incomplete_history`.
+- Scheduled (loop/CLI) runs are not written to the audit log; only admin-triggered runs
+  (`detection.run`, success or failure) are. Rule changes are always audited.
+- Two admins editing the same rule at once can overwrite each other's parameter change
+  (last write wins; each change is audited).
+- If several alerts overlap one detection, an open alert is always preferred over a closed one;
+  an alert with an unrecognised stored `status` is treated as closed and left untouched.
+- `success_after_failures` counts only failures that precede the success. A success inside a
+  burst is detected; one before the threshold-th failure is not.
+- `updated_by` on a rule is the editing user's internal id, visible to viewers.
 
 ## Alternatives considered
 

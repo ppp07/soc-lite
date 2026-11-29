@@ -58,6 +58,7 @@ See [ADR-0003](adr/0003-simulated-response-only.md).
 | API keys and tokens cross the network as bearer secrets | Interception on plain HTTP | Terminate TLS in front of the stack for any non-local use |
 | Detection evaluates attacker-influenced event content | A crafted event could try to starve or confuse a rule | Events are re-validated on load (malformed ones are skipped and counted); rules are pure and never build queries or commands from event data; usernames are control-char stripped and capped at 64; scans are capped (`SOC_DETECTION_MAX_EVENTS_PER_SCAN`, newest kept) and a failing rule is isolated |
 | Account-based rules trust `metadata.username` from collectors | A compromised collector can fabricate or hide account names | Ingest keys are scoped and revocable; IP-based rules do not depend on it |
+| Truncated scans (more than `SOC_DETECTION_MAX_EVENTS_PER_SCAN` events in a lookback) | Oldest events are dropped, so a flood can hide older activity | Newest are kept; truncation is logged and reported; baseline rules are skipped rather than evaluated on partial history (`rules_skipped_incomplete_history`) |
 | Alerts have no status API yet | Alerts cannot be acknowledged/closed over HTTP | Lifecycle (analyst role, audited) arrives with the alerts milestone; closed alerts are never modified or re-raised by the engine |
 | MongoDB connection | URI credentials need RFC 3986 escaping | Prefer `SOC_MONGODB_USERNAME`/`SOC_MONGODB_PASSWORD` (any characters; Compose uses them) |
 
