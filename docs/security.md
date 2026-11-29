@@ -1,6 +1,6 @@
 # Security Architecture
 
-> Status: **Approved design (Day 1)**.
+> Status: **Approved design (Day 1)**. Day 5 implemented the authentication, RBAC, ingestion-hardening and audit controls marked below; deviations are recorded in [ADR-0008](adr/0008-day5-backend-core-decisions.md). This is not a statement of production readiness.
 
 SOC-Lite is a security tool, so it holds itself to the controls it would expect of the
 systems it monitors.
@@ -22,6 +22,29 @@ Response actions only write records to SOC-Lite's own collections (`response_act
   modules, and that every action type is in the simulated catalog.
 
 See [ADR-0003](adr/0003-simulated-response-only.md).
+
+## Implementation status (Day 5)
+
+| Control | Status |
+|---|---|
+| Argon2id hashing (`pwdlib`), 12-char policy + common-password list, constant-work login | implemented |
+| Access JWT: 15 min, `sub/role/exp/iat/jti/iss/aud`, HS256 pinned, secret required (≥ 32 chars) and validated at startup in production | implemented |
+| Refresh-token rotation and reuse detection, logout | **deferred** (ADR-0008) |
+| Login throttling per IP (in-memory) + account lockout (5 failures, 15 min) | implemented (`slowapi` not used) |
+| RBAC `viewer` < `analyst` < `admin` via `require_role`; role/active re-read from the DB per request | implemented |
+| Route scan: anonymous requests to every non-public route get `401` | implemented (behavioural test) |
+| API keys for ingestion (`ingest:write`, SHA-256 at rest, shown once, revocable, failed-attempt throttle) | implemented |
+| Payload limits: 1 MiB ingest, 64 KiB elsewhere (declared and streamed), 500-event batches, per-key event rate limit | implemented |
+| NoSQL injection: typed inputs, `$`/dotted metadata keys rejected, allow-listed filters/sort, strict cursors | implemented |
+| Audit trail (append-only) for auth, authz denials, users and API keys | implemented (subset of the catalog; no read API yet) |
+| MongoDB: auth enabled, internal network only, app user with `readWrite` on one database | implemented |
+| Security headers, CSP, trusted-proxy client IP, audit read API, ML integrity | not yet |
+
+Known limits: rate-limit state is per process and resets on restart; behind a reverse proxy per-IP
+limits see the proxy's address until trusted-proxy support exists; lockout lets someone who knows a
+username lock that account temporarily; access tokens cannot be revoked before they expire (the
+database check removes this for deactivation and role changes only); API keys are shown over
+whatever transport the deployment uses, so TLS termination is required for any non-local use.
 
 ## 2. Authentication
 

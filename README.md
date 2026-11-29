@@ -15,7 +15,7 @@ dashboard with live updates.
 
 ## Project status
 
-🚧 **In development. Day 4 of 30: architecture, backend scaffold, frontend foundation, Docker and CI.**
+🚧 **In development. Day 5 of 30: architecture, backend scaffold, frontend foundation, Docker, CI, and the backend core (MongoDB, auth, RBAC, event ingestion and search).**
 Track progress in the [roadmap](docs/roadmap.md).
 
 ## Features (planned)
@@ -86,7 +86,7 @@ Prerequisites: Docker with Compose v2 (full stack), Python 3.12+ with `uv` and N
 (native development).
 
 ```bash
-cp .env.example .env              # then set MONGO_INITDB_ROOT_PASSWORD in .env
+cp .env.example .env              # then fill the blank secrets in .env (see comments there)
 docker compose up --build         # UI at http://localhost:8080
 ```
 

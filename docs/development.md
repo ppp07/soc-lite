@@ -1,6 +1,6 @@
 # Developer Guide
 
-> Status: **Day 4**. Backend, frontend, Docker Compose and CI are available.
+> Status: **Day 5**. Backend core (MongoDB, auth, RBAC, ingestion, events), frontend, Docker Compose and CI are available.
 
 ## Prerequisites
 
@@ -20,6 +20,15 @@ uv run uvicorn app.main:app_factory --factory --reload    # http://localhost:800
 uv run pytest --cov                                       # tests
 uv run ruff check . && uv run ruff format --check .       # lint + format
 uv run mypy                                               # strict type check
+```
+
+Mongo-backed integration tests are skipped unless `TEST_MONGODB_URI` is set (required in CI):
+
+```bash
+scripts/test-mongo.sh up                    # throwaway MongoDB, 127.0.0.1:27018 only, no volume
+export TEST_MONGODB_URI=mongodb://127.0.0.1:27018
+(cd backend && uv run pytest --cov)
+scripts/test-mongo.sh down
 ```
 
 Configuration is via `SOC_*` environment variables; copy `.env.example` to `.env` (git-ignored).
@@ -61,8 +70,10 @@ The full stack (frontend, backend, MongoDB) runs with Docker Compose. Native `uv
 development above is unchanged and needs no Docker.
 
 ```bash
-cp .env.example .env              # git-ignored; set MONGO_INITDB_ROOT_PASSWORD
-                                  # e.g. openssl rand -base64 24
+cp .env.example .env              # git-ignored; set the blank secrets (see comments inside):
+                                  # MONGO_INITDB_ROOT_PASSWORD  openssl rand -base64 24
+                                  # MONGO_APP_PASSWORD          openssl rand -hex 24
+                                  # SOC_JWT_SECRET              openssl rand -base64 48
 docker compose up --build -d      # build and start; UI at http://localhost:8080
 docker compose ps                 # all three services should become "healthy"
 docker compose logs -f backend    # follow logs
@@ -77,12 +88,18 @@ docker compose config -q          # validate the Compose file
   debugging, add a git-ignored `docker-compose.override.yml` with
   `services: { backend: { ports: ["127.0.0.1:8000:8000"] } }`.
 - **Environment:** `.env.example` lists every variable. `MONGO_INITDB_ROOT_PASSWORD` has no
-  default and Compose refuses to start without it. Never commit `.env`. The backend receives
-  only non-secret `SOC_*` settings; Mongo credentials are not passed to it until the
-  database layer exists. `SOC_ENVIRONMENT` must stay `development` for plain-http local use
+  default and Compose refuses to start without it (likewise `MONGO_APP_PASSWORD` and
+  `SOC_JWT_SECRET`). Never commit `.env`. The backend receives the least-privilege app-user URI
+  (`readWrite` on one database) and the JWT secret, never the MongoDB root credentials. `SOC_ENVIRONMENT` must stay `development` for plain-http local use
   (production mode requires https CORS origins).
-- **Mongo credentials** apply only when the volume is first created. After changing them,
-  run `docker compose down -v` (this deletes the data).
+- **Mongo credentials** apply only when the volume is first created. The app user is created
+  by `docker/mongo/create-app-user.js` on first start. For a volume that already exists (e.g.
+  created before Day 5) run `scripts/create-mongo-app-user.sh` once: it adds or updates the app
+  user and never touches data. Changing the *root* password later needs a manual change or
+  `docker compose down -v` (which deletes the data; only do that deliberately).
+- **First administrator:** `docker compose exec backend python -m app.cli create-admin
+  --username <name> --email <email>` (prompts for the password). There is no public
+  registration. Then create further users and ingestion API keys through the API as that admin.
 - **Security posture:** non-root containers, read-only root filesystems for backend and
   frontend, `cap_drop: ALL`, `no-new-privileges`, MongoDB on an internal network.
 
@@ -90,7 +107,8 @@ docker compose config -q          # validate the Compose file
 
 | Symptom | Fix |
 |---|---|
-| `required variable MONGO_INITDB_ROOT_PASSWORD is missing` | Create `.env` from `.env.example` and set the password. |
+| `required variable MONGO_INITDB_ROOT_PASSWORD` / `MONGO_APP_PASSWORD` / `SOC_JWT_SECRET is missing` | Create `.env` from `.env.example` and set the values. |
+| Backend `db.startup_failed` / `/ready` is `not_ready` with `Authentication failed` in logs | The app user does not exist yet on this volume: run `scripts/create-mongo-app-user.sh`. |
 | `port is already allocated` on 8080 | Set another `FRONTEND_PORT` in `.env`. |
 | A service stays `unhealthy` | `docker compose logs <service>`. The backend waits for MongoDB; MongoDB needs ~20 s on first start. |
 | Mongo auth fails after changing the password | The volume keeps the old credentials: `docker compose down -v`. |
@@ -105,7 +123,7 @@ permissions:
 
 | Job | Checks |
 |---|---|
-| `backend` | `ruff check`, `ruff format --check`, `mypy`, `pytest --cov`, `pip-audit` (runtime lockfile) |
+| `backend` | `ruff check`, `ruff format --check`, `mypy`, `pytest --cov` against a `mongo:8` service container (Mongo tests are required, never skipped), `pip-audit` (runtime lockfile) |
 | `frontend` | Prettier, ESLint, `tsc`, Vitest, production build, `npm audit` (high+) |
 | `docker` | `docker compose config`, build of both images (not pushed) |
 | `secrets` | gitleaks over the full git history |

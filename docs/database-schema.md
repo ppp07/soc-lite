@@ -1,7 +1,9 @@
 # Database Schema (MongoDB)
 
 > Status: **Approved design (Day 1)**. Collections are created incrementally; indexes are
-> bootstrapped by `backend/app/db/indexes.py` (planned, Day 5).
+> bootstrapped idempotently at startup by `backend/app/db/indexes.py`. Implemented on Day 5:
+> `users`, `api_keys`, `events`, `audit_logs`. **Where the implementation differs from the
+> tables below, see the "Implemented on Day 5" section and [ADR-0008](adr/0008-day5-backend-core-decisions.md).**
 
 ## Conventions
 
@@ -27,6 +29,43 @@ erDiagram
     RESPONSE_ACTIONS ||--o| BLOCKLIST : creates
     ML_MODELS ||--o{ ALERTS : "scores (ml)"
 ```
+
+## Implemented on Day 5
+
+- **`users`**: as designed (Argon2id `password_hash`, `role`, `is_active`, `failed_login_count`,
+  `locked_until`, timestamps). `email` and `username` are stored lower-cased; unique indexes
+  `email_unique`, `username_unique`.
+- **`api_keys`**: as designed, plus `revoked_at` is not stored (only `revoked`). Scopes: `ingest:write`.
+  Unique index `prefix_unique`. Only the SHA-256 of the key is stored.
+- **`audit_logs`**: `ts`, `actor_id` (or `"system"`), `actor_role`, `action`, `outcome`,
+  `target_type`, `target_id`, `ip`, `request_id`, sanitized `details`. Indexes `ts`, `actor_ts`,
+  `action_ts`. The repository exposes insert only. Implemented actions: `auth.login.success|failure`,
+  `auth.lockout`, `authz.denied`, `user.create|update|role_change|deactivate|password_change`,
+  `apikey.create|revoke|auth.failure`, `system.bootstrap_admin`.
+- **`events`** (flat model; the nested `source{}`/`user{}`/`host{}`/`http{}` objects and 0-10
+  severity below are **not** used yet):
+
+| Field | Type | Notes |
+|---|---|---|
+| `timestamp` | date | event time, UTC |
+| `ingested_at` | date | server-set; TTL (`SOC_EVENT_RETENTION_DAYS`, default 30, `0` disables) |
+| `category` | enum | `authentication` \| `network` \| `web` \| `process` \| `file` \| `system` \| `other` |
+| `action` | string | validated, flexible (`ssh_login`, ...) |
+| `outcome` | enum | `success` \| `failure` \| `unknown` |
+| `severity` / `severity_rank` | enum / int | `info`..`critical` / 0..4 (range queries and sort) |
+| `description` | string | ≤ 1000, control characters neutralized |
+| `source_ip`, `destination_ip` | string | normalized IPv4/IPv6; destination optional |
+| `source_app` | string | reporting application |
+| `metadata` | object | bounded; no `$`-prefixed or dotted keys |
+| `raw` | string? | ≤ 8192, detail view only |
+| `source_key_id` | ObjectId | API key that submitted it (server-set) |
+| `fingerprint` | string? | optional idempotency key |
+
+  Indexes: `ts_id` (`timestamp` ↓, `_id` ↓), `sev_ts`, `cat_ts`, `srcip_ts`, `app_ts`, unique
+  partial `dedupe` (`source_key_id`, `fingerprint`), TTL `ttl_ingested_at`. The events API never
+  returns `_id`, `severity_rank`, `source_key_id` or `fingerprint`.
+- Not yet created: `refresh_tokens`, `raw_logs`, `detection_rules`, `alerts`, `incidents`,
+  `playbooks`, `response_actions`, `blocklist`, `ml_models`.
 
 ## Collections
 

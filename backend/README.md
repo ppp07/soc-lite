@@ -1,11 +1,14 @@
 # SOC-Lite Backend
 
 FastAPI modular monolith (see [ADR-0001](../docs/adr/0001-modular-monolith.md) and
-[architecture](../docs/architecture.md)). **Day 2 scope:** application scaffold only. There is no
-database, authentication or detection logic yet; those arrive in later milestones
-([roadmap](../docs/roadmap.md)).
+[architecture](../docs/architecture.md)). **Day 5 scope:** MongoDB integration, authentication
+(JWT), role-based access control, a basic audit trail, API-key log ingestion and event
+search. Detection, alerting, parsing and response arrive in later milestones
+([roadmap](../docs/roadmap.md)); design decisions are in
+[ADR-0008](../docs/adr/0008-day5-backend-core-decisions.md).
 
-Stack: Python 3.12+, FastAPI, Uvicorn, Pydantic v2, pydantic-settings, structlog, managed with
+Stack: Python 3.12+, FastAPI, Uvicorn, Pydantic v2, pydantic-settings, structlog, PyMongo (async),
+PyJWT, pwdlib (Argon2id), managed with
 [uv](https://docs.astral.sh/uv/). Quality tools: pytest, Ruff, MyPy (strict).
 
 ## Quick start
@@ -34,15 +37,25 @@ uv run mypy                    # strict type checking
 backend/
 ├── app/
 │   ├── main.py             # create_app() factory: settings, logging, CORS, errors, routers
+│   ├── cli.py              # python -m app.cli create-admin
+│   ├── db/                 # AsyncMongoClient factory, index bootstrap, get_database
 │   ├── core/
 │   │   ├── config.py       # Settings (pydantic-settings, SOC_* env vars)
+│   │   ├── security.py     # Argon2id, password policy, JWT
+│   │   ├── body_limit.py   # request-size limits (413)
 │   │   ├── logging.py      # structlog + stdlib integration, redaction
 │   │   ├── request_id.py   # X-Request-ID handling + access-log middleware
 │   │   ├── errors.py       # domain errors + RFC 7807 handlers
 │   │   └── deps.py         # shared FastAPI dependencies
-│   ├── common/             # (reserved) event bus, pagination, shared types
+│   ├── common/             # rate limiter, cursor pagination, ObjectId parsing
 │   └── modules/
-│       └── health/         # router.py / service.py / schemas.py
+│       ├── health/         # liveness + readiness
+│       ├── users/          # user model, admin management
+│       ├── auth/           # login, /auth/me, get_current_user, require_role
+│       ├── api_keys/       # machine ingestion credentials
+│       ├── audit/          # append-only audit trail
+│       ├── events/         # event model, storage, search
+│       └── ingestion/      # POST /ingest/events
 └── tests/
     ├── unit/               # no app/server needed
     └── integration/        # full ASGI app via httpx TestClient
@@ -66,24 +79,68 @@ All settings are environment variables prefixed `SOC_` (read from the process en
 | `SOC_API_V1_PREFIX` | `/api/v1` | |
 | `SOC_CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Comma-separated exact origins; `*` is rejected; `https` required in production |
 | `SOC_CORS_MAX_AGE_SECONDS` | `600` | Preflight cache |
+| `SOC_MONGODB_URI` | unset | App-user connection string (secret). Unset in dev/test = no database; **required with credentials in production** |
+| `SOC_MONGODB_DB` | `soclite` | Database name |
+| `SOC_MONGODB_TIMEOUT_MS` | `3000` | Server selection / connect timeout |
+| `SOC_JWT_SECRET` | unset | HS256 key, min 32 chars. Dev/test generate an ephemeral key; **production refuses to start without a strong one** |
+| `SOC_JWT_ISSUER` / `SOC_JWT_AUDIENCE` | `soc-lite` / `soc-lite-api` | Validated on every token |
+| `SOC_ACCESS_TOKEN_TTL_MINUTES` | `15` | 1 to 60 |
+| `SOC_LOGIN_RATE_LIMIT_PER_MINUTE` | `10` | Per client IP |
+| `SOC_LOGIN_MAX_FAILURES` / `SOC_LOGIN_LOCKOUT_MINUTES` | `5` / `15` | Account lockout |
+| `SOC_INGEST_MAX_BODY_BYTES` | `1048576` | Ingest request body cap (413) |
+| `SOC_INGEST_MAX_BATCH_SIZE` | `500` | Events per request (413) |
+| `SOC_INGEST_RATE_LIMIT_PER_MINUTE` | `600` | Events per API key per minute (429) |
+| `SOC_EVENT_RETENTION_DAYS` | `30` | TTL on `events.ingested_at`; `0` disables |
 
-Invalid configuration fails fast at startup. Secrets will be added here as they are introduced and
-will never have committed defaults ([security §6](../docs/security.md#6-secrets-management)).
+Invalid configuration fails fast at startup. Secrets (`SOC_MONGODB_URI`, `SOC_JWT_SECRET`) never have
+committed defaults and are masked in settings output ([security §6](../docs/security.md#6-secrets-management)).
 
 ## Endpoints
 
+Full contract: [api.md](../docs/api.md) (live OpenAPI at `/docs` outside production).
+
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/health` | public | Liveness: `{"status":"ok","service":…,"version":…}` |
-| GET | `/ready` | public | Readiness: `200` + `{"status":"ready","checks":{…}}`, or `503` when any registered check fails |
-| GET | `/api/v1/health` | public | Same payload as `/health`, under the versioned API prefix |
+| GET | `/health`, `/api/v1/health` | public | Liveness |
+| GET | `/ready` | public | Readiness; `503` when any registered check (MongoDB) fails |
+| POST | `/api/v1/auth/login` | public, rate-limited | Username/password to a 15-minute access token |
+| GET | `/api/v1/auth/me` | any user | Current profile |
+| GET, POST | `/api/v1/users` | admin | List / create users (no public registration) |
+| GET, PATCH | `/api/v1/users/{id}` | admin | Read / change role, active flag, password |
+| GET, POST | `/api/v1/api-keys` | admin | List / create ingestion keys (value shown once) |
+| DELETE | `/api/v1/api-keys/{id}` | admin | Revoke a key |
+| POST | `/api/v1/ingest/events` | `X-API-Key` (`ingest:write`) | Batch event ingestion |
+| GET | `/api/v1/events`, `/events/{id}` | viewer+ | Search (filters, cursor pagination) / detail |
 
-`/ready` runs checks registered in `app.state.readiness_checks` (`name -> async () -> bool`).
-With no dependencies yet it reports ready with no checks; the MongoDB layer (Day 5) registers its
-ping there. Check exceptions are logged, never returned to clients.
+`/ready` runs checks registered in `app.state.readiness_checks`; the MongoDB ping registers itself
+at startup when `SOC_MONGODB_URI` is set. Check exceptions are logged, never returned to clients.
 
-> Authentication is not implemented yet. The health endpoints are intentionally public; every other
-> route added from Day 6 onward must require authentication by default.
+Every non-public route must require authentication: a test walks the OpenAPI document and fails if
+an anonymous request to any other route does not get `401`.
+
+## Operations
+
+```bash
+# First administrator (interactive password prompt; refuses if an active admin exists)
+uv run python -m app.cli create-admin --username alice --email alice@example.com
+# in Docker:
+docker compose exec backend python -m app.cli create-admin --username alice --email alice@example.com
+```
+
+## Integration tests (real MongoDB)
+
+Mongo-backed tests are marked `mongo` and are skipped unless `TEST_MONGODB_URI` is set (in CI they
+are required). Start a throwaway, loopback-only, auth-less, in-memory MongoDB:
+
+```bash
+../scripts/test-mongo.sh up          # prints: export TEST_MONGODB_URI=mongodb://127.0.0.1:27018
+export TEST_MONGODB_URI=mongodb://127.0.0.1:27018
+uv run pytest --cov
+../scripts/test-mongo.sh down
+```
+
+Each test uses its own randomly named database and drops it afterwards. Never point
+`TEST_MONGODB_URI` at a database holding real data.
 
 ## Error handling
 
