@@ -197,6 +197,36 @@ describe('IncidentDetailPage', () => {
     expect(calls).toEqual([{ path: 'unlink', body: 'a'.repeat(24) }])
   })
 
+  it('does not send a closure note after the user switches to another status', async () => {
+    const calls = detailBackend(makeIncidentDetail({ status: 'resolved' }))
+    const { user } = await signInAt(`/incidents/${ID}`)
+    await screen.findByRole('heading', { name: 'SSH brute force campaign' })
+    const status = screen.getByLabelText('Change status')
+    await user.selectOptions(status, 'closed')
+    await user.type(screen.getByLabelText('Closure note (required)'), 'FP, closing')
+    await user.selectOptions(status, 'investigating')
+    // Reopening needs its own reason: the closure text was not carried over.
+    expect(screen.getByLabelText('Reason (required)')).toHaveValue('')
+    await user.type(screen.getByLabelText('Reason (required)'), 'New IOC')
+    await user.click(screen.getByRole('button', { name: 'Reopen' }))
+    await waitFor(() => {
+      expect(calls[0]).toEqual({
+        path: 'status',
+        body: { status: 'investigating', note: 'New IOC' },
+      })
+    })
+  })
+
+  it('shows an owner who is no longer assignable instead of a wrong or blank value', async () => {
+    detailBackend(makeIncidentDetail({ assignee: { id: 'c'.repeat(24), username: 'carol' } }))
+    await signInAt(`/incidents/${ID}`)
+    const select = await screen.findByLabelText('Assignee')
+    await waitFor(() => {
+      expect(select).toHaveDisplayValue('carol (no longer assignable)')
+    })
+    expect(screen.getByRole('button', { name: 'Assign' })).toBeDisabled()
+  })
+
   it('tells analysts a closed incident can only be reopened by an admin', async () => {
     detailBackend(
       makeIncidentDetail({

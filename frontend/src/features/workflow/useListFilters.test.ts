@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
 import { listAlerts } from '../../api/workflow'
-import { toListParams, validDay, type Filters } from './useListFilters'
+import {
+  sanitizeFilters,
+  toListParams,
+  validDay,
+  type FilterKey,
+  type Filters,
+} from './useListFilters'
 
 const filters = (over: Partial<Filters> = {}): Filters => ({
   status: '',
@@ -27,6 +33,9 @@ describe('validDay', () => {
     '2026-11-30T00:00:00Z',
     '<script>',
     '9999999-01-01',
+    '0000-01-01',
+    '1969-12-31',
+    '9999-12-31',
   ])('rejects %j', (d) => {
     expect(validDay(d)).toBe('')
   })
@@ -67,5 +76,37 @@ describe('toListParams', () => {
         kind: 'aborted',
       })
     }
+  })
+})
+
+describe('sanitizeFilters', () => {
+  const from = (q: string) => {
+    const params = new URLSearchParams(q)
+    return sanitizeFilters((k: FilterKey) => params.get(k), ['new', 'resolved'])
+  }
+
+  it('keeps values the API accepts', () => {
+    expect(
+      from(`status=new&severity=high&assignee=${'a'.repeat(24)}&from=2026-11-01&to=2026-11-02`),
+    ).toEqual({
+      status: 'new',
+      severity: 'high',
+      assignee: 'a'.repeat(24),
+      from: '2026-11-01',
+      to: '2026-11-02',
+    })
+    expect(from('assignee=unassigned').assignee).toBe('unassigned')
+  })
+
+  it.each([
+    ['status=closed', 'status'], // valid for incidents, not in this list
+    ['status=%7B%22%24ne%22%3A1%7D', 'status'],
+    ['severity=apocalyptic', 'severity'],
+    ['assignee=xyz', 'assignee'],
+    ['assignee=AAAAAAAAAAAAAAAAAAAAAAAA', 'assignee'],
+    ['to=9999-12-31', 'to'],
+    ['from=abc', 'from'],
+  ] as const)('drops %s', (query, key) => {
+    expect(from(query)[key]).toBe('')
   })
 })

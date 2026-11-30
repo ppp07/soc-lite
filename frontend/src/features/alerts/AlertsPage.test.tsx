@@ -124,6 +124,76 @@ describe('AlertsPage', () => {
     expect(requests.at(-1)?.has('to')).toBe(false)
   })
 
+  it('treats stale or hand-edited filter values as no filter, not an error page', async () => {
+    const requests: URLSearchParams[] = []
+    server.use(
+      http.get('*/api/v1/alerts', ({ request }) => {
+        requests.push(new URL(request.url).searchParams)
+        return HttpResponse.json(page(two))
+      }),
+    )
+    renderApp('/alerts?status=closed&severity=nope&assignee=xyz&to=9999-12-31')
+    await signIn()
+    expect(await screen.findByRole('table')).toBeVisible()
+    const sent = requests.at(-1)
+    for (const key of ['status', 'severity', 'assignee', 'to']) expect(sent?.has(key)).toBe(false)
+    // The controls show the real state ("any"), not a value that matches no option.
+    expect(screen.getByLabelText('Status')).toHaveValue('')
+  })
+
+  it('clears the selection when the filters change', async () => {
+    server.use(http.get('*/api/v1/alerts', () => HttpResponse.json(page(two))))
+    renderApp('/alerts')
+    const user = await signIn('analyst')
+    await screen.findByRole('table')
+    await user.click(screen.getByRole('checkbox', { name: /Brute force/ }))
+    expect(screen.getByLabelText(/1 alert selected/)).toBeVisible()
+    await user.selectOptions(screen.getByLabelText('Severity'), 'high')
+    await waitFor(() => {
+      expect(screen.queryByLabelText(/alert selected/)).not.toBeInTheDocument()
+    })
+  })
+
+  it('drops a selected alert once someone else links it to an incident', async () => {
+    let linked = false
+    let body: unknown
+    const three = [...two, makeAlert({ id: '3'.repeat(24), title: 'Spray from 192.0.2.4' })]
+    server.use(
+      http.get('*/api/v1/alerts', () =>
+        HttpResponse.json(
+          page(
+            three.map((a) =>
+              linked && a.id === '1'.repeat(24)
+                ? { ...a, incident: { id: 'z'.repeat(24), reference: 'INC-0009' } }
+                : a,
+            ),
+          ),
+        ),
+      ),
+      http.post('*/api/v1/incidents', async ({ request }) => {
+        body = await request.json()
+        return HttpResponse.json(makeIncidentDetail(), { status: 201 })
+      }),
+      http.get('*/api/v1/incidents/*', () => HttpResponse.json(makeIncidentDetail())),
+      http.get('*/api/v1/incidents/*/timeline', () => HttpResponse.json(page([]))),
+    )
+    const { queryClient } = renderApp('/alerts')
+    const user = await signIn('analyst')
+    await screen.findByRole('table')
+    await user.click(screen.getByRole('checkbox', { name: /Brute force/ }))
+    await user.click(screen.getByRole('checkbox', { name: /Spray/ }))
+    expect(screen.getByLabelText(/2 alerts selected/)).toBeVisible()
+    linked = true
+    await queryClient.invalidateQueries()
+    expect(await screen.findByLabelText(/1 alert selected/)).toBeVisible()
+    expect(screen.getByRole('checkbox', { name: /Brute force/ })).toBeDisabled()
+    await user.type(screen.getByLabelText(/Incident title/), 'Spray case')
+    await user.click(screen.getByRole('button', { name: 'Create incident' }))
+    await waitFor(() => {
+      expect(body).toEqual({ title: 'Spray case', alert_ids: ['3'.repeat(24)] })
+    })
+  })
+
   it('ignores a reversed date range instead of showing an API error', async () => {
     const requests: URLSearchParams[] = []
     server.use(

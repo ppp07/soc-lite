@@ -7,8 +7,8 @@ import { MutationFeedback } from './MutationFeedback'
 import { useAssignableUsers } from './queries'
 
 interface AssigneeControlProps {
-  /** Current assignee id, or null. */
-  current: string | null
+  /** Current assignee, or null. */
+  current: { id: string; username: string } | null
   disabled?: boolean
   mutation: UseMutationResult<unknown, Error, string | null, unknown>
 }
@@ -17,7 +17,12 @@ export function AssigneeControl({ current, disabled = false, mutation }: Assigne
   const id = useId()
   const users = useAssignableUsers()
   const [choice, setChoice] = useState<string | null>(null)
-  const value = choice ?? current ?? ''
+  const currentId = current?.id ?? null
+  const value = choice ?? currentId ?? ''
+  const items = users.data?.items ?? []
+  // The owner may no longer be assignable (deactivated, demoted) or the list may still be
+  // loading: still show who it is, rather than a blank or a different person.
+  const showCurrent = current !== null && !items.some((u) => u.id === current.id)
   return (
     <div>
       <Field label="Assignee" htmlFor={id}>
@@ -30,7 +35,12 @@ export function AssigneeControl({ current, disabled = false, mutation }: Assigne
           }}
         >
           <option value="">Unassigned</option>
-          {(users.data?.items ?? []).map((u) => (
+          {showCurrent ? (
+            <option value={current.id}>
+              {users.isPending ? current.username : `${current.username} (no longer assignable)`}
+            </option>
+          ) : null}
+          {items.map((u) => (
             <option key={u.id} value={u.id}>
               {u.username} ({u.role})
             </option>
@@ -45,7 +55,7 @@ export function AssigneeControl({ current, disabled = false, mutation }: Assigne
       <Button
         size="sm"
         className="mt-2"
-        disabled={disabled || value === (current ?? '')}
+        disabled={disabled || value === (currentId ?? '')}
         loading={mutation.isPending}
         onClick={() => {
           mutation.mutate(value === '' ? null : value, {

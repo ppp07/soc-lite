@@ -31,7 +31,7 @@ export default function IncidentsPage() {
 }
 
 function IncidentsList() {
-  const { filters, setFilter, clear, active, signature } = useListFilters()
+  const { filters, setFilter, clear, active, signature } = useListFilters(INCIDENT_STATUS_OPTIONS)
   const pager = useCursorPager(signature)
   const query = useIncidentList(toListParams(filters, pager.cursor))
   return (

@@ -33,7 +33,7 @@ export function AlertActions({ alert }: { alert: AlertDetail }) {
       ) : null}
 
       <AssigneeControl
-        current={alert.assignee?.id ?? null}
+        current={alert.assignee ?? null}
         disabled={closed}
         mutation={actions.assign}
       />
@@ -80,7 +80,8 @@ function StatusForm({
       {
         status: target,
         ...(closing && reason !== '' ? { resolution: reason } : {}),
-        ...(note.trim() ? { note: note.trim() } : {}),
+        // The note field exists only when closing; never send text the user cannot see.
+        ...(closing && note.trim() ? { note: note.trim() } : {}),
       },
       {
         onSuccess: () => {
@@ -99,7 +100,10 @@ function StatusForm({
           id={`${id}-status`}
           value={target}
           onChange={(e) => {
+            // A different target starts a fresh form: no hidden reason or note carries over.
             setTarget(e.target.value as AlertStatus | '')
+            setReason('')
+            setNote('')
           }}
         >
           <option value="">Choose a new status…</option>

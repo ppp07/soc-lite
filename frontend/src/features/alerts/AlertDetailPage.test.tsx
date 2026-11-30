@@ -105,6 +105,21 @@ describe('AlertDetailPage', () => {
     expect(await screen.findByRole('button', { name: 'Reopen alert' })).toBeDisabled()
   })
 
+  it('does not send a note typed for a status the user then moved away from', async () => {
+    const calls = backend()
+    const user = await open()
+    const status = screen.getByLabelText('Change status')
+    await user.selectOptions(status, 'resolved')
+    await user.selectOptions(screen.getByLabelText('Resolution reason'), 'other')
+    await user.type(screen.getByLabelText('Note (required)'), 'meant for closing')
+    await user.selectOptions(status, 'in_progress')
+    await user.click(screen.getByRole('button', { name: 'Update status' }))
+    await waitFor(() => {
+      expect(calls).toHaveLength(1)
+    })
+    expect(calls[0]).toEqual({ path: 'status', body: { status: 'in_progress' } })
+  })
+
   it('adds a note', async () => {
     const calls = backend()
     const user = await open()

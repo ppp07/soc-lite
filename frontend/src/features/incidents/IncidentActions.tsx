@@ -17,7 +17,7 @@ export function IncidentActions({ incident }: { incident: IncidentDetail }) {
   return (
     <div className="space-y-6">
       <AssigneeControl
-        current={incident.assignee?.id ?? null}
+        current={incident.assignee ?? null}
         disabled={closed}
         mutation={actions.assign}
       />
@@ -111,7 +111,8 @@ function StatusForm({
     mutation.mutate(
       {
         status: target,
-        ...(note.trim() ? { note: note.trim() } : {}),
+        // Only send a note whose field is on screen.
+        ...((noteRequired || resolving) && note.trim() ? { note: note.trim() } : {}),
         ...(resolving && type !== ''
           ? {
               resolution: {
@@ -141,7 +142,12 @@ function StatusForm({
           id={`${id}-status`}
           value={target}
           onChange={(e) => {
+            // A different target starts a fresh form: no hidden note or resolution carries over.
             setTarget(e.target.value as IncidentStatus | '')
+            setType('')
+            setSummary('')
+            setRootCause('')
+            setNote('')
           }}
         >
           <option value="">Choose a new status…</option>

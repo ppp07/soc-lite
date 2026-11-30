@@ -39,18 +39,29 @@ export default function AlertsPage() {
 
 function AlertsList() {
   const { canWrite } = useAuth()
-  const { filters, setFilter, clear, active, signature } = useListFilters()
+  const { filters, setFilter, clear, active, signature } = useListFilters(ALERT_STATUS_OPTIONS)
   const pager = useCursorPager(signature)
   const query = useAlertList(toListParams(filters, pager.cursor))
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
+  // The selection belongs to one page of one filtered list: changing either clears it.
+  const scope = `${signature}|${pager.cursor ?? ''}`
+  const [selection, setSelection] = useState<{ scope: string; ids: ReadonlySet<string> }>({
+    scope,
+    ids: new Set(),
+  })
+  // Only alerts still shown and still free can be selected: one that disappears from the page
+  // or is linked to an incident by someone else (after a refetch) drops out automatically.
+  const selectable = new Set(
+    (query.data?.items ?? []).filter((a) => a.incident == null).map((a) => a.id),
+  )
+  const selected: ReadonlySet<string> = new Set(
+    selection.scope === scope ? [...selection.ids].filter((id) => selectable.has(id)) : [],
+  )
 
   const toggle = (id: string) => {
-    setSelected((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
+    const next = new Set(selected)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    setSelection({ scope, ids: next })
   }
 
   return (
@@ -67,7 +78,7 @@ function AlertsList() {
         <CreateIncidentPanel
           alertIds={[...selected]}
           onClear={() => {
-            setSelected(new Set())
+            setSelection({ scope, ids: new Set() })
           }}
         />
       ) : null}
