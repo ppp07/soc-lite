@@ -13,6 +13,11 @@ URL=${SMOKE_URL:?set SMOKE_URL, e.g. http://127.0.0.1:18080}
 ADMIN=${SMOKE_ADMIN:?set SMOKE_ADMIN}
 PASSWORD=${SMOKE_PASSWORD:?set SMOKE_PASSWORD}
 API="$URL/api/v1"
+# Private scratch space per run (never a fixed /tmp name): concurrent runs cannot clobber each
+# other and a planted symlink at a predictable path cannot redirect our writes.
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/soc-smoke.XXXXXX")
+trap 'rm -rf "$WORK"' EXIT
+[ -z "${SMOKE_VERBOSE:-}" ] || echo "workdir: $WORK" >&2
 SUFFIX=$(date +%s)
 PW="Smoke-$SUFFIX-correct-horse"
 
@@ -22,14 +27,14 @@ need() { [ "$1" = "$2" ] || fail "$3 (expected '$2', got '$1')"; }
 
 call() { # method path token [json] -> body on stdout, status via `status`
   local method=$1 path=$2 token=${3:-} body=${4:-}
-  local args=(-sS -o /tmp/smoke.out -w '%{http_code}' -X "$method" "$API$path")
+  local args=(-sS -o "$WORK/out" -w '%{http_code}' -X "$method" "$API$path")
   [ -n "$token" ] && args+=(-H "Authorization: Bearer $token")
   [ -n "$body" ] && args+=(-H 'Content-Type: application/json' -d "$body")
   # Persisted to a file: `call` often runs in a pipeline/subshell, so a variable would be lost.
-  curl "${args[@]}" >/tmp/smoke.status
-  cat /tmp/smoke.out
+  curl "${args[@]}" >"$WORK/status"
+  cat "$WORK/out"
 }
-status() { cat /tmp/smoke.status; }
+status() { cat "$WORK/status"; }
 login() { curl -sS -X POST "$API/auth/login" -H 'Content-Type: application/json' \
   -d "{\"username\":\"$1\",\"password\":\"$2\"}" | jq -r .access_token; }
 
