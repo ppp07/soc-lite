@@ -15,7 +15,7 @@ dashboard with live updates.
 
 ## Project status
 
-🚧 **In development. Day 5 of 30: architecture, backend scaffold, frontend foundation, Docker, CI, and the backend core (MongoDB, auth, RBAC, event ingestion and search).**
+🚧 **In development. Through build-log Day 7: architecture, backend core (MongoDB, auth, RBAC, event ingestion and search), the detection engine, and now the alert investigation and incident management workflow with live Alerts and Incidents pages.** The dashboard still shows sample data.
 Track progress in the [roadmap](docs/roadmap.md).
 
 ## Features (planned)

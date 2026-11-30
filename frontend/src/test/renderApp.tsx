@@ -5,6 +5,7 @@ import { RouterProvider } from 'react-router/dom'
 
 import type { DashboardDataSource } from '../api/dashboardSource'
 import { createQueryClient } from '../api/queryClient'
+import { AuthProvider } from '../features/auth/AuthProvider'
 import { DashboardSourceContext } from '../features/dashboard/dataSource'
 import { appRoutes } from '../router'
 import { setViewportWidth } from './shims'
@@ -26,9 +27,11 @@ export function renderApp(path = '/', { width = DESKTOP, dashboardSource }: Rend
   const queryClient = createQueryClient({ retry: false })
   const utils = render(
     <QueryClientProvider client={queryClient}>
-      <DashboardSourceContext value={dashboardSource ?? null}>
-        <RouterProvider router={router} />
-      </DashboardSourceContext>
+      <AuthProvider>
+        <DashboardSourceContext value={dashboardSource ?? null}>
+          <RouterProvider router={router} />
+        </DashboardSourceContext>
+      </AuthProvider>
     </QueryClientProvider>,
   )
   return { router, queryClient, ...utils }

@@ -9,6 +9,9 @@ Docker.
 import os
 import uuid
 from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -18,7 +21,7 @@ from pymongo import MongoClient
 
 from app.core.config import Environment, Settings
 from app.main import create_app
-from tests.integration.helpers import Seeder
+from tests.integration.helpers import API, Seeder, bearer, create_api_key, ingest, make_event
 
 # Read at import time: the autouse ``_clean_env`` fixture strips SOC_* variables per test.
 TEST_MONGODB_URI = os.environ.get("TEST_MONGODB_URI")
@@ -83,3 +86,51 @@ def db_client(db_app: FastAPI) -> Iterator[TestClient]:
 def seed(mongo_uri: str, db_name: str, db_client: TestClient) -> Seeder:
     _ = db_client  # app started => indexes exist
     return Seeder(mongo_uri, db_name)
+
+
+@dataclass(frozen=True)
+class Team:
+    """One user per role (plus a second analyst), logged in."""
+
+    tokens: dict[str, dict[str, str]]
+    ids: dict[str, str]
+
+
+@pytest.fixture
+def team(seed: Seeder, db_client: TestClient) -> Team:
+    users = {
+        "viewer": ("vera", "viewer"),
+        "analyst": ("ann", "analyst"),
+        "analyst2": ("bob", "analyst"),
+        "admin": ("root", "admin"),
+    }
+    ids = {key: seed.user(name, role) for key, (name, role) in users.items()}
+    tokens = {key: bearer(db_client, name) for key, (name, _role) in users.items()}
+    return Team(tokens=tokens, ids=ids)
+
+
+@pytest.fixture
+def alert_ids(db_client: TestClient, team: Team) -> list[str]:
+    """Real alerts produced by the real engine from ingested events (two attacker IPs)."""
+    key = create_api_key(db_client, team.tokens["admin"])
+
+    def burst(ip: str, n: int) -> list[dict[str, Any]]:
+        now = datetime.now(UTC)
+        return [
+            make_event(
+                timestamp=(now - timedelta(seconds=120 - i * 0.5)).isoformat(),
+                source_ip=ip,
+                metadata={"username": "root"},
+                fingerprint=f"{ip}-{i}",
+            )
+            for i in range(n)
+        ]
+
+    assert ingest(db_client, key, burst("203.0.113.9", 25)).status_code == 201
+    assert ingest(db_client, key, burst("198.51.100.77", 25)).status_code == 201
+    run = db_client.post(f"{API}/detection/run", headers=team.tokens["admin"])
+    assert run.status_code == 200, run.text
+    page = db_client.get(f"{API}/alerts", headers=team.tokens["viewer"]).json()
+    ids = [a["id"] for a in page["items"]]
+    assert len(ids) >= 2, page
+    return ids

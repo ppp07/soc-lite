@@ -31,6 +31,7 @@ from app.modules.detection.service import (
 )
 from app.modules.events.repository import EventsRepository
 from app.modules.events.service import EventsService
+from app.modules.incidents.links import IncidentLinks
 from app.modules.users.schemas import Role, UserRecord
 
 pytestmark = [pytest.mark.mongo, pytest.mark.anyio]
@@ -74,7 +75,7 @@ async def stack(db_settings: Settings) -> AsyncIterator[Stack]:
             database=database,
             detection=DetectionService(db_settings, events_repo, alerts_repo, rules),
             rules=rules,
-            alerts=AlertsService(alerts_repo, EventsService(events_repo)),
+            alerts=AlertsService(alerts_repo, EventsService(events_repo), IncidentLinks(database)),
             alerts_repo=alerts_repo,
         )
     finally:

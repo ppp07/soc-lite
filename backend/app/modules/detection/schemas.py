@@ -2,9 +2,9 @@
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.modules.detection.mitre import MitreMapping
 from app.modules.events.schemas import EventOut, Severity
@@ -23,6 +23,74 @@ class AlertStatus(StrEnum):
 
 
 OPEN_STATUSES = frozenset({AlertStatus.NEW, AlertStatus.ACKNOWLEDGED, AlertStatus.IN_PROGRESS})
+
+
+class AlertResolutionReason(StrEnum):
+    REMEDIATED = "remediated"
+    BENIGN_ACTIVITY = "benign_activity"
+    DUPLICATE = "duplicate"
+    ACCEPTED_RISK = "accepted_risk"
+    RULE_TUNING_NEEDED = "rule_tuning_needed"
+    TEST_ACTIVITY = "test_activity"
+    OTHER = "other"
+
+
+class AssigneeRef(BaseModel):
+    id: str
+    username: str
+
+
+class IncidentRef(BaseModel):
+    id: str
+    reference: str
+
+
+class AlertResolution(BaseModel):
+    reason: AlertResolutionReason
+    note: str | None = None
+    resolved_by: str  # username at the time
+    resolved_at: datetime
+
+
+Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class StatusChange(BaseModel):
+    """Move an alert along the workflow. Closing statuses require a resolution reason."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: AlertStatus
+    resolution: AlertResolutionReason | None = None
+    note: Note | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> "StatusChange":
+        closing = self.status in (AlertStatus.RESOLVED, AlertStatus.FALSE_POSITIVE)
+        if closing and self.resolution is None:
+            msg = "A resolution reason is required to close an alert."
+            raise ValueError(msg)
+        if not closing and self.resolution is not None:
+            msg = "A resolution applies only when closing an alert."
+            raise ValueError(msg)
+        if self.resolution is AlertResolutionReason.OTHER and not self.note:
+            msg = "A note is required when the resolution is 'other'."
+            raise ValueError(msg)
+        return self
+
+
+class ReopenRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: Note
+
+
+class AssignRequest(BaseModel):
+    """``assignee_id: null`` clears the assignment."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    assignee_id: str | None
 
 
 class AlertEntities(BaseModel):
@@ -50,6 +118,11 @@ class AlertOut(BaseModel):
     evidence_event_ids: list[str]
     created_at: datetime
     updated_at: datetime
+    assignee: AssigneeRef | None = None
+    acknowledged_at: datetime | None = None
+    acknowledged_by: str | None = None
+    resolution: AlertResolution | None = None
+    incident: IncidentRef | None = None
 
 
 class AlertDetail(AlertOut):

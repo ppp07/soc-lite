@@ -54,6 +54,12 @@ class UsersRepository:
         cursor = self._collection.find({}).sort("username", ASCENDING).limit(limit)
         return [_to_record(doc) async for doc in cursor]
 
+    async def list_assignable(self, limit: int = 200) -> list[UserRecord]:
+        """Active users who may own a case: analysts and admins (viewers are read-only)."""
+        query = {"is_active": True, "role": {"$in": [Role.ANALYST.value, Role.ADMIN.value]}}
+        cursor = self._collection.find(query).sort("username", ASCENDING).limit(limit)
+        return [_to_record(doc) async for doc in cursor]
+
     async def count_active_admins(self) -> int:
         return await self._collection.count_documents({"role": Role.ADMIN.value, "is_active": True})
 

@@ -23,6 +23,8 @@ class AlertFilter:
     rule_key: str | None = None
     technique_id: str | None = None
     ip: str | None = None
+    assignee_id: str | None = None
+    unassigned: bool = False
     start: datetime | None = None  # created_at, inclusive
     end: datetime | None = None  # created_at, exclusive
 
@@ -45,6 +47,10 @@ def build_alert_query(flt: AlertFilter) -> dict[str, Any]:
     ):
         if plain is not None:
             query[field] = plain
+    if flt.unassigned:
+        query["assignee_id"] = None  # matches absent and null
+    elif flt.assignee_id is not None:
+        query["assignee_id"] = flt.assignee_id
     window: dict[str, datetime] = {}
     if flt.start is not None:
         window["$gte"] = flt.start
@@ -71,6 +77,9 @@ class AlertsRepository:
 
     async def get(self, alert_id: ObjectId) -> Document | None:
         return await self._collection.find_one({"_id": alert_id})
+
+    async def find_by_ids(self, ids: list[ObjectId]) -> list[Document]:
+        return [d async for d in self._collection.find({"_id": {"$in": ids}})]
 
     async def get_by_fingerprint(self, fingerprint: str) -> Document | None:
         return await self._collection.find_one({"fingerprint": fingerprint})
@@ -102,6 +111,31 @@ class AlertsRepository:
         """Apply ``changes`` only while the alert is still open (never touches closed ones)."""
         result = await self._collection.update_one(
             {"_id": alert_id, "status": {"$in": [s.value for s in OPEN_STATUSES]}},
+            {"$set": changes},
+        )
+        return result.matched_count == 1
+
+    async def transition(
+        self, alert_id: ObjectId, expected: AlertStatus, changes: Document
+    ) -> bool:
+        """Compare-and-set on status: False when someone else moved the alert first."""
+        result = await self._collection.update_one(
+            {"_id": alert_id, "status": expected.value}, {"$set": changes}
+        )
+        return result.matched_count == 1
+
+    async def set_assignee(
+        self, alert_id: ObjectId, expected_assignee: str | None, changes: Document
+    ) -> bool:
+        """Compare-and-set on the assignee, and only while open (a closed alert's ownership is
+        history). False when the alert closed or someone else changed the assignee first."""
+        result = await self._collection.update_one(
+            {
+                "_id": alert_id,
+                "status": {"$in": [s.value for s in OPEN_STATUSES]},
+                # None also matches a missing field (alerts from before Day 7).
+                "assignee_id": expected_assignee,
+            },
             {"$set": changes},
         )
         return result.matched_count == 1

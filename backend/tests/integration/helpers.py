@@ -39,6 +39,40 @@ class Seeder:
         with MongoClient[dict[str, Any]](self._uri) as client:
             return list(client[self._db].audit_logs.find(query))
 
+    def raw_alert(self, alert_id: str) -> dict[str, Any]:
+        from bson import ObjectId
+
+        with MongoClient[dict[str, Any]](self._uri) as client:
+            doc = client[self._db].alerts.find_one({"_id": ObjectId(alert_id)})
+            assert doc is not None
+            return doc
+
+    def link_count(self, incident_id: str) -> int:
+        from bson import ObjectId
+
+        with MongoClient[dict[str, Any]](self._uri) as client:
+            return client[self._db].incident_alerts.count_documents(
+                {"incident_id": ObjectId(incident_id)}
+            )
+
+    def add_links(self, incident_id: str, count: int) -> None:
+        """Insert raw links (to alerts that do not exist) to emulate a huge legacy incident."""
+        from bson import ObjectId
+
+        with MongoClient[dict[str, Any]](self._uri) as client:
+            client[self._db].incident_alerts.insert_many(
+                [
+                    {
+                        "incident_id": ObjectId(incident_id),
+                        "incident_reference": "INC-LEGACY",
+                        "alert_id": ObjectId(),
+                        "linked_by": "seed",
+                        "linked_at": datetime.now(UTC),
+                    }
+                    for _ in range(count)
+                ]
+            )
+
     def user_doc(self, username: str) -> dict[str, Any]:
         with MongoClient[dict[str, Any]](self._uri) as client:
             doc = client[self._db].users.find_one({"username": username})

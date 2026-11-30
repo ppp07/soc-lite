@@ -3,13 +3,20 @@ import type { z } from 'zod'
 import { apiConfig } from './config'
 import { ApiError } from './errors'
 import { problemSchema } from './problem'
+import { getAccessToken, notifyUnauthorized } from './session'
 
 export const REQUEST_ID_HEADER = 'X-Request-ID'
 export const DEFAULT_TIMEOUT_MS = 10_000
 
-type QueryValue = string | number | boolean | undefined
+type QueryValue = string | number | boolean | undefined | readonly (string | number)[]
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 export interface RequestOptions<T> {
+  method?: HttpMethod
+  /** JSON body for POST/PUT/PATCH. */
+  body?: unknown
+  /** Send the bearer token (default). Login and the health check opt out. */
+  auth?: boolean
   /** Every response is validated: the type of `T` is what the schema proves, not what we hope. */
   schema: z.ZodType<T>
   query?: Readonly<Record<string, QueryValue>>
@@ -27,20 +34,26 @@ export function buildUrl(
   // Resolve against the page origin so relative bases ("/api/v1") also work outside a browser.
   const url = new URL(joined, globalThis.location?.href ?? 'http://localhost')
   for (const [key, value] of Object.entries(query ?? {})) {
-    if (value !== undefined) url.searchParams.set(key, String(value))
+    if (value === undefined) continue
+    // Repeated parameters (status=new&status=resolved) for multi-value filters.
+    if (Array.isArray(value)) for (const v of value) url.searchParams.append(key, String(v))
+    else url.searchParams.set(key, String(value))
   }
   return url
 }
 
 /**
- * GET JSON from the SOC-Lite API.
+ * Call the SOC-Lite API and validate the JSON response.
  *
  * Failures are always an {@link ApiError} with a stable `kind`, so callers and the retry policy
- * never need to inspect fetch internals. Response bodies are never logged. Authentication is
- * not implemented yet; this is the single place a bearer token will be attached.
+ * never need to inspect fetch internals. Response bodies are never logged. This is the single
+ * place a bearer token is attached; a 401 for an authenticated call signs the user out.
  */
 export async function request<T>(path: string, options: RequestOptions<T>): Promise<T> {
   const {
+    method = 'GET',
+    body: requestBody,
+    auth = true,
     schema,
     query,
     signal,
@@ -70,12 +83,20 @@ export async function request<T>(path: string, options: RequestOptions<T>): Prom
     return new ApiError('network', 'The request could not be completed', { cause, requestId })
   }
 
+  let sentToken: string | null = null
   try {
     let response: Response
     try {
+      const token = auth ? getAccessToken() : null
+      sentToken = token
       response = await fetch(url, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
+        method,
+        headers: {
+          Accept: 'application/json',
+          ...(requestBody === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(token === null ? {} : { Authorization: `Bearer ${token}` }),
+        },
+        ...(requestBody === undefined ? {} : { body: JSON.stringify(requestBody) }),
         credentials: 'same-origin',
         signal: controller.signal,
       })
@@ -84,6 +105,8 @@ export async function request<T>(path: string, options: RequestOptions<T>): Prom
     }
 
     const headerRequestId = response.headers.get(REQUEST_ID_HEADER) ?? undefined
+
+    if (response.status === 401 && sentToken !== null) notifyUnauthorized(sentToken)
 
     if (!response.ok) {
       let body: unknown

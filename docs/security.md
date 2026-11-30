@@ -23,7 +23,7 @@ Response actions only write records to SOC-Lite's own collections (`response_act
 
 See [ADR-0003](adr/0003-simulated-response-only.md).
 
-## Implementation status (Day 6)
+## Implementation status (Day 7)
 
 | Control | Status |
 |---|---|
@@ -40,7 +40,9 @@ See [ADR-0003](adr/0003-simulated-response-only.md).
 | Audit also records `user.reactivate`; `tokens_valid_from` invalidates tokens on credential/active-state changes | implemented |
 | MongoDB: auth enabled, internal network only, app user with `readWrite` on one database | implemented |
 | Detection engine: pure rules over normalized events, bounded configurable params, admin-only rule changes (audited), alerts read-only over the API, no remediation (package covered by the no-process/no-network static test) | implemented (Day 6, [ADR-0009](adr/0009-day6-detection-engine.md)) |
-| Security headers, CSP, audit read API, ML integrity | not yet |
+| Alert workflow and incident management: every route needs a role (viewers read only, analysts change workflow fields, closed incidents reopen by admins only); status machines validated in the service layer and applied with compare-and-set; assignees must be active analysts/admins; allow-listed filters; notes stored as text and rendered as text; audit for every change (no note text); a spec-driven test fails if any alert/incident route lets a viewer write | implemented (Day 7, [ADR-0010](adr/0010-day7-alert-and-incident-management.md)) |
+| Frontend sign-in: access token in memory only (no web storage), cleared with the query cache on sign-out or `401`; no refresh yet, so a reload signs out | implemented (Day 7); silent refresh deferred |
+| Security headers (nginx CSP/X-Frame-Options), audit read API, ML integrity | headers present on the nginx image; audit read API and ML integrity not yet |
 
 ### Known limitations and mitigations (Day 5)
 
@@ -82,7 +84,10 @@ See [ADR-0004](adr/0004-jwt-with-rotating-refresh-tokens.md).
 - Role-based access control: `viewer` < `analyst` < `admin`.
 - Enforced via FastAPI dependencies on **every** route; routers default to requiring
   authentication, and public routes are explicitly opted out.
-- Object-level checks in services (e.g., only admins can modify other users).
+- Object-level checks in services (e.g., only admins can modify other users, only admins can
+  reopen a closed incident, only active analysts/admins can be assigned a case).
+- A test reads the live OpenAPI document and requires every alert/incident write to refuse
+  a viewer (`403`) and every read to allow one, so a new endpoint cannot ship uncovered.
 - An automated test enumerates all registered routes and fails if any non-allow-listed
   route is reachable without authentication.
 
@@ -135,8 +140,8 @@ Audit writes happen in the service layer so they cannot be bypassed by a new rou
 | Users | `user.create`, `user.update`, `user.role_change`, `user.deactivate`, `user.delete`, `user.password_change` |
 | API keys | `apikey.create`, `apikey.revoke`, `apikey.auth.failure` |
 | Rules | `rule.enable`, `rule.disable`, `rule.params_update` (implemented Day 6), `detection.run` (admin-triggered run) |
-| Alerts | `alert.status_change`, `alert.assign`, `alert.comment`, `alert.bulk_update` |
-| Incidents | `incident.create`, `incident.update`, `incident.status_change`, `incident.alert_link` |
+| Alerts | `alert.acknowledge`, `alert.assign`, `alert.unassign`, `alert.status_change`, `alert.reopen`, `alert.note_add` (implemented Day 7); `alert.bulk_update` (planned) |
+| Incidents | `incident.create`, `incident.update`, `incident.assign`, `incident.unassign`, `incident.status_change`, `incident.resolve`, `incident.close`, `incident.reopen`, `incident.note_add`, `incident.alert_link`, `incident.alert_unlink` (all implemented Day 7). An analyst's attempt to reopen a closed incident is recorded as `authz.denied` |
 | Response | `playbook.create`, `playbook.update`, `playbook.delete`, `response.execute`, `response.approve`, `response.reject`, `response.revert`, `blocklist.remove` |
 | ML | `ml.train`, `ml.activate`, `ml.integrity_failure` |
 | Simulator | `simulator.run`, `simulator.stop` |

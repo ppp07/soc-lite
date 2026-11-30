@@ -39,8 +39,8 @@ Base path: `/api/v1`
 | Role | Can |
 |---|---|
 | `viewer` | read dashboard, events, alerts, incidents, rules |
-| `analyst` | viewer + update alerts/incidents, approve/revert response actions, run ML scoring |
-| `admin` | analyst + manage users, API keys, rules, playbooks, ML training, simulator, audit log |
+| `analyst` | viewer + investigate and update alerts and incidents (acknowledge, assign, annotate, close, reopen alerts; create, resolve and close incidents), approve/revert response actions, run ML scoring |
+| `admin` | analyst + reopen closed incidents, manage users, API keys, rules, playbooks, ML training, simulator, audit log |
 
 ## Endpoints
 
@@ -149,26 +149,80 @@ Events may carry two optional `metadata` keys that rules use: `username` (accoun
 
 ### Alerts
 
+All alert changes need `analyst` or `admin`; viewers can read everything here. Every change is
+validated against the alert status machine (invalid moves are `409`), recorded in the alert's
+history and written to the audit log. Nothing here changes what the detection engine recorded
+(evidence, fingerprint, counts) and nothing acts outside SOC-Lite.
+
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/alerts` | viewer | **Day 6.** Filters: `severity` (repeatable), `min_severity`, `status` (repeatable), `rule_key`, `technique_id`, `ip`, `from`/`to` (alert `created_at`, timezone required, `from < to`), `sort` (`-created_at` default, or `created_at`), `limit` (1-200), `cursor`. Unknown parameters are `422`. Response `{items, next_cursor}` |
-| GET | `/alerts/{id}` | viewer | **Day 6.** Adds `rule_params`, `details`, `window_seconds` and `evidence` (the linked events that still exist; no `raw`) |
-| PATCH | `/alerts/{id}` | analyst | planned (alerts lifecycle milestone): status, assignee (state machine enforced) |
-| POST | `/alerts/{id}/comments` | analyst | planned |
-| POST | `/alerts/bulk` | analyst | planned |
+| GET | `/alerts` | viewer | Filters: `severity` (repeatable), `min_severity`, `status` (repeatable), `assignee` (a user id or `unassigned`), `rule_key`, `technique_id`, `ip`, `from`/`to` (alert `created_at`, timezone required, `from < to`), `sort` (`-created_at` default, or `created_at`), `limit` (1-200), `cursor`. Unknown parameters are `422`. Response `{items, next_cursor}` |
+| GET | `/alerts/{id}` | viewer | Adds `rule_params`, `details`, `window_seconds` and `evidence` (the linked events that still exist; no `raw`) |
+| POST | `/alerts/{id}/acknowledge` | analyst | `new → acknowledged`; records who and when |
+| POST | `/alerts/{id}/status` | analyst | Body `{status, resolution?, note?}`. Closing (`resolved`, `false_positive`) requires `resolution` (`remediated`, `benign_activity`, `duplicate`, `accepted_risk`, `rule_tuning_needed`, `test_activity`, `other`; `other` needs a `note`). A resolution on a non-closing status is `422`. A closed alert cannot be moved here: use `/reopen` |
+| POST | `/alerts/{id}/reopen` | analyst | Body `{reason}`. Closed → `in_progress`; the earlier resolution stays in the history |
+| PUT | `/alerts/{id}/assignee` | analyst | Body `{assignee_id}`; `null` unassigns. The assignee must be an active analyst or admin (`422` otherwise). Closed alerts cannot be reassigned (`409`). If someone else changes the assignee between your read and your write, you get `409` instead of silently overwriting them. Repeating the current assignment is a no-op |
+| POST | `/alerts/{id}/notes` | analyst | Body `{text}` (1-4000 chars). `201` with the stored entry |
+| GET | `/alerts/{id}/history` | viewer | Notes and actions, newest first. `limit`, `cursor` |
+
+Alert transitions: `new → acknowledged | in_progress | resolved | false_positive`;
+`acknowledged → in_progress | resolved | false_positive`; `in_progress → resolved |
+false_positive`; `resolved | false_positive → in_progress` (reopen only).
 
 Alert fields: `id`, `rule_key`, `rule_name`, `title`, `description`, `severity`,
 `severity_reason` (why this level), `status`, `first_seen`, `last_seen`, `count`, `entities`
-(`ips`, `users`), `mitre`, `mitre_unmapped_reason`, `evidence_event_ids`, `created_at`, `updated_at`.
+(`ips`, `users`), `mitre`, `mitre_unmapped_reason`, `evidence_event_ids`, `created_at`,
+`updated_at`, plus workflow fields `assignee` (`{id, username}` or null), `acknowledged_at`,
+`acknowledged_by`, `resolution` (`{reason, note, resolved_by, resolved_at}` or null) and
+`incident` (`{id, reference}` or null).
+
+Bulk operations are not implemented.
 
 ### Incidents
 
-| Method | Path | Auth |
-|---|---|---|
-| GET, POST | `/incidents` | viewer / analyst |
-| GET, PATCH | `/incidents/{id}` | viewer / analyst |
-| POST | `/incidents/{id}/alerts` | analyst |
-| POST | `/incidents/{id}/timeline` | analyst |
+An incident groups alerts into one investigation. Reads are `viewer`; every change is
+`analyst` or `admin`. An alert can belong to at most one incident ([ADR-0010](adr/0010-day7-alert-and-incident-management.md));
+closing an incident never modifies its alerts.
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/incidents` | viewer | Filters: `status`, `severity`, `priority` (repeatable), `assignee` (user id or `unassigned`), `from`/`to` (created), `sort`, `limit`, `cursor` |
+| POST | `/incidents` | analyst | Body `{title, description?, severity?, priority?, alert_ids[]}` (0-50 alerts, no duplicates). Severity defaults to the highest alert severity, priority (`p1`-`p4`) to a mapping from severity. `409` if any alert already belongs to an incident; `422` if an alert does not exist. All-or-nothing: if any step fails, no incident, link or history entry is left behind |
+| GET | `/incidents/{id}` | viewer | Incident with its linked `alerts` |
+| PATCH | `/incidents/{id}` | analyst | `title`, `description`, `severity`, `priority` (at least one). Not on closed incidents. `409` if another request changed one of the same fields meanwhile; edits to other fields do not conflict |
+| PUT | `/incidents/{id}/assignee` | analyst | Same rules as alerts, including `409` on a concurrent reassignment |
+| POST | `/incidents/{id}/status` | analyst | Body `{status, resolution?, note?}` |
+| POST | `/incidents/{id}/alerts` | analyst | Body `{alert_ids[]}`: link more alerts. `409` if any is already linked, or if the incident would exceed **500 alerts** (nothing is linked in either case) |
+| DELETE | `/incidents/{id}/alerts/{alert_id}` | analyst | Unlink; the alert is untouched. Linking and unlinking are all-or-nothing: if any step fails, the links and their history are restored |
+| POST | `/incidents/{id}/notes` | analyst | Body `{text}` |
+| GET | `/incidents/{id}/timeline` | viewer | Notes and history, newest first. `limit`, `cursor` |
+
+Incident statuses and transitions: `open → investigating | contained | resolved`;
+`investigating → contained | resolved`; `contained → investigating | resolved`;
+`resolved → closed | investigating`; `closed → investigating` (**admin only**).
+
+- `resolved` requires `resolution: {type, summary (10-4000 chars), root_cause?}`; `type` is
+  `remediated`, `false_alarm`, `benign`, `risk_accepted` or `other`.
+- `closed` requires a `note`. A case cannot be closed without being resolved first.
+- Moving back out of `resolved` or `closed` requires a `note` (the reason).
+- Closed incidents accept no edits, notes, assignment or link changes. If an incident closes
+  while a link, unlink or note request is in flight, that request is undone and fails with `409`.
+- A well-formed status request from a non-admin on a closed incident always gets `403` (and an
+  `authz.denied` audit record), whatever the target or note; an admin then gets the normal
+  checks (for example `422` when the reopen reason is missing). A body that fails schema
+  validation (for example `resolved` without `resolution`) is rejected with `422` by request
+  parsing first, for anyone, and is not audited.
+- `alert_count` is always the true number of linked alerts; `alerts` lists at most 500.
+
+Incident fields: `id`, `reference` (`INC-0001`), `title`, `description`, `severity`,
+`priority`, `status`, `assignee`, `alert_count`, `created_by`, `created_at`, `updated_at`,
+`resolved_at`, `closed_at`, `resolution`, `closure` (`{note, closed_by, closed_at}`).
+
+### Assignable users
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/users/assignable` | analyst | Active analysts and admins as `{id, username, role}` only (no email or login state) |
 
 ### Response (simulated)
 

@@ -35,7 +35,7 @@ export function CardHeader({
   return (
     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-card pt-card">
       <div className="min-w-0">
-        <Heading id={titleId} className="text-lg text-text">
+        <Heading id={titleId} className="text-lg [overflow-wrap:anywhere] text-text">
           {title}
         </Heading>
         {description ? <p className="mt-0.5 text-sm text-text-subtle">{description}</p> : null}

@@ -23,10 +23,13 @@ Recharts, lucide-react icons. Tests: Vitest, Testing Library, MSW (jsdom).
 | `GET /api/v1/health` | **The only real backend integration**, shown as the dashboard's "System status" card |
 | Dashboard analytics (KPIs, charts, top-N, recent alerts/incidents) | Implemented against **simulated data**, labelled "Sample data" in the UI |
 | Dashboard API contracts (`/dashboard/*`, alerts, incidents schemas) | **Provisional**: written ahead of the backend, will change when the endpoints exist |
-| Alerts, Incidents, Events, Rules, Response, ML, Audit, Administration | **Placeholders** with no functionality |
-| Authentication and authorization | Not implemented; admin areas are labelled only |
+| **Alerts** (`/alerts`, `/alerts/:id`) and **Incidents** (`/incidents`, `/incidents/:id`) | **Live** (Day 7): real `/alerts`, `/incidents`, workflow, notes and history endpoints; no sample data |
+| Sign-in | Sign-in form shown in place of the Alerts/Incidents pages; access token held **in memory only**; no refresh, so a reload signs out; the other pages are not gated yet (Day 8) |
+| Events, Rules, Response, ML, Audit, Administration | **Placeholders** with no functionality |
+| Authorization | UI hides controls the role cannot use (viewers read-only; only admins reopen closed incidents); the API is the authority; admin areas are labelled only |
 | Realtime (WebSocket), MITRE heatmap, live feed, time-range selection | Not implemented (planned) |
 | Topbar search and time-range controls | Disabled placeholders |
+| Known issue (since Day 4) | Vite inlines the smallest font subset as a `data:` URI, which the nginx CSP (`font-src 'self'`) blocks: one console error and that subset falls back to the system font. Fix by allowing `data:` in `font-src` or setting `build.assetsInlineLimit: 0`; not changed on Day 7 |
 | Docker image | Yes (nginx, SPA fallback, same-origin `/api` proxy); hosted production deployment and TLS: not yet |
 
 ## Architecture
@@ -96,7 +99,14 @@ All HTTP goes through `request(path, { schema })` in `src/api/http.ts`:
 - Failures are always an `ApiError` with a stable `kind`: `network`, `timeout`, `aborted`,
   `http`, `problem` (RFC 7807 body, including the request ID) or `parse`.
 - 10 s default timeout, caller cancellation via `AbortSignal`, response bodies never logged.
-- No authentication yet: this is the single place a bearer token will be attached (Day 8).
+- Supports `GET`/`POST`/`PUT`/`PATCH`/`DELETE`, JSON bodies and repeated query parameters.
+- This is the single place the bearer token (`src/api/session.ts`, memory only) is attached. A
+  `401` on a request that carried a token signs the user out and clears the query cache, but only if that token is still the current one (a late 401 for a previous session is ignored); a
+  `401` from the sign-in call itself (bad credentials) does not. `auth: false` opts a call out
+  (sign-in, health).
+- Live contracts for alerts/incidents are in `src/api/schemas/workflow.ts` and the calls in
+  `src/api/workflow.ts`. The provisional dashboard schemas (`alerts.ts`, `incidents.ts`) are
+  unchanged and are used only by the sample dashboard.
 
 ### React Query
 
@@ -130,6 +140,30 @@ exist (Days 19–24), without changing the dashboard.
 - The dashboard contains: KPI tiles, events-per-hour and alerts-per-hour charts, alerts by
   severity, top source IPs, top users, recent alerts, recent incidents, and the live
   "System status" card (the real `GET /api/v1/health` call).
+
+### Alerts and incidents (Day 7)
+
+- `features/alerts`, `features/incidents`, shared pieces in `features/workflow` (filters,
+  cursor pager, assignee control, notes, activity list, list/loading/error/empty state) and
+  `features/auth` (provider, sign-in form, `RequireAuth`).
+- Filters (status, severity, assignee, date range) live in the URL (untrusted text: status, severity and assignee must be values the API accepts and dates real `yyyy-mm-dd` days between 1970 and 9998; anything else, or a reversed range, is ignored rather than breaking the page), so a filtered list can be
+  bookmarked and survives Back. Pagination is cursor-based (Previous/Next); the page resets
+  when a filter changes.
+- Alerts list: row selection (analysts and admins) lets one or more unlinked alerts become an
+  incident. The selection belongs to one page of one filtered list and drops alerts that leave
+  the page or get linked elsewhere. Alert details: summary, MITRE mapping, evidence events, and an investigation panel
+  (acknowledge, assign, change status, close with a reason, reopen, note) plus history.
+- Incident details: summary, resolution and closure, linked alerts (unlink), a status form that
+  offers only valid next states and asks for resolution details, a closure note or a reopen
+  reason, priority, assignee, notes and the timeline.
+- Results of an action appear in a persistent status region (not inside the form), because a
+  form can change shape when the status changes.
+- All server text (event descriptions, notes) is rendered as text; there is no
+  `dangerouslySetInnerHTML` (ESLint forbids it), and tests assert markup is shown literally.
+- The topbar shows the signed-in user and a sign-out button, and drops the global "Sample data"
+  label on live pages.
+- Layout: tables scroll horizontally inside a labelled, focusable region on narrow screens
+  (first column sticky); detail pages stack to one column below `lg`.
 
 ## Planned layout and pages
 
@@ -166,8 +200,8 @@ Only the shell and the dashboard subset listed above exist.
 | Page | Key elements |
 |---|---|
 | Dashboard | KPI tiles, time series, severity breakdown, MITRE heatmap, top-N, live feed |
-| Alerts | filterable table, bulk actions, detail drawer with evidence, MITRE badges, timeline |
-| Incidents | list + detail with timeline, linked alerts, response actions, MTTA/MTTR |
+| Alerts | filterable table, detail page with evidence, MITRE badges and history (live, Day 7); bulk actions planned |
+| Incidents | list + detail with timeline and linked alerts (live, Day 7); response actions and MTTA/MTTR planned |
 | Events | search with filters, raw/normalized toggle |
 | Rules | enable/disable, thresholds, MITRE mapping (admin edit) |
 | Response | playbooks, pending approvals, action history, simulated blocklist (clearly labelled *Simulated*) |
@@ -180,7 +214,9 @@ Only the shell and the dashboard subset listed above exist.
 Vitest + Testing Library for components and hooks; MSW to mock the API. Implemented:
 route table and shell, UI components and severity accessibility, design-token contrast,
 API client and error handling, query client retry policy and keys, health call, sample
-dataset and metrics, dashboard states, and architecture rules. Planned: auth flow and
-realtime hook reconnection.
+dataset and metrics, dashboard states, and architecture rules, plus (Day 7) the auth-aware API
+client, sign-in, and the alerts/incidents pages against MSW (filters, pagination, empty/error/
+retry states, required resolution details, role-based controls, literal rendering of untrusted
+text). Planned: silent refresh and realtime hook reconnection.
 
 Run the checks with the commands in the [developer guide](development.md#frontend-quick-start).
