@@ -81,6 +81,20 @@ class UserPublic(BaseModel):
     last_login_at: datetime | None = None
 
 
+class AssigneeOut(BaseModel):
+    """Minimal directory entry for assignment pickers: no email, no login state."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    username: str
+    role: Role
+
+
+class AssigneeList(BaseModel):
+    items: list[AssigneeOut]
+
+
 class UserRecord(BaseModel):
     """Internal representation including auth state (never serialized to clients)."""
 

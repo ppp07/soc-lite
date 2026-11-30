@@ -8,11 +8,21 @@ from app.core.deps import get_client_ip
 from app.core.request_id import get_request_id
 from app.modules.auth.deps import require_role
 from app.modules.users.deps import get_users_service
-from app.modules.users.schemas import Role, UserCreate, UserList, UserPublic, UserRecord, UserUpdate
+from app.modules.users.schemas import (
+    AssigneeList,
+    AssigneeOut,
+    Role,
+    UserCreate,
+    UserList,
+    UserPublic,
+    UserRecord,
+    UserUpdate,
+)
 from app.modules.users.service import UsersService
 
 router = APIRouter(prefix="/users", tags=["users"])
 
+AnalystUser = Annotated[UserRecord, Depends(require_role(Role.ANALYST))]
 AdminUser = Annotated[UserRecord, Depends(require_role(Role.ADMIN))]
 Service = Annotated[UsersService, Depends(get_users_service)]
 
@@ -24,6 +34,14 @@ def _ip(request: Request) -> str:
 @router.get("", response_model=UserList, summary="List users")
 async def list_users(_admin: AdminUser, service: Service) -> UserList:
     return UserList(items=[u.public() for u in await service.list_users()])
+
+
+@router.get("/assignable", response_model=AssigneeList, summary="Users a case can be assigned to")
+async def list_assignable(_analyst: AnalystUser, service: Service) -> AssigneeList:
+    users = await service.list_assignable()
+    return AssigneeList(
+        items=[AssigneeOut(id=u.id, username=u.username, role=u.role) for u in users]
+    )
 
 
 @router.post(

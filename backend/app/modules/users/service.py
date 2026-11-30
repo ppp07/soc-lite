@@ -65,6 +65,16 @@ class UsersService:
             return None
         return user if user and user.is_active else None
 
+    async def list_assignable(self) -> list[UserRecord]:
+        return await self._repository.list_assignable()
+
+    async def get_assignable(self, user_id: str) -> UserRecord:
+        """The user a case may be assigned to; anything else is a validation error."""
+        user = await self.get_active_user(user_id)
+        if user is None or not user.role.satisfies(Role.ANALYST):
+            raise ValidationFailedError("Assignee must be an active analyst or admin.")
+        return user
+
     async def list_users(self) -> list[UserRecord]:
         return await self._repository.list_all()
 

@@ -90,6 +90,7 @@ class AlertQuery(BaseModel):
     rule_key: RuleKey | None = None
     technique_id: TechniqueId | None = None
     ip: IpString | None = None
+    assignee: Annotated[str, Field(pattern=r"^([0-9a-f]{24}|unassigned)$")] | None = None
     start: datetime | None = Field(default=None, alias="from")  # created_at, inclusive
     end: datetime | None = Field(default=None, alias="to")  # created_at, exclusive
     sort: Literal["-created_at", "created_at"] = "-created_at"
@@ -117,6 +118,8 @@ async def list_alerts(query: Annotated[AlertQuery, Query()], service: Alerts) ->
         rule_key=query.rule_key,
         technique_id=query.technique_id,
         ip=query.ip,
+        assignee_id=query.assignee if query.assignee not in (None, "unassigned") else None,
+        unassigned=query.assignee == "unassigned",
         start=query.start,
         end=query.end,
     )

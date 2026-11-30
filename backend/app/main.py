@@ -21,6 +21,7 @@ from app.modules.api_keys.router import router as api_keys_router
 from app.modules.auth.router import router as auth_router
 from app.modules.detection.router import alerts_router, rules_router, run_router
 from app.modules.detection.runner import build_detection_service, run_periodically
+from app.modules.detection.workflow_router import router as alert_workflow_router
 from app.modules.events.router import router as events_router
 from app.modules.health.router import system_router, v1_router
 from app.modules.health.service import ReadinessCheck
@@ -149,6 +150,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api_v1.include_router(events_router)
     api_v1.include_router(rules_router)
     api_v1.include_router(alerts_router)
+    api_v1.include_router(alert_workflow_router)
     api_v1.include_router(run_router)
     app.include_router(api_v1)
 

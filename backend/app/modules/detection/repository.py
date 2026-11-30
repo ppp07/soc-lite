@@ -23,6 +23,8 @@ class AlertFilter:
     rule_key: str | None = None
     technique_id: str | None = None
     ip: str | None = None
+    assignee_id: str | None = None
+    unassigned: bool = False
     start: datetime | None = None  # created_at, inclusive
     end: datetime | None = None  # created_at, exclusive
 
@@ -45,6 +47,10 @@ def build_alert_query(flt: AlertFilter) -> dict[str, Any]:
     ):
         if plain is not None:
             query[field] = plain
+    if flt.unassigned:
+        query["assignee_id"] = None  # matches absent and null
+    elif flt.assignee_id is not None:
+        query["assignee_id"] = flt.assignee_id
     window: dict[str, datetime] = {}
     if flt.start is not None:
         window["$gte"] = flt.start
@@ -105,6 +111,19 @@ class AlertsRepository:
             {"$set": changes},
         )
         return result.matched_count == 1
+
+    async def transition(
+        self, alert_id: ObjectId, expected: AlertStatus, changes: Document
+    ) -> bool:
+        """Compare-and-set on status: False when someone else moved the alert first."""
+        result = await self._collection.update_one(
+            {"_id": alert_id, "status": expected.value}, {"$set": changes}
+        )
+        return result.matched_count == 1
+
+    async def set_assignee(self, alert_id: ObjectId, changes: Document) -> bool:
+        """Assign only while open: a closed alert's ownership is history."""
+        return await self.update_open(alert_id, changes)
 
     async def find_page(
         self,

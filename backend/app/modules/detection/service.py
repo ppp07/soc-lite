@@ -38,6 +38,7 @@ from app.modules.detection.windows import bucket_start
 from app.modules.events.repository import EventsRepository
 from app.modules.events.schemas import Category
 from app.modules.events.service import EventsService
+from app.modules.incidents.links import IncidentLinks
 from app.modules.users.schemas import UserRecord
 
 _logger = structlog.get_logger(__name__)
@@ -400,11 +401,11 @@ def _is_open(status: object) -> bool:
         return False
 
 
-def _alert_out(doc: Document) -> AlertOut:
-    return AlertOut.model_validate(_public_alert(doc))
+def _alert_out(doc: Document, link: Document | None = None) -> AlertOut:
+    return AlertOut.model_validate(_public_alert(doc, link))
 
 
-def _public_alert(doc: Document) -> Document:
+def _public_alert(doc: Document, link: Document | None = None) -> Document:
     """Explicit allow-list: fingerprint, severity_rank, entity_key etc. never leak."""
     fields = (
         "rule_key", "rule_name", "title", "description", "severity", "severity_reason",
@@ -412,17 +413,35 @@ def _public_alert(doc: Document) -> Document:
         "mitre_unmapped_reason", "created_at", "updated_at",
     )  # fmt: skip
     ids = doc.get("evidence_event_ids")
+    assignee_id, assignee_name = doc.get("assignee_id"), doc.get("assignee_username")
+    resolution = doc.get("resolution")
     return {
         "id": str(doc["_id"]),
         **{f: doc.get(f) for f in fields},
         "evidence_event_ids": [str(i) for i in ids] if isinstance(ids, list) else [],
+        "assignee": (
+            {"id": assignee_id, "username": assignee_name}
+            if isinstance(assignee_id, str) and isinstance(assignee_name, str)
+            else None
+        ),
+        "acknowledged_at": doc.get("acknowledged_at"),
+        "acknowledged_by": doc.get("acknowledged_by"),
+        "resolution": resolution if isinstance(resolution, dict) else None,
+        "incident": (
+            {"id": str(link["incident_id"]), "reference": link.get("incident_reference")}
+            if link is not None
+            else None
+        ),
     }
 
 
 class AlertsService:
-    def __init__(self, alerts: AlertsRepository, events: EventsService) -> None:
+    def __init__(
+        self, alerts: AlertsRepository, events: EventsService, links: IncidentLinks
+    ) -> None:
         self._alerts = alerts
         self._events = events
+        self._links = links
 
     async def search(
         self, flt: AlertFilter, *, limit: int, cursor: str | None, ascending: bool
@@ -437,19 +456,24 @@ class AlertsService:
             assert isinstance(oid, ObjectId)  # noqa: S101
             assert isinstance(created, datetime)  # noqa: S101
             next_cursor = encode_cursor(created, oid, ascending=ascending)
-        return AlertPage(items=[_alert_out(d) for d in page], next_cursor=next_cursor)
+        ids = [d["_id"] for d in page if isinstance(d["_id"], ObjectId)]
+        links = await self._links.linked_among(ids) if ids else {}
+        items = [_alert_out(d, links.get(d["_id"])) for d in page]  # type: ignore[call-overload]
+        return AlertPage(items=items, next_cursor=next_cursor)
 
     async def get_alert(self, alert_id: str) -> AlertDetail:
-        doc = await self._alerts.get(parse_object_id(alert_id))
+        oid = parse_object_id(alert_id)
+        doc = await self._alerts.get(oid)
         if doc is None:
             raise NotFoundError
+        link = (await self._links.linked_among([oid])).get(oid)
         ids = doc.get("evidence_event_ids")
         evidence = await self._events.get_many(
             [i for i in ids if isinstance(i, ObjectId)] if isinstance(ids, list) else []
         )
         return AlertDetail.model_validate(
             {
-                **_public_alert(doc),
+                **_public_alert(doc, link),
                 "window_seconds": doc.get("window_seconds"),
                 "rule_params": doc.get("rule_params") or {},
                 "details": doc.get("details") or {},

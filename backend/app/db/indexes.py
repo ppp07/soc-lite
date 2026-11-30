@@ -17,6 +17,10 @@ EVENTS = "events"
 AUDIT_LOGS = "audit_logs"
 ALERTS = "alerts"
 DETECTION_RULES = "detection_rules"
+ACTIVITY = "activity"
+INCIDENTS = "incidents"
+INCIDENT_ALERTS = "incident_alerts"
+COUNTERS = "counters"
 
 _logger = structlog.get_logger(__name__)
 
@@ -59,6 +63,34 @@ def index_definitions(_settings: Settings) -> dict[str, list[IndexModel]]:
             IndexModel(
                 [("entities.ips", ASCENDING), ("created_at", DESCENDING)], name="ip_created"
             ),
+            IndexModel(
+                [("assignee_id", ASCENDING), ("status", ASCENDING), ("created_at", DESCENDING)],
+                name="assignee_status_created",
+            ),
+        ],
+        ACTIVITY: [
+            IndexModel(
+                [("target_type", ASCENDING), ("target_id", ASCENDING), ("ts", DESCENDING)],
+                name="target_ts",
+            ),
+        ],
+        INCIDENTS: [
+            IndexModel([("reference", ASCENDING)], name="reference_unique", unique=True),
+            IndexModel([("created_at", DESCENDING), ("_id", DESCENDING)], name="created_id"),
+            IndexModel(
+                [("status", ASCENDING), ("severity_rank", DESCENDING), ("created_at", DESCENDING)],
+                name="status_sev_created",
+            ),
+            IndexModel(
+                [("assignee_id", ASCENDING), ("status", ASCENDING), ("created_at", DESCENDING)],
+                name="assignee_status_created",
+            ),
+        ],
+        INCIDENT_ALERTS: [
+            # Duplicate prevention: an alert belongs to at most one incident (ADR-0010), which
+            # also makes the (incident, alert) pair unique.
+            IndexModel([("alert_id", ASCENDING)], name="alert_unique", unique=True),
+            IndexModel([("incident_id", ASCENDING), ("linked_at", ASCENDING)], name="incident"),
         ],
         DETECTION_RULES: [IndexModel([("key", ASCENDING)], name="key_unique", unique=True)],
         AUDIT_LOGS: [
