@@ -20,7 +20,13 @@ export function setUnauthorizedHandler(handler: Listener | null): void {
   onUnauthorized = handler
 }
 
-export function notifyUnauthorized(): void {
+/**
+ * The server rejected `rejectedToken`. Only that token's session ends: if the user has since
+ * signed out and someone else signed in, a late 401 for the old request must not touch the new
+ * session.
+ */
+export function notifyUnauthorized(rejectedToken: string): void {
+  if (token !== rejectedToken) return
   token = null
   onUnauthorized?.()
 }

@@ -4,7 +4,7 @@ import { z } from 'zod'
 
 import { server } from '../test/server'
 import { buildUrl, request } from './http'
-import { setAccessToken, setUnauthorizedHandler } from './session'
+import { getAccessToken, setAccessToken, setUnauthorizedHandler } from './session'
 
 const schema = z.object({ ok: z.boolean() })
 const BASE = '/api/v1'
@@ -49,6 +49,39 @@ describe('request: authentication and bodies', () => {
     server.use(http.get('*/api/v1/thing', () => HttpResponse.json({ title: 'x' }, { status: 401 })))
     await expect(request('/thing', { schema, baseUrl: BASE })).rejects.toThrow()
     expect(handler).toHaveBeenCalledOnce()
+  })
+
+  it('ignores a late 401 for an old session once a different user has signed in', async () => {
+    const handler = vi.fn()
+    setUnauthorizedHandler(handler)
+    setAccessToken('token-of-user-a')
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    server.use(
+      http.get('*/api/v1/slow', async () => {
+        await gate
+        return HttpResponse.json({ title: 'x' }, { status: 401 })
+      }),
+    )
+    const pending = request('/slow', { schema, baseUrl: BASE }).catch((e: unknown) => e)
+    // User A signs out and user B signs in while A's request is still in flight.
+    setAccessToken('token-of-user-b')
+    release()
+    await pending
+    expect(handler).not.toHaveBeenCalled()
+    expect(getAccessToken()).toBe('token-of-user-b')
+  })
+
+  it('still ends the session when the rejected token is the current one', async () => {
+    const handler = vi.fn()
+    setUnauthorizedHandler(handler)
+    setAccessToken('current')
+    server.use(http.get('*/api/v1/thing', () => HttpResponse.json({ title: 'x' }, { status: 401 })))
+    await request('/thing', { schema, baseUrl: BASE }).catch(() => undefined)
+    expect(handler).toHaveBeenCalledOnce()
+    expect(getAccessToken()).toBeNull()
   })
 
   it('does not treat a failed sign-in (no token sent) as an expired session', async () => {

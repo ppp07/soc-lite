@@ -57,12 +57,30 @@ export function useCursorPager(resetKey: string) {
   }
 }
 
-export const toListParams = (filters: Filters, cursor: string | undefined): ListParams => ({
-  status: filters.status ? [filters.status] : [],
-  severity: filters.severity ? [filters.severity] : [],
-  assignee: filters.assignee,
-  from: filters.from,
-  to: filters.to,
-  cursor,
-  limit: PAGE_SIZE,
-})
+const DAY = /^\d{4}-\d{2}-\d{2}$/
+
+/** A real calendar day (yyyy-mm-dd), or '' — URL text is untrusted and must never reach Date. */
+export function validDay(value: string): string {
+  if (!DAY.test(value)) return ''
+  const date = new Date(`${value}T00:00:00Z`)
+  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value ? '' : value
+}
+
+/** Filters from the URL become API parameters; bad dates and reversed ranges are ignored. */
+export function toListParams(filters: Filters, cursor: string | undefined): ListParams {
+  let from = validDay(filters.from)
+  let to = validDay(filters.to)
+  if (from && to && from > to) {
+    from = ''
+    to = ''
+  }
+  return {
+    status: filters.status ? [filters.status] : [],
+    severity: filters.severity ? [filters.severity] : [],
+    assignee: filters.assignee,
+    from,
+    to,
+    cursor,
+    limit: PAGE_SIZE,
+  }
+}

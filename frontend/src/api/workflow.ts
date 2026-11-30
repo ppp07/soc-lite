@@ -30,6 +30,7 @@ const dayStart = (d: string) => (d ? `${d}T00:00:00Z` : undefined)
 function dayEnd(d: string): string | undefined {
   if (!d) return undefined
   const next = new Date(`${d}T00:00:00Z`)
+  if (Number.isNaN(next.getTime())) return undefined
   next.setUTCDate(next.getUTCDate() + 1)
   return next.toISOString().replace('.000Z', 'Z')
 }

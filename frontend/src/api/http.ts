@@ -83,12 +83,12 @@ export async function request<T>(path: string, options: RequestOptions<T>): Prom
     return new ApiError('network', 'The request could not be completed', { cause, requestId })
   }
 
-  let sentToken = false
+  let sentToken: string | null = null
   try {
     let response: Response
     try {
       const token = auth ? getAccessToken() : null
-      sentToken = token !== null
+      sentToken = token
       response = await fetch(url, {
         method,
         headers: {
@@ -106,7 +106,7 @@ export async function request<T>(path: string, options: RequestOptions<T>): Prom
 
     const headerRequestId = response.headers.get(REQUEST_ID_HEADER) ?? undefined
 
-    if (response.status === 401 && sentToken) notifyUnauthorized()
+    if (response.status === 401 && sentToken !== null) notifyUnauthorized(sentToken)
 
     if (!response.ok) {
       let body: unknown

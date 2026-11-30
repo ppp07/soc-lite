@@ -109,6 +109,35 @@ describe('AlertsPage', () => {
     })
   })
 
+  it('survives malformed date parameters in the URL and does not send them', async () => {
+    const requests: URLSearchParams[] = []
+    server.use(
+      http.get('*/api/v1/alerts', ({ request }) => {
+        requests.push(new URL(request.url).searchParams)
+        return HttpResponse.json(page(two))
+      }),
+    )
+    renderApp('/alerts?from=garbage&to=2026-99-99')
+    await signIn()
+    expect(await screen.findByRole('table')).toBeVisible()
+    expect(requests.at(-1)?.has('from')).toBe(false)
+    expect(requests.at(-1)?.has('to')).toBe(false)
+  })
+
+  it('ignores a reversed date range instead of showing an API error', async () => {
+    const requests: URLSearchParams[] = []
+    server.use(
+      http.get('*/api/v1/alerts', ({ request }) => {
+        requests.push(new URL(request.url).searchParams)
+        return HttpResponse.json(page(two))
+      }),
+    )
+    renderApp('/alerts?from=2026-11-30&to=2026-11-01')
+    await signIn()
+    expect(await screen.findByRole('table')).toBeVisible()
+    expect(requests.at(-1)?.has('from')).toBe(false)
+  })
+
   it('shows distinct empty states for no data and for no matches', async () => {
     server.use(http.get('*/api/v1/alerts', () => HttpResponse.json(page([]))))
     const first = renderApp('/alerts')
