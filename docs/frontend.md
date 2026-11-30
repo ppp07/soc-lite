@@ -101,7 +101,7 @@ All HTTP goes through `request(path, { schema })` in `src/api/http.ts`:
 - 10 s default timeout, caller cancellation via `AbortSignal`, response bodies never logged.
 - Supports `GET`/`POST`/`PUT`/`PATCH`/`DELETE`, JSON bodies and repeated query parameters.
 - This is the single place the bearer token (`src/api/session.ts`, memory only) is attached. A
-  `401` on a request that carried a token signs the user out and clears the query cache; a
+  `401` on a request that carried a token signs the user out and clears the query cache, but only if that token is still the current one (a late 401 for a previous session is ignored); a
   `401` from the sign-in call itself (bad credentials) does not. `auth: false` opts a call out
   (sign-in, health).
 - Live contracts for alerts/incidents are in `src/api/schemas/workflow.ts` and the calls in
@@ -146,7 +146,7 @@ exist (Days 19–24), without changing the dashboard.
 - `features/alerts`, `features/incidents`, shared pieces in `features/workflow` (filters,
   cursor pager, assignee control, notes, activity list, list/loading/error/empty state) and
   `features/auth` (provider, sign-in form, `RequireAuth`).
-- Filters (status, severity, assignee, date range) live in the URL, so a filtered list can be
+- Filters (status, severity, assignee, date range) live in the URL (untrusted text: dates must be real `yyyy-mm-dd` days, and an invalid date or reversed range is ignored rather than breaking the page), so a filtered list can be
   bookmarked and survives Back. Pagination is cursor-based (Previous/Next); the page resets
   when a filter changes.
 - Alerts list: row selection (analysts and admins) lets one or more unlinked alerts become an

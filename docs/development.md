@@ -108,7 +108,8 @@ docker compose config -q          # validate the Compose file
 `scripts/smoke-workflow.sh` drives the Day 7 workflow through the public nginx entrypoint
 (ingest, detect, acknowledge, assign, note, create an incident from an alert, resolve, close,
 and check the alert is untouched). It creates throwaway users, keys and events, so run it
-against a disposable stack, never one with real data:
+against a disposable stack, never one with real data. Each run keeps its scratch files in a
+private `mktemp -d` directory (removed on exit), so runs can overlap safely:
 
 ```bash
 FRONTEND_PORT=18080 docker compose -p soclite-smoke up --build -d

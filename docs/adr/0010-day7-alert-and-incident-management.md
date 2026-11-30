@@ -70,6 +70,18 @@ look marked **Review**.
    fails, after the state change has been applied. A retry is safe because every change is
    a validated transition.
 
+10. **Closed-incident protection is write-then-verify.** MongoDB (standalone) has no
+    transactions, and notes/links live in other collections, so a status check before the write
+    is not enough. Link, unlink and note writes are followed by an atomic update that matches
+    only if the incident is not closed; if it matches nothing, the write is undone (links
+    removed or restored, the note discarded through a compensation-only repository method) and
+    the request fails with `409`. The status check up front remains for clear, early errors.
+11. **An incident holds at most 500 alerts.** The cap is checked after the insert, so concurrent
+    requests cannot both slip under it; the detail view therefore always lists every link, and
+    `alert_count` is read from the database rather than from the listed page.
+12. **Authorization before validation** for closed incidents: a non-admin is refused and
+    audited before the request is otherwise examined.
+
 ## Consequences
 
 - Analysts get a complete, tested workflow, and every action is attributable.

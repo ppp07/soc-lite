@@ -192,7 +192,7 @@ closing an incident never modifies its alerts.
 | PATCH | `/incidents/{id}` | analyst | `title`, `description`, `severity`, `priority` (at least one). Not on closed incidents |
 | PUT | `/incidents/{id}/assignee` | analyst | Same rules as alerts |
 | POST | `/incidents/{id}/status` | analyst | Body `{status, resolution?, note?}` |
-| POST | `/incidents/{id}/alerts` | analyst | Body `{alert_ids[]}`: link more alerts (`409` on any that are already linked) |
+| POST | `/incidents/{id}/alerts` | analyst | Body `{alert_ids[]}`: link more alerts. `409` if any is already linked, or if the incident would exceed **500 alerts** (nothing is linked in either case) |
 | DELETE | `/incidents/{id}/alerts/{alert_id}` | analyst | Unlink; the alert is untouched |
 | POST | `/incidents/{id}/notes` | analyst | Body `{text}` |
 | GET | `/incidents/{id}/timeline` | viewer | Notes and history, newest first. `limit`, `cursor` |
@@ -205,7 +205,12 @@ Incident statuses and transitions: `open → investigating | contained | resolve
   `remediated`, `false_alarm`, `benign`, `risk_accepted` or `other`.
 - `closed` requires a `note`. A case cannot be closed without being resolved first.
 - Moving back out of `resolved` or `closed` requires a `note` (the reason).
-- Closed incidents accept no edits, notes, assignment or link changes.
+- Closed incidents accept no edits, notes, assignment or link changes. If an incident closes
+  while a link, unlink or note request is in flight, that request is undone and fails with `409`.
+- A non-admin acting on a closed incident always gets `403` (and an `authz.denied` audit record),
+  whatever the request body says; an admin then gets the normal validation (for example `422`
+  when the reopen reason is missing).
+- `alert_count` is always the true number of linked alerts; `alerts` lists at most 500.
 
 Incident fields: `id`, `reference` (`INC-0001`), `title`, `description`, `severity`,
 `priority`, `status`, `assignee`, `alert_count`, `created_by`, `created_at`, `updated_at`,
