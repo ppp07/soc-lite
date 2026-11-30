@@ -70,7 +70,7 @@ common, not containing the username.
 | Method | Path | Auth | Status |
 |---|---|---|---|
 | GET, POST | `/users` | admin | **Day 5** |
-| GET, PATCH | `/users/{id}` | admin | **Day 5** (`PATCH`: `role`, `is_active`, `password`; an admin cannot demote or deactivate themself, and the last active admin is protected) |
+| GET, PATCH | `/users/{id}` | admin | **Day 5** (`PATCH`: `email`, `role`, `is_active`, `password`; an email change is audited as `user.email_change` and leaves password, role and status untouched; a duplicate email is `409`; an admin cannot demote or deactivate themself, and the last active admin is protected) |
 | DELETE | `/users/{id}` | admin | planned (deactivate instead) |
 | GET, POST | `/api-keys` | admin | **Day 5** (key value returned **once** on create, `Cache-Control: no-store`) |
 | DELETE | `/api-keys/{id}` | admin | **Day 5** (revokes; `204`) |

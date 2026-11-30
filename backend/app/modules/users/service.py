@@ -91,6 +91,11 @@ class UsersService:
         changes: Document = {}
         events: list[tuple[AuditAction, dict[str, Any]]] = []
 
+        if data.email is not None and str(data.email) != target.email:
+            changes["email"] = str(data.email)
+            events.append(
+                (AuditAction.USER_EMAIL_CHANGE, {"from": target.email, "to": str(data.email)})
+            )
         if data.role is not None and data.role != target.role:
             changes["role"] = data.role.value
             events.append(

@@ -62,6 +62,7 @@ class UserCreate(BaseModel):
 class UserUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    email: NormalizedEmail | None = None
     role: Role | None = None
     is_active: bool | None = None
     password: Password | None = Field(default=None, repr=False)

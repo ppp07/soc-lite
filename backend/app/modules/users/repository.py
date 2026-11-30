@@ -64,9 +64,12 @@ class UsersRepository:
         return await self._collection.count_documents({"role": Role.ADMIN.value, "is_active": True})
 
     async def update(self, user_id: ObjectId, changes: Document) -> UserRecord | None:
-        doc = await self._collection.find_one_and_update(
-            {"_id": user_id}, {"$set": changes}, return_document=True
-        )
+        try:
+            doc = await self._collection.find_one_and_update(
+                {"_id": user_id}, {"$set": changes}, return_document=True
+            )
+        except DuplicateKeyError:
+            raise ConflictError("A user with that email or username already exists.") from None
         return _to_record(doc) if doc else None
 
     async def register_failed_login(

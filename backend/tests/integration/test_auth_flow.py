@@ -277,6 +277,30 @@ def test_role_change_password_change_and_audit(db_client: TestClient, seed: Seed
         assert PASSWORD not in str(entry)
 
 
+def test_email_change_preserves_account_and_is_audited(db_client: TestClient, seed: Seeder) -> None:
+    root_id = seed.user("root", "admin")
+    seed.user("bob", "viewer")
+    admin = bearer(db_client, "root")
+    response = db_client.patch(
+        f"{API}/users/{root_id}", json={"email": " New.Admin@Example.com "}, headers=admin
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["email"] == "new.admin@example.com"
+    assert body["role"] == "admin"
+    assert body["is_active"] is True
+    assert login(db_client, "root").status_code == 200  # password unchanged
+    assert db_client.get(f"{API}/auth/me", headers=admin).status_code == 200  # token still valid
+    assert seed.audit(action="user.email_change")
+    assert not seed.audit(action="user.password_change")
+    users = db_client.get(f"{API}/users", headers=admin).json()["items"]
+    bob_email = next(u["email"] for u in users if u["username"] == "bob")
+    duplicate = db_client.patch(f"{API}/users/{root_id}", json={"email": bob_email}, headers=admin)
+    assert duplicate.status_code == 409
+    invalid = db_client.patch(f"{API}/users/{root_id}", json={"email": "nope"}, headers=admin)
+    assert invalid.status_code == 422
+
+
 def test_admin_cannot_demote_self_or_remove_last_admin(db_client: TestClient, seed: Seeder) -> None:
     root_id = seed.user("root", "admin")
     admin = bearer(db_client, "root")
