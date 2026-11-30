@@ -47,6 +47,14 @@ class Seeder:
             assert doc is not None
             return doc
 
+    def link_count(self, incident_id: str) -> int:
+        from bson import ObjectId
+
+        with MongoClient[dict[str, Any]](self._uri) as client:
+            return client[self._db].incident_alerts.count_documents(
+                {"incident_id": ObjectId(incident_id)}
+            )
+
     def user_doc(self, username: str) -> dict[str, Any]:
         with MongoClient[dict[str, Any]](self._uri) as client:
             doc = client[self._db].users.find_one({"username": username})

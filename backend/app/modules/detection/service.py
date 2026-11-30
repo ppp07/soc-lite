@@ -461,6 +461,14 @@ class AlertsService:
         items = [_alert_out(d, links.get(d["_id"])) for d in page]  # type: ignore[call-overload]
         return AlertPage(items=items, next_cursor=next_cursor)
 
+    async def get_many(self, ids: list[ObjectId]) -> list[AlertOut]:
+        """Alerts (with their incident link) in the order requested; unknown ids are absent."""
+        if not ids:
+            return []
+        docs = {d["_id"]: d for d in await self._alerts.find_by_ids(ids)}
+        links = await self._links.linked_among(ids)
+        return [_alert_out(docs[i], links.get(i)) for i in ids if i in docs]
+
     async def get_alert(self, alert_id: str) -> AlertDetail:
         oid = parse_object_id(alert_id)
         doc = await self._alerts.get(oid)

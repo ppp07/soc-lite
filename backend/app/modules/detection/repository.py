@@ -78,6 +78,9 @@ class AlertsRepository:
     async def get(self, alert_id: ObjectId) -> Document | None:
         return await self._collection.find_one({"_id": alert_id})
 
+    async def find_by_ids(self, ids: list[ObjectId]) -> list[Document]:
+        return [d async for d in self._collection.find({"_id": {"$in": ids}})]
+
     async def get_by_fingerprint(self, fingerprint: str) -> Document | None:
         return await self._collection.find_one({"fingerprint": fingerprint})
 
