@@ -73,7 +73,7 @@ function IncidentBody({ incident }: { incident: IncidentDetail }) {
   const actions = useIncidentActions(incident.id)
   const closed = incident.status === 'closed'
   return (
-    <div className="grid gap-section lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-section lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <div className="space-y-section">
         <Card aria-labelledby="incident-title">
           <CardHeader
@@ -232,7 +232,7 @@ function Item({ label, children }: { label: string; children: React.ReactNode })
   return (
     <div>
       <dt className="type-overline text-text-subtle">{label}</dt>
-      <dd className="mt-0.5 text-text">{children}</dd>
+      <dd className="mt-0.5 [overflow-wrap:anywhere] text-text">{children}</dd>
     </div>
   )
 }

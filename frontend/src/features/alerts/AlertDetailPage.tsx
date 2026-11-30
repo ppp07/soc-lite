@@ -70,7 +70,7 @@ function AlertBody({ alert }: { alert: AlertDetail }) {
   const { canWrite } = useAuth()
   const history = useAlertHistory(alert.id)
   return (
-    <div className="grid gap-section lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-section lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <div className="space-y-section">
         <Card aria-labelledby="alert-title">
           <CardHeader
@@ -91,7 +91,7 @@ function AlertBody({ alert }: { alert: AlertDetail }) {
                 </Link>
               ) : null}
             </div>
-            <p className="text-text">{alert.description}</p>
+            <p className="[overflow-wrap:anywhere] text-text">{alert.description}</p>
             <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
               <Item label="First seen">
                 <time dateTime={alert.first_seen}>
@@ -227,7 +227,7 @@ function Item({ label, children }: { label: string; children: React.ReactNode })
   return (
     <div>
       <dt className="type-overline text-text-subtle">{label}</dt>
-      <dd className="mt-0.5 text-text">{children}</dd>
+      <dd className="mt-0.5 [overflow-wrap:anywhere] text-text">{children}</dd>
     </div>
   )
 }
