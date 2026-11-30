@@ -9,6 +9,7 @@ import pytest
 from bson import ObjectId
 from fastapi.testclient import TestClient
 from pymongo.asynchronous.database import AsyncDatabase
+from pymongo.errors import PyMongoError
 
 from app.common.context import ActionContext
 from app.core.config import Settings
@@ -267,3 +268,103 @@ async def test_writes_succeed_normally_while_the_incident_is_open(stack: Stack) 
     assert await links_of(stack, created.id) == 2
     doc: Any = await stack.database[INCIDENTS].find_one({"_id": ObjectId(created.id)})
     assert doc["status"] == "open"
+
+
+# --- create is all-or-nothing whatever fails ------------------------------------------------------
+class FailingActivity(ActivityService):
+    """Fails the n-th activity write, as a database outage would."""
+
+    def __init__(self, database: AsyncDatabase[Document], fail_on: int) -> None:
+        super().__init__(ActivityRepository(database))
+        self.calls = 0
+        self.fail_on = fail_on
+
+    async def record(self, *args: Any, **kwargs: Any) -> Any:
+        self.calls += 1
+        if self.calls == self.fail_on:
+            raise PyMongoError("simulated outage")
+        return await super().record(*args, **kwargs)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("fail_on", [1, 2, 3])  # the incident entry, then each alert entry
+async def test_failed_create_leaves_nothing_behind(stack: Stack, fail_on: int) -> None:
+    ids = [await alert(stack.database, i) for i in range(2)]
+    service = build(stack.database, IncidentsRepository(stack.database))
+    service._activity = FailingActivity(stack.database, fail_on)
+    with pytest.raises(PyMongoError):
+        await service.create(
+            IncidentCreate.model_validate({"title": "Doomed case", "alert_ids": ids}), ctx()
+        )
+    assert await stack.database[INCIDENTS].count_documents({}) == 0
+    assert await stack.database[INCIDENT_ALERTS].count_documents({}) == 0
+    assert await stack.database[ACTIVITY].count_documents({}) == 0
+    # The alerts are free again: retrying works instead of failing with "already linked".
+    retry = await stack.service.create(
+        IncidentCreate.model_validate({"title": "Retry", "alert_ids": ids}), ctx()
+    )
+    assert retry.alert_count == 2
+
+
+@pytest.mark.anyio
+async def test_failure_while_reading_the_result_also_rolls_back(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = [await alert(stack.database, 0)]
+
+    async def broken(*_args: Any) -> Any:
+        raise PyMongoError("read failed")
+
+    monkeypatch.setattr(stack.service, "_detail", broken)
+    with pytest.raises(PyMongoError):
+        await stack.service.create(
+            IncidentCreate.model_validate({"title": "Unreadable", "alert_ids": ids}), ctx()
+        )
+    assert await stack.database[INCIDENTS].count_documents({}) == 0
+    assert await stack.database[INCIDENT_ALERTS].count_documents({}) == 0
+
+
+# --- same-millisecond requests cannot undo each other ---------------------------------------------
+@pytest.mark.anyio
+async def test_conflicting_request_in_the_same_millisecond_keeps_the_winners_links(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created, ids = await open_incident(stack, n_alerts=1)
+    frozen = datetime(2026, 11, 30, 9, 0, 0, 123000, tzinfo=UTC)
+
+    class FrozenClock(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> "FrozenClock":
+            return cls.fromtimestamp(frozen.timestamp(), tz)
+
+    monkeypatch.setattr("app.modules.incidents.links.datetime", FrozenClock)
+    links = IncidentLinks(stack.database)
+    oid = ObjectId(created.id)
+    # Request A wins: links the spare alert at the frozen instant.
+    await links.link_many(oid, "INC-0001", [ObjectId(ids[1])], linked_by="a", max_total=500)
+    # Request B, same millisecond, retries the same alert plus the first (already linked).
+    with pytest.raises(ConflictError):
+        await links.link_many(
+            oid, "INC-0001", [ObjectId(ids[1]), ObjectId(ids[0])], linked_by="b", max_total=500
+        )
+    remaining = await stack.database[INCIDENT_ALERTS].count_documents({"incident_id": oid})
+    assert remaining == 2  # A's link survived B's rollback
+
+
+# --- malformed bodies are rejected by parsing before the closed-incident check ----------------
+def test_malformed_body_on_a_closed_incident_is_a_parse_error_not_a_denial(
+    db_client: TestClient, team: Team, alert_ids: list[str], seed: Seeder
+) -> None:
+    h = team.tokens["analyst"]
+    iid = db_client.post(
+        f"{API}/incidents", json={"title": "Closed case", "alert_ids": [alert_ids[0]]}, headers=h
+    ).json()["id"]
+    base = f"{API}/incidents/{iid}/status"
+    db_client.post(base, json={"status": "resolved", "resolution": RESOLUTION}, headers=h)
+    db_client.post(base, json={"status": "closed", "note": "done"}, headers=h)
+    # Documented behaviour: schema validation runs first (422, nothing reaches the service).
+    assert db_client.post(base, json={"status": "resolved"}, headers=h).status_code == 422
+    assert seed.audit(action="authz.denied", target_id=iid) == []
+    # A well-formed request is refused and audited.
+    assert db_client.post(base, json={"status": "investigating"}, headers=h).status_code == 403
+    assert len(seed.audit(action="authz.denied", target_id=iid)) == 1

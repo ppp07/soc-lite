@@ -1,6 +1,5 @@
 """IncidentLinks error handling: only real duplicate-key errors mean "already linked"."""
 
-from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -23,8 +22,10 @@ class FakeCollection:
         self.error = error
         self.total = total
         self.deleted: list[dict[str, Any]] = []
+        self.inserted: list[dict[str, Any]] = []
 
     async def insert_many(self, docs: list[dict[str, Any]], ordered: bool) -> None:
+        self.inserted.extend(docs)
         if self.error is not None:
             raise self.error
 
@@ -107,14 +108,17 @@ async def test_exactly_at_the_cap_is_allowed() -> None:
     assert not collection.deleted
 
 
-def test_rollback_query_is_scoped_to_this_call() -> None:
-    # The delete must name the incident, the alerts and the insert timestamp, so it can never
-    # remove another incident's links or links created by a concurrent request.
+async def test_rollback_targets_only_this_calls_batch() -> None:
+    # Scoped by a per-call batch id (not a timestamp, not alert ids alone), so a rollback can
+    # never remove another incident's links or links written by a concurrent request.
     collection = FakeCollection(error=bulk_error(11000))
-    stamp = datetime.now(UTC)
-    import asyncio
-
-    asyncio.run(links(collection).unlink_many(ObjectId(), [ObjectId()], linked_at=stamp))
-    query = collection.deleted[0]
-    assert set(query) == {"incident_id", "alert_id", "linked_at"}
-    assert query["linked_at"] == stamp
+    incident = ObjectId()
+    with pytest.raises(ConflictError):
+        await links(collection).link_many(
+            incident, "INC-0001", [ObjectId()], linked_by="u", max_total=500
+        )
+    [query] = collection.deleted
+    assert set(query) == {"incident_id", "batch"}
+    assert query["incident_id"] == incident
+    assert isinstance(query["batch"], ObjectId)
+    assert collection.inserted[0]["batch"] == query["batch"]

@@ -41,14 +41,17 @@ class IncidentLinks:
         *,
         linked_by: str,
         max_total: int,
-    ) -> None:
-        """Insert all links or none.
+    ) -> ObjectId:
+        """Insert all links or none; returns the batch id that tags this call's links.
 
         A conflict (an alert already linked elsewhere) or exceeding ``max_total`` links for
         the incident removes the links inserted by this call. Only genuine duplicate-key
         errors are reported as conflicts; any other database error is rolled back and re-raised.
         """
         now = datetime.now(UTC)
+        # Every rollback targets this id, never a timestamp: two requests in the same
+        # millisecond must not be able to remove each other's links.
+        batch = ObjectId()
         docs: list[Document] = [
             {
                 "incident_id": incident_id,
@@ -56,31 +59,32 @@ class IncidentLinks:
                 "alert_id": alert_id,
                 "linked_by": linked_by,
                 "linked_at": now,
+                "batch": batch,
             }
             for alert_id in alert_ids
         ]
         try:
             await self._collection.insert_many(docs, ordered=False)
         except DuplicateKeyError:
-            await self.unlink_many(incident_id, alert_ids, linked_at=now)
+            await self.unlink_batch(incident_id, batch)
             raise ConflictError(ALREADY_LINKED) from None
         except BulkWriteError as exc:
-            await self.unlink_many(incident_id, alert_ids, linked_at=now)
+            await self.unlink_batch(incident_id, batch)
             if _only_duplicate_key_errors(exc):
                 raise ConflictError(ALREADY_LINKED) from None
             raise
         # Checked after the insert so concurrent requests cannot both slip under the cap.
         if await self._collection.count_documents({"incident_id": incident_id}) > max_total:
-            await self.unlink_many(incident_id, alert_ids, linked_at=now)
+            await self.unlink_batch(incident_id, batch)
             raise ConflictError(f"An incident can hold at most {max_total} alerts.")
+        return batch
 
-    async def unlink_many(
-        self, incident_id: ObjectId, alert_ids: list[ObjectId], *, linked_at: datetime | None = None
-    ) -> None:
-        query: Document = {"incident_id": incident_id, "alert_id": {"$in": alert_ids}}
-        if linked_at is not None:
-            query["linked_at"] = linked_at
-        await self._collection.delete_many(query)
+    async def unlink_batch(self, incident_id: ObjectId, batch: ObjectId) -> None:
+        """Remove exactly the links written by one ``link_many`` call."""
+        await self._collection.delete_many({"incident_id": incident_id, "batch": batch})
+
+    async def delete_for_incident(self, incident_id: ObjectId) -> None:
+        await self._collection.delete_many({"incident_id": incident_id})
 
     async def unlink(self, incident_id: ObjectId, alert_id: ObjectId) -> Document | None:
         """Remove one link and return it (so a failed follow-up can restore it)."""
@@ -95,9 +99,6 @@ class IncidentLinks:
 
     async def count_for(self, incident_id: ObjectId) -> int:
         return await self._collection.count_documents({"incident_id": incident_id})
-
-    async def delete_for_incident(self, incident_id: ObjectId) -> None:
-        await self._collection.delete_many({"incident_id": incident_id})
 
     async def alert_ids_for(self, incident_id: ObjectId, limit: int) -> list[ObjectId]:
         cursor = (

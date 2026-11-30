@@ -162,15 +162,23 @@ class IncidentsService:
         return ids
 
     async def _record_links(
-        self, incident_id: ObjectId, reference: str, alert_ids: list[ObjectId], ctx: ActionContext
+        self,
+        reference: str,
+        alert_ids: list[ObjectId],
+        ctx: ActionContext,
+        written: list[ActivityOut],
     ) -> None:
+        """History on each alert. Entries are appended to ``written`` as they are stored, so a
+        caller rolling back after a failure part-way through can remove every one of them."""
         for alert_id in alert_ids:
-            await self._activity.record(
-                TargetType.ALERT,
-                alert_id,
-                ActivityKind.INCIDENT_LINKED,
-                ctx.actor,
-                data={"incident": reference},
+            written.append(
+                await self._activity.record(
+                    TargetType.ALERT,
+                    alert_id,
+                    ActivityKind.INCIDENT_LINKED,
+                    ctx.actor,
+                    data={"incident": reference},
+                )
             )
 
     # --- create / read ----------------------------------------------------------------------
@@ -204,8 +212,9 @@ class IncidentsService:
                 "closure": None,
             }
         )
-        if alert_oids:
-            try:
+        written: list[ActivityOut] = []
+        try:
+            if alert_oids:
                 await self._links.link_many(
                     incident_id,
                     reference,
@@ -213,29 +222,39 @@ class IncidentsService:
                     linked_by=ctx.actor.id,
                     max_total=MAX_ALERTS_PER_INCIDENT,
                 )
-            except ConflictError:
-                # Lost a race with another incident for the same alert: leave nothing behind.
-                await self._incidents.delete(incident_id)
-                raise
-        await self._activity.record(
-            TargetType.INCIDENT,
-            incident_id,
-            ActivityKind.CREATED,
-            ctx.actor,
-            data={
-                "alerts": len(alert_oids),
-                "severity": severity.value,
-                "priority": priority.value,
-            },
-        )
-        await self._record_links(incident_id, reference, alert_oids, ctx)
+            written.append(
+                await self._activity.record(
+                    TargetType.INCIDENT,
+                    incident_id,
+                    ActivityKind.CREATED,
+                    ctx.actor,
+                    data={
+                        "alerts": len(alert_oids),
+                        "severity": severity.value,
+                        "priority": priority.value,
+                    },
+                )
+            )
+            await self._record_links(reference, alert_oids, ctx, written)
+            detail = await self._detail(incident_id)
+        except BaseException:
+            # Any failure (a lost race for an alert, a database error, a cancelled request)
+            # leaves nothing behind: no incident, no links, no history about either.
+            await self._undo_create(incident_id, written)
+            raise
         await self._audit_ok(
             ctx,
             AuditAction.INCIDENT_CREATE,
             str(incident_id),
             {"reference": reference, "alerts": len(alert_oids), "severity": severity.value},
         )
-        return await self._detail(incident_id)
+        return detail
+
+    async def _undo_create(self, incident_id: ObjectId, written: list[ActivityOut]) -> None:
+        for entry in written:
+            await self._activity.discard(entry.id)
+        await self._links.delete_for_incident(incident_id)
+        await self._incidents.delete(incident_id)
 
     async def get(self, incident_id: str) -> IncidentDetail:
         return await self._detail(parse_object_id(incident_id))
@@ -331,8 +350,10 @@ class IncidentsService:
     ) -> IncidentDetail:
         oid, _doc, current = await self._load(incident_id)
         target = change.status
-        # Authorization comes first: a non-admin is refused (and audited) before any
-        # validation of the request can answer for them.
+        # Authorization comes before the service's own checks (transition, reopen reason), so a
+        # non-admin learns nothing about those and every such attempt is audited. A body that
+        # fails schema validation is still rejected earlier, by request parsing (422), without
+        # reaching this point or the audit log.
         if current is IncidentStatus.CLOSED and not ctx.actor.role.satisfies(Role.ADMIN):
             await self._audit.record(
                 AuditAction.AUTHZ_DENIED,
@@ -410,14 +431,14 @@ class IncidentsService:
             raise ConflictError("Alerts cannot be added to a closed incident.")
         alert_oids = await self._check_linkable(request.alert_ids)
         reference = str(doc["reference"])
-        await self._links.link_many(
+        batch = await self._links.link_many(
             oid,
             reference,
             alert_oids,
             linked_by=ctx.actor.id,
             max_total=MAX_ALERTS_PER_INCIDENT,
         )
-        await self._still_open(oid, lambda: self._links.unlink_many(oid, alert_oids))
+        await self._still_open(oid, lambda: self._links.unlink_batch(oid, batch))
         await self._activity.record(
             TargetType.INCIDENT,
             oid,
@@ -425,7 +446,7 @@ class IncidentsService:
             ctx.actor,
             data={"alert_ids": request.alert_ids},
         )
-        await self._record_links(oid, reference, alert_oids, ctx)
+        await self._record_links(reference, alert_oids, ctx, [])
         await self._audit_ok(
             ctx, AuditAction.INCIDENT_ALERT_LINK, incident_id, {"alerts": len(alert_oids)}
         )
