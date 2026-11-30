@@ -31,9 +31,21 @@ export const queryKeys = {
   alerts: {
     list: (source: DataSource, params: { limit: number }) =>
       ['alerts', source, 'list', params] as const,
+    /** Everything about live alerts: invalidated after any alert mutation. */
+    liveAll: () => ['alerts', 'live'] as const,
+    liveList: (params: object) => ['alerts', 'live', 'list', params] as const,
+    liveDetail: (id: string) => ['alerts', 'live', 'detail', id] as const,
+    liveHistory: (id: string) => ['alerts', 'live', 'history', id] as const,
   },
   incidents: {
     list: (source: DataSource, params: { limit: number }) =>
       ['incidents', source, 'list', params] as const,
+    liveAll: () => ['incidents', 'live'] as const,
+    liveList: (params: object) => ['incidents', 'live', 'list', params] as const,
+    liveDetail: (id: string) => ['incidents', 'live', 'detail', id] as const,
+    liveTimeline: (id: string) => ['incidents', 'live', 'timeline', id] as const,
+  },
+  users: {
+    assignable: () => ['users', 'assignable'] as const,
   },
 } as const

@@ -1,7 +1,9 @@
-import { Circle, Clock, Menu, Search, UserRound } from 'lucide-react'
+import { Circle, Clock, LogOut, Menu, Search, UserRound } from 'lucide-react'
 import type { Ref } from 'react'
+import { useLocation } from 'react-router'
 
 import { Wordmark } from '../components/Wordmark'
+import { useAuth } from '../features/auth/useAuth'
 
 interface TopbarProps {
   showMenuButton: boolean
@@ -24,6 +26,10 @@ export function Topbar({
   onOpenMenu,
   menuButtonRef,
 }: TopbarProps) {
+  const { user, signOut } = useAuth()
+  const { pathname } = useLocation()
+  // These pages show real backend data, so the global "sample data" label would be wrong there.
+  const liveData = /^\/(alerts|incidents)(\/|$)/.test(pathname)
   return (
     <header className="sticky top-0 z-10 flex h-14 items-center gap-3 border-b border-border bg-bg px-gutter">
       {showMenuButton ? (
@@ -67,19 +73,35 @@ export function Topbar({
             className="w-32 bg-transparent placeholder:text-text-disabled"
           />
         </div>
-        <span className="inline-flex min-h-10 items-center gap-2 px-2 text-sm text-text-muted">
-          {/* Ring shape + label: status is never colour alone. */}
-          <Circle className="size-3 text-sev-info" aria-hidden="true" />
-          Sample data
-        </span>
-        <button
-          type="button"
-          disabled
-          aria-label="Account (not available yet)"
-          className={iconButton}
-        >
-          <UserRound className="size-5 text-text-disabled" aria-hidden="true" />
-        </button>
+        {liveData ? null : (
+          <span className="inline-flex min-h-10 items-center gap-2 px-2 text-sm text-text-muted">
+            {/* Ring shape + label: status is never colour alone. */}
+            <Circle className="size-3 text-sev-info" aria-hidden="true" />
+            Sample data
+          </span>
+        )}
+        {user ? (
+          <>
+            <span className="inline-flex min-h-10 items-center gap-2 px-2 text-sm text-text-muted">
+              <UserRound className="size-4" aria-hidden="true" />
+              <span className="max-sm:sr-only">
+                {user.username} · {user.role}
+              </span>
+            </span>
+            <button type="button" onClick={signOut} aria-label="Sign out" className={iconButton}>
+              <LogOut className="size-5" aria-hidden="true" />
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            disabled
+            aria-label="Account (not available yet): sign in from the Alerts or Incidents page"
+            className={iconButton}
+          >
+            <UserRound className="size-5 text-text-disabled" aria-hidden="true" />
+          </button>
+        )}
       </div>
     </header>
   )

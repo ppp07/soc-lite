@@ -8,6 +8,11 @@ import RouteErrorPage from './pages/RouteErrorPage'
 import { DEFAULT_PATH, ROUTES, type RouteKey } from './routes'
 
 // Pages are code-split: heavier pages (charts, tables) won't weigh on first load.
+const detailPages = {
+  alert: lazy(() => import('./features/alerts/AlertDetailPage')),
+  incident: lazy(() => import('./features/incidents/IncidentDetailPage')),
+}
+
 const pages: Record<RouteKey, ReturnType<typeof lazy>> = {
   dashboard: lazy(() => import('./features/dashboard/DashboardPage')),
   alerts: lazy(() => import('./features/alerts/AlertsPage')),
@@ -37,6 +42,9 @@ export const appRoutes: RouteObject[] = [
             const Page = pages[key]
             return { path: ROUTES[key].path.slice(1), element: <Page /> }
           }),
+          // Detail pages hang off their list page; nav highlighting follows the prefix.
+          { path: 'alerts/:alertId', element: <detailPages.alert /> },
+          { path: 'incidents/:incidentId', element: <detailPages.incident /> },
           { path: '*', element: <NotFoundPage /> },
         ],
       },

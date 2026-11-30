@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router/dom'
 
 import { QueryProvider } from './api/QueryProvider'
+import { AuthProvider } from './features/auth/AuthProvider'
 import './index.css'
 import { createAppRouter } from './router'
 
@@ -12,7 +13,9 @@ if (!container) throw new Error('Root element #root not found')
 createRoot(container).render(
   <StrictMode>
     <QueryProvider>
-      <RouterProvider router={createAppRouter()} />
+      <AuthProvider>
+        <RouterProvider router={createAppRouter()} />
+      </AuthProvider>
     </QueryProvider>
   </StrictMode>,
 )
