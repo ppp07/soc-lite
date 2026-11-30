@@ -55,6 +55,24 @@ class Seeder:
                 {"incident_id": ObjectId(incident_id)}
             )
 
+    def add_links(self, incident_id: str, count: int) -> None:
+        """Insert raw links (to alerts that do not exist) to emulate a huge legacy incident."""
+        from bson import ObjectId
+
+        with MongoClient[dict[str, Any]](self._uri) as client:
+            client[self._db].incident_alerts.insert_many(
+                [
+                    {
+                        "incident_id": ObjectId(incident_id),
+                        "incident_reference": "INC-LEGACY",
+                        "alert_id": ObjectId(),
+                        "linked_by": "seed",
+                        "linked_at": datetime.now(UTC),
+                    }
+                    for _ in range(count)
+                ]
+            )
+
     def user_doc(self, username: str) -> dict[str, Any]:
         with MongoClient[dict[str, Any]](self._uri) as client:
             doc = client[self._db].users.find_one({"username": username})

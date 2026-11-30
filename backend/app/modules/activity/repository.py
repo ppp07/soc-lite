@@ -35,3 +35,8 @@ class ActivityRepository:
             query = {"$and": [query, keyset]}
         cursor = self._collection.find(query).sort([("ts", DESCENDING), ("_id", DESCENDING)])
         return [doc async for doc in cursor.limit(limit)]
+
+    async def discard(self, entry_id: ObjectId) -> None:
+        """Compensation only: remove the entry this request just wrote when the follow-up
+        guard failed. No endpoint exposes it; history is otherwise append-only."""
+        await self._collection.delete_one({"_id": entry_id})

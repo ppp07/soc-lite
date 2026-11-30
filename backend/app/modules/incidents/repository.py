@@ -93,8 +93,17 @@ class IncidentsRepository:
         )
         return result.matched_count == 1
 
-    async def touch(self, incident_id: ObjectId, now: datetime) -> None:
-        await self._collection.update_one({"_id": incident_id}, {"$set": {"updated_at": now}})
+    async def touch_unless_closed(self, incident_id: ObjectId, now: datetime) -> bool:
+        """Atomic "still open" check that also bumps ``updated_at``.
+
+        Used right after a write to a related collection: False means the incident closed in
+        the meantime and the caller must undo what it just wrote.
+        """
+        result = await self._collection.update_one(
+            {"_id": incident_id, "status": {"$ne": IncidentStatus.CLOSED.value}},
+            {"$set": {"updated_at": now}},
+        )
+        return result.matched_count == 1
 
     async def find_page(
         self,

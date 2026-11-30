@@ -3,6 +3,7 @@ alerts through ``incident_alerts`` and never edits them, so resolving or closing
 leaves every alert (status, evidence, history) exactly as it was.
 """
 
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -27,6 +28,7 @@ from app.modules.events.schemas import Severity
 from app.modules.incidents.links import IncidentLinks
 from app.modules.incidents.repository import IncidentFilter, IncidentsRepository
 from app.modules.incidents.schemas import (
+    MAX_ALERTS_PER_INCIDENT,
     AssignRequest,
     IncidentCreate,
     IncidentDetail,
@@ -124,11 +126,25 @@ class IncidentsService:
         doc = await self._incidents.get(incident_id)
         if doc is None:
             raise NotFoundError
-        alert_ids = await self._links.alert_ids_for(incident_id)
+        alert_ids = await self._links.alert_ids_for(incident_id, MAX_ALERTS_PER_INCIDENT)
         alerts = await self._alerts.get_many(alert_ids)
+        # The count is always the true number of links, never the length of a fetched page.
+        count = await self._links.count_for(incident_id)
         return IncidentDetail.model_validate(
-            {**_public(doc, len(alert_ids)), "alerts": [a.model_dump() for a in alerts]}
+            {**_public(doc, count), "alerts": [a.model_dump() for a in alerts]}
         )
+
+    async def _still_open(self, incident_id: ObjectId, undo: Callable[[], Awaitable[None]]) -> None:
+        """Atomic closed-incident guard, run after the write it protects.
+
+        The up-front status check gives a clear early error; this one is the real protection:
+        if the incident closed between that check and the write, the write is undone and the
+        request fails, so a closed incident never keeps a change made after it closed.
+        """
+        if await self._incidents.touch_unless_closed(incident_id, datetime.now(UTC)):
+            return
+        await undo()
+        raise ConflictError("The incident was closed while this change was being made.")
 
     async def _check_linkable(self, raw_ids: list[str]) -> list[ObjectId]:
         """Alerts must exist and must not already belong to an incident."""
@@ -191,7 +207,11 @@ class IncidentsService:
         if alert_oids:
             try:
                 await self._links.link_many(
-                    incident_id, reference, alert_oids, linked_by=ctx.actor.id
+                    incident_id,
+                    reference,
+                    alert_oids,
+                    linked_by=ctx.actor.id,
+                    max_total=MAX_ALERTS_PER_INCIDENT,
                 )
             except ConflictError:
                 # Lost a race with another incident for the same alert: leave nothing behind.
@@ -311,10 +331,8 @@ class IncidentsService:
     ) -> IncidentDetail:
         oid, _doc, current = await self._load(incident_id)
         target = change.status
-        check_transition(current, target)
-        is_reopen = (current, target) in REOPEN_EDGES
-        if is_reopen and not change.note:
-            raise ValidationFailedError("A note explaining why is required to reopen an incident.")
+        # Authorization comes first: a non-admin is refused (and audited) before any
+        # validation of the request can answer for them.
         if current is IncidentStatus.CLOSED and not ctx.actor.role.satisfies(Role.ADMIN):
             await self._audit.record(
                 AuditAction.AUTHZ_DENIED,
@@ -328,6 +346,10 @@ class IncidentsService:
                 details={"required": Role.ADMIN.value, "operation": "reopen_closed_incident"},
             )
             raise PermissionDeniedError("Only an admin can reopen a closed incident.")
+        check_transition(current, target)
+        is_reopen = (current, target) in REOPEN_EDGES
+        if is_reopen and not change.note:
+            raise ValidationFailedError("A note explaining why is required to reopen an incident.")
         now = datetime.now(UTC)
         changes: Document = {"status": target.value, "updated_at": now}
         if is_reopen:
@@ -388,8 +410,14 @@ class IncidentsService:
             raise ConflictError("Alerts cannot be added to a closed incident.")
         alert_oids = await self._check_linkable(request.alert_ids)
         reference = str(doc["reference"])
-        await self._links.link_many(oid, reference, alert_oids, linked_by=ctx.actor.id)
-        await self._incidents.touch(oid, datetime.now(UTC))
+        await self._links.link_many(
+            oid,
+            reference,
+            alert_oids,
+            linked_by=ctx.actor.id,
+            max_total=MAX_ALERTS_PER_INCIDENT,
+        )
+        await self._still_open(oid, lambda: self._links.unlink_many(oid, alert_oids))
         await self._activity.record(
             TargetType.INCIDENT,
             oid,
@@ -410,9 +438,10 @@ class IncidentsService:
         if status is IncidentStatus.CLOSED:
             raise ConflictError("Alerts cannot be removed from a closed incident.")
         alert_oid = parse_object_id(alert_id)
-        if not await self._links.unlink(oid, alert_oid):
+        removed = await self._links.unlink(oid, alert_oid)
+        if removed is None:
             raise NotFoundError
-        await self._incidents.touch(oid, datetime.now(UTC))
+        await self._still_open(oid, lambda: self._links.restore(removed))
         await self._activity.record(
             TargetType.INCIDENT,
             oid,
@@ -438,7 +467,7 @@ class IncidentsService:
         entry = await self._activity.record(
             TargetType.INCIDENT, oid, ActivityKind.NOTE, ctx.actor, text=note.text
         )
-        await self._incidents.touch(oid, datetime.now(UTC))
+        await self._still_open(oid, lambda: self._activity.discard(entry.id))
         await self._audit_ok(
             ctx, AuditAction.INCIDENT_NOTE_ADD, incident_id, {"length": len(note.text)}
         )

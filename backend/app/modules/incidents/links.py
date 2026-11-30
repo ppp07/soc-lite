@@ -4,6 +4,7 @@ Kept free of detection/incident imports so both modules can use it. The unique i
 ``alert_id`` makes duplicate relationships impossible at the database level (ADR-0010).
 """
 
+import contextlib
 from datetime import UTC, datetime
 
 from bson import ObjectId
@@ -15,15 +16,38 @@ from app.core.errors import ConflictError
 from app.db.client import Document
 from app.db.indexes import INCIDENT_ALERTS
 
+ALREADY_LINKED = "One or more alerts are already linked to an incident."
+DUPLICATE_KEY_CODE = 11000
+
+
+def _only_duplicate_key_errors(exc: BulkWriteError) -> bool:
+    errors = exc.details.get("writeErrors") if exc.details else None
+    return (
+        isinstance(errors, list)
+        and len(errors) > 0
+        and all(isinstance(e, dict) and e.get("code") == DUPLICATE_KEY_CODE for e in errors)
+    )
+
 
 class IncidentLinks:
     def __init__(self, database: AsyncDatabase[Document]) -> None:
         self._collection = database[INCIDENT_ALERTS]
 
     async def link_many(
-        self, incident_id: ObjectId, reference: str, alert_ids: list[ObjectId], *, linked_by: str
+        self,
+        incident_id: ObjectId,
+        reference: str,
+        alert_ids: list[ObjectId],
+        *,
+        linked_by: str,
+        max_total: int,
     ) -> None:
-        """Insert all links or none: on a conflict the links inserted so far are removed."""
+        """Insert all links or none.
+
+        A conflict (an alert already linked elsewhere) or exceeding ``max_total`` links for
+        the incident removes the links inserted by this call. Only genuine duplicate-key
+        errors are reported as conflicts; any other database error is rolled back and re-raised.
+        """
         now = datetime.now(UTC)
         docs: list[Document] = [
             {
@@ -37,22 +61,45 @@ class IncidentLinks:
         ]
         try:
             await self._collection.insert_many(docs, ordered=False)
-        except (BulkWriteError, DuplicateKeyError):
-            await self._collection.delete_many(
-                {"incident_id": incident_id, "alert_id": {"$in": alert_ids}, "linked_at": now}
-            )
-            raise ConflictError("One or more alerts are already linked to an incident.") from None
+        except DuplicateKeyError:
+            await self.unlink_many(incident_id, alert_ids, linked_at=now)
+            raise ConflictError(ALREADY_LINKED) from None
+        except BulkWriteError as exc:
+            await self.unlink_many(incident_id, alert_ids, linked_at=now)
+            if _only_duplicate_key_errors(exc):
+                raise ConflictError(ALREADY_LINKED) from None
+            raise
+        # Checked after the insert so concurrent requests cannot both slip under the cap.
+        if await self._collection.count_documents({"incident_id": incident_id}) > max_total:
+            await self.unlink_many(incident_id, alert_ids, linked_at=now)
+            raise ConflictError(f"An incident can hold at most {max_total} alerts.")
 
-    async def unlink(self, incident_id: ObjectId, alert_id: ObjectId) -> bool:
-        result = await self._collection.delete_one(
+    async def unlink_many(
+        self, incident_id: ObjectId, alert_ids: list[ObjectId], *, linked_at: datetime | None = None
+    ) -> None:
+        query: Document = {"incident_id": incident_id, "alert_id": {"$in": alert_ids}}
+        if linked_at is not None:
+            query["linked_at"] = linked_at
+        await self._collection.delete_many(query)
+
+    async def unlink(self, incident_id: ObjectId, alert_id: ObjectId) -> Document | None:
+        """Remove one link and return it (so a failed follow-up can restore it)."""
+        return await self._collection.find_one_and_delete(
             {"incident_id": incident_id, "alert_id": alert_id}
         )
-        return result.deleted_count == 1
+
+    async def restore(self, link: Document) -> None:
+        # If the alert was linked elsewhere in the meantime the unique index refuses: leave it.
+        with contextlib.suppress(DuplicateKeyError):
+            await self._collection.insert_one(link)
+
+    async def count_for(self, incident_id: ObjectId) -> int:
+        return await self._collection.count_documents({"incident_id": incident_id})
 
     async def delete_for_incident(self, incident_id: ObjectId) -> None:
         await self._collection.delete_many({"incident_id": incident_id})
 
-    async def alert_ids_for(self, incident_id: ObjectId, limit: int = 500) -> list[ObjectId]:
+    async def alert_ids_for(self, incident_id: ObjectId, limit: int) -> list[ObjectId]:
         cursor = (
             self._collection.find({"incident_id": incident_id})
             .sort("linked_at", ASCENDING)

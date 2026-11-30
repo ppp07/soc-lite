@@ -10,6 +10,7 @@ from app.modules.detection.schemas import AlertOut, AssigneeRef
 from app.modules.events.schemas import Severity
 
 MAX_ALERTS_PER_REQUEST = 50
+MAX_ALERTS_PER_INCIDENT = 500  # keeps the detail view complete; enforced when linking
 
 AlertIdStr = Annotated[str, Field(pattern=r"^[0-9a-f]{24}$")]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=200)]

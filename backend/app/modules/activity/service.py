@@ -38,6 +38,9 @@ class ActivityService:
         )
         return _out(stored)
 
+    async def discard(self, entry_id: str) -> None:
+        await self._repository.discard(ObjectId(entry_id))
+
     async def list(
         self, target_type: TargetType, target_id: ObjectId, *, limit: int, cursor: str | None
     ) -> ActivityPage:
