@@ -187,7 +187,7 @@ closing an incident never modifies its alerts.
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | GET | `/incidents` | viewer | Filters: `status`, `severity`, `priority` (repeatable), `assignee` (user id or `unassigned`), `from`/`to` (created), `sort`, `limit`, `cursor` |
-| POST | `/incidents` | analyst | Body `{title, description?, severity?, priority?, alert_ids[]}` (0-50 alerts, no duplicates). Severity defaults to the highest alert severity, priority (`p1`-`p4`) to a mapping from severity. `409` if any alert already belongs to an incident; `422` if an alert does not exist. All-or-nothing |
+| POST | `/incidents` | analyst | Body `{title, description?, severity?, priority?, alert_ids[]}` (0-50 alerts, no duplicates). Severity defaults to the highest alert severity, priority (`p1`-`p4`) to a mapping from severity. `409` if any alert already belongs to an incident; `422` if an alert does not exist. All-or-nothing: if any step fails, no incident, link or history entry is left behind |
 | GET | `/incidents/{id}` | viewer | Incident with its linked `alerts` |
 | PATCH | `/incidents/{id}` | analyst | `title`, `description`, `severity`, `priority` (at least one). Not on closed incidents |
 | PUT | `/incidents/{id}/assignee` | analyst | Same rules as alerts |
@@ -207,9 +207,11 @@ Incident statuses and transitions: `open → investigating | contained | resolve
 - Moving back out of `resolved` or `closed` requires a `note` (the reason).
 - Closed incidents accept no edits, notes, assignment or link changes. If an incident closes
   while a link, unlink or note request is in flight, that request is undone and fails with `409`.
-- A non-admin acting on a closed incident always gets `403` (and an `authz.denied` audit record),
-  whatever the request body says; an admin then gets the normal validation (for example `422`
-  when the reopen reason is missing).
+- A well-formed status request from a non-admin on a closed incident always gets `403` (and an
+  `authz.denied` audit record), whatever the target or note; an admin then gets the normal
+  checks (for example `422` when the reopen reason is missing). A body that fails schema
+  validation (for example `resolved` without `resolution`) is rejected with `422` by request
+  parsing first, for anyone, and is not audited.
 - `alert_count` is always the true number of linked alerts; `alerts` lists at most 500.
 
 Incident fields: `id`, `reference` (`INC-0001`), `title`, `description`, `severity`,

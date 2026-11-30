@@ -146,11 +146,12 @@ exist (Days 19–24), without changing the dashboard.
 - `features/alerts`, `features/incidents`, shared pieces in `features/workflow` (filters,
   cursor pager, assignee control, notes, activity list, list/loading/error/empty state) and
   `features/auth` (provider, sign-in form, `RequireAuth`).
-- Filters (status, severity, assignee, date range) live in the URL (untrusted text: dates must be real `yyyy-mm-dd` days, and an invalid date or reversed range is ignored rather than breaking the page), so a filtered list can be
+- Filters (status, severity, assignee, date range) live in the URL (untrusted text: status, severity and assignee must be values the API accepts and dates real `yyyy-mm-dd` days between 1970 and 9998; anything else, or a reversed range, is ignored rather than breaking the page), so a filtered list can be
   bookmarked and survives Back. Pagination is cursor-based (Previous/Next); the page resets
   when a filter changes.
 - Alerts list: row selection (analysts and admins) lets one or more unlinked alerts become an
-  incident. Alert details: summary, MITRE mapping, evidence events, and an investigation panel
+  incident. The selection belongs to one page of one filtered list and drops alerts that leave
+  the page or get linked elsewhere. Alert details: summary, MITRE mapping, evidence events, and an investigation panel
   (acknowledge, assign, change status, close with a reason, reopen, note) plus history.
 - Incident details: summary, resolution and closure, linked alerts (unlink), a status form that
   offers only valid next states and asks for resolution details, a closure note or a reopen

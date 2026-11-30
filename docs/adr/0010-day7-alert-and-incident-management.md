@@ -51,10 +51,13 @@ look marked **Review**.
    list. Existing assignments are kept if a user is later deactivated; they can be
    reassigned. The assignee's username is stored alongside the id so lists need no join.
 6. **Incident references** (`INC-0001`) come from an atomic counter document. Gaps are
-   possible after a failed create; numbers are never reused. Creation from alerts is
-   all-or-nothing: if a concurrent request claims one of the alerts first, the links
-   already written and the incident are removed and the caller gets `409`
-   (MongoDB transactions are not available on the standalone deployment).
+   possible after a failed create; numbers are never reused. Creation is all-or-nothing:
+   if any step after the insert fails (a concurrent request claims one of the alerts, a
+   database error, an error while reading the result), the incident, its links and every
+   history entry written so far are removed before the error propagates (MongoDB
+   transactions are not available on the standalone deployment). Each linking call tags
+   its links with a batch id and only ever rolls back that batch, so two requests in the
+   same millisecond cannot remove each other's links.
 7. **No automatic grouping** of alerts into incidents yet; the roadmap's auto-grouping
    (Day 21) remains open. Incident severity defaults to the highest alert severity and
    priority is derived from severity unless supplied.
@@ -79,8 +82,9 @@ look marked **Review**.
 11. **An incident holds at most 500 alerts.** The cap is checked after the insert, so concurrent
     requests cannot both slip under it; the detail view therefore always lists every link, and
     `alert_count` is read from the database rather than from the listed page.
-12. **Authorization before validation** for closed incidents: a non-admin is refused and
-    audited before the request is otherwise examined.
+12. **Authorization before the service's checks** for closed incidents: a non-admin is refused
+    and audited before the transition or reopen reason is examined. Schema validation of the
+    body still happens first, during request parsing (`422`, not audited).
 
 ## Consequences
 
