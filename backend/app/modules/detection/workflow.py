@@ -176,8 +176,11 @@ class AlertWorkflowService:
             kind, action = ActivityKind.ASSIGNED, AuditAction.ALERT_ASSIGN
             data = {"assignee": assignee.username, "previous": doc.get("assignee_username")}
         changes["updated_at"] = datetime.now(UTC)
-        if not await self._alerts.set_assignee(oid, changes):
-            raise ConflictError("The alert was closed or changed by someone else.")
+        expected = previous if isinstance(previous, str) else None
+        if not await self._alerts.set_assignee(oid, expected, changes):
+            raise ConflictError(
+                "The alert was closed or reassigned by someone else. Reload and retry."
+            )
         await self._activity.record(TargetType.ALERT, oid, kind, ctx.actor, data=data)
         await self._audit_ok(
             ctx, action, alert_id, {"assignee_id": request.assignee_id, "previous_id": previous}

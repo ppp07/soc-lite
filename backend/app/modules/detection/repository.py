@@ -124,9 +124,21 @@ class AlertsRepository:
         )
         return result.matched_count == 1
 
-    async def set_assignee(self, alert_id: ObjectId, changes: Document) -> bool:
-        """Assign only while open: a closed alert's ownership is history."""
-        return await self.update_open(alert_id, changes)
+    async def set_assignee(
+        self, alert_id: ObjectId, expected_assignee: str | None, changes: Document
+    ) -> bool:
+        """Compare-and-set on the assignee, and only while open (a closed alert's ownership is
+        history). False when the alert closed or someone else changed the assignee first."""
+        result = await self._collection.update_one(
+            {
+                "_id": alert_id,
+                "status": {"$in": [s.value for s in OPEN_STATUSES]},
+                # None also matches a missing field (alerts from before Day 7).
+                "assignee_id": expected_assignee,
+            },
+            {"$set": changes},
+        )
+        return result.matched_count == 1
 
     async def find_page(
         self,

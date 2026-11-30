@@ -86,9 +86,13 @@ class IncidentsRepository:
         )
         return result.matched_count == 1
 
-    async def update_unless_closed(self, incident_id: ObjectId, changes: Document) -> bool:
+    async def update_unless_closed(
+        self, incident_id: ObjectId, expected: Document, changes: Document
+    ) -> bool:
+        """Compare-and-set: apply ``changes`` only while the incident is not closed AND every
+        field in ``expected`` still has the value the caller read. False otherwise."""
         result = await self._collection.update_one(
-            {"_id": incident_id, "status": {"$ne": IncidentStatus.CLOSED.value}},
+            {"_id": incident_id, "status": {"$ne": IncidentStatus.CLOSED.value}, **expected},
             {"$set": changes},
         )
         return result.matched_count == 1

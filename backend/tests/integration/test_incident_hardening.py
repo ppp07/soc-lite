@@ -197,6 +197,9 @@ async def alert(database: AsyncDatabase[Document], n: int) -> str:
         "entities": {"ips": [], "users": []},
         "mitre": [],
         "evidence_event_ids": [],
+        "window_seconds": 300,
+        "rule_params": {},
+        "details": {},
         "created_at": NOW,
         "updated_at": NOW,
     }
@@ -368,3 +371,181 @@ def test_malformed_body_on_a_closed_incident_is_a_parse_error_not_a_denial(
     # A well-formed request is refused and audited.
     assert db_client.post(base, json={"status": "investigating"}, headers=h).status_code == 403
     assert len(seed.audit(action="authz.denied", target_id=iid)) == 1
+
+
+# --- concurrent assignment and edits are compare-and-set ------------------------------------------
+async def analyst(database: AsyncDatabase[Document], name: str) -> UserRecord:
+    return await UsersRepository(database).create(
+        email=f"{name}@example.com", username=name, password_hash="x", role=Role.ANALYST
+    )
+
+
+class RacingAlerts(AlertsRepository):
+    """Another analyst assigns the alert to `other` just before our write lands."""
+
+    def __init__(self, database: AsyncDatabase[Document], other: UserRecord) -> None:
+        super().__init__(database)
+        self.other = other
+
+    async def set_assignee(
+        self, alert_id: ObjectId, expected_assignee: str | None, changes: Document
+    ) -> bool:
+        await self._collection.update_one(
+            {"_id": alert_id},
+            {"$set": {"assignee_id": self.other.id, "assignee_username": self.other.username}},
+        )
+        return await super().set_assignee(alert_id, expected_assignee, changes)
+
+
+def alert_workflow(database: AsyncDatabase[Document], alerts: AlertsRepository) -> Any:
+    from app.modules.detection.workflow import AlertWorkflowService
+
+    audit = AuditService(AuditRepository(database))
+    reader = AlertsService(
+        AlertsRepository(database),
+        EventsService(EventsRepository(database)),
+        IncidentLinks(database),
+    )
+    users = UsersService(UsersRepository(database), audit)
+    return AlertWorkflowService(
+        alerts, reader, users, ActivityService(ActivityRepository(database)), audit
+    )
+
+
+@pytest.mark.anyio
+async def test_concurrent_alert_assignment_is_a_conflict_not_a_silent_overwrite(
+    stack: Stack,
+) -> None:
+    from app.modules.detection.schemas import AssignRequest as AlertAssign
+
+    x, y = await analyst(stack.database, "xavier"), await analyst(stack.database, "yasmin")
+    alert_id = await alert(stack.database, 0)
+    racing = alert_workflow(stack.database, RacingAlerts(stack.database, other=y))
+    with pytest.raises(ConflictError, match="reassigned"):
+        await racing.assign(alert_id, AlertAssign(assignee_id=x.id), ctx())
+    doc: Any = await stack.database[ALERTS].find_one({"_id": ObjectId(alert_id)})
+    assert doc["assignee_id"] == y.id  # the other analyst's choice stands
+    assert await entries(stack, alert_id, "assigned") == 0  # no false history entry
+    # Without a race, the same request succeeds.
+    plain = alert_workflow(stack.database, AlertsRepository(stack.database))
+    second = await analyst(stack.database, "zoe")
+    other_alert = await alert(stack.database, 1)
+    result = await plain.assign(other_alert, AlertAssign(assignee_id=second.id), ctx())
+    assert result.assignee is not None
+    assert result.assignee.username == "zoe"
+
+
+class RacingIncidents(IncidentsRepository):
+    """Another analyst writes `meanwhile` to the incident just before our compare-and-set."""
+
+    def __init__(self, database: AsyncDatabase[Document], meanwhile: Document) -> None:
+        super().__init__(database)
+        self.meanwhile = meanwhile
+
+    async def update_unless_closed(
+        self, incident_id: ObjectId, expected: Document, changes: Document
+    ) -> bool:
+        await self._collection.update_one({"_id": incident_id}, {"$set": self.meanwhile})
+        return await super().update_unless_closed(incident_id, expected, changes)
+
+
+@pytest.mark.anyio
+async def test_concurrent_incident_assignment_is_a_conflict(stack: Stack) -> None:
+    from app.modules.incidents.schemas import AssignRequest as IncidentAssign
+
+    x, y = await analyst(stack.database, "xavier"), await analyst(stack.database, "yasmin")
+    created, _ = await open_incident(stack, n_alerts=0)
+    racing = build(
+        stack.database,
+        RacingIncidents(stack.database, {"assignee_id": y.id, "assignee_username": y.username}),
+    )
+    with pytest.raises(ConflictError, match="reassigned"):
+        await racing.assign(created.id, IncidentAssign(assignee_id=x.id), ctx())
+    doc: Any = await stack.database[INCIDENTS].find_one({"_id": ObjectId(created.id)})
+    assert doc["assignee_id"] == y.id
+    assert await entries(stack, created.id, "assigned") == 0
+
+
+@pytest.mark.anyio
+async def test_concurrent_edit_of_the_same_field_is_a_conflict(stack: Stack) -> None:
+    from app.modules.incidents.schemas import IncidentUpdate
+
+    created, _ = await open_incident(stack, n_alerts=0)
+    racing = build(stack.database, RacingIncidents(stack.database, {"priority": "p1"}))
+    with pytest.raises(ConflictError, match="changed these fields"):
+        await racing.update(created.id, IncidentUpdate(priority="p4"), ctx())  # type: ignore[arg-type]
+    doc: Any = await stack.database[INCIDENTS].find_one({"_id": ObjectId(created.id)})
+    assert doc["priority"] == "p1"  # the other analyst's edit is not overwritten
+    assert await entries(stack, created.id, "updated") == 0
+
+
+@pytest.mark.anyio
+async def test_concurrent_edit_of_a_different_field_still_succeeds(stack: Stack) -> None:
+    from app.modules.incidents.schemas import IncidentUpdate
+
+    created, _ = await open_incident(stack, n_alerts=0)
+    racing = build(stack.database, RacingIncidents(stack.database, {"title": "Renamed by B"}))
+    result = await racing.update(created.id, IncidentUpdate(priority="p4"), ctx())  # type: ignore[arg-type]
+    assert result.priority == "p4"
+    assert result.title == "Renamed by B"  # both edits kept
+
+
+# --- link and unlink are all-or-nothing whatever fails --------------------------------------------
+async def all_entries(s: Stack) -> int:
+    return await s.database[ACTIVITY].count_documents({})
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("fail_on", [1, 2, 3])  # the incident entry, then each alert entry
+async def test_failed_link_leaves_nothing_behind(stack: Stack, fail_on: int) -> None:
+    created, ids = await open_incident(stack, n_alerts=1)
+    extra = await alert(stack.database, 99)
+    before = await all_entries(stack)
+    service = build(stack.database, IncidentsRepository(stack.database))
+    service._activity = FailingActivity(stack.database, fail_on)
+    with pytest.raises(PyMongoError):
+        await service.link_alerts(
+            created.id, LinkAlertsRequest.model_validate({"alert_ids": [ids[1], extra]}), ctx()
+        )
+    assert await links_of(stack, created.id) == 1  # only the original link remains
+    assert await all_entries(stack) == before  # no partial history
+    # The alerts are free: a retry succeeds rather than reporting "already linked".
+    retried = await stack.service.link_alerts(
+        created.id, LinkAlertsRequest.model_validate({"alert_ids": [ids[1], extra]}), ctx()
+    )
+    assert retried.alert_count == 3
+
+
+@pytest.mark.anyio
+async def test_failure_reading_the_result_after_link_rolls_back(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created, ids = await open_incident(stack, n_alerts=1)
+    before = await all_entries(stack)
+
+    async def broken(*_args: Any) -> Any:
+        raise PyMongoError("read failed")
+
+    monkeypatch.setattr(stack.service, "_detail", broken)
+    with pytest.raises(PyMongoError):
+        await stack.service.link_alerts(
+            created.id, LinkAlertsRequest.model_validate({"alert_ids": [ids[1]]}), ctx()
+        )
+    assert await links_of(stack, created.id) == 1
+    assert await all_entries(stack) == before
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("fail_on", [1, 2])  # the incident entry, then the alert entry
+async def test_failed_unlink_restores_the_link(stack: Stack, fail_on: int) -> None:
+    created, ids = await open_incident(stack, n_alerts=2)
+    before = await all_entries(stack)
+    service = build(stack.database, IncidentsRepository(stack.database))
+    service._activity = FailingActivity(stack.database, fail_on)
+    with pytest.raises(PyMongoError):
+        await service.unlink_alert(created.id, ids[0], ctx())
+    assert await links_of(stack, created.id) == 2  # the link is back
+    assert await all_entries(stack) == before
+    # And unlinking works on retry.
+    retried = await stack.service.unlink_alert(created.id, ids[0], ctx())
+    assert retried.alert_count == 1

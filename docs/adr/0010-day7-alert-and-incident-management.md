@@ -25,7 +25,9 @@ look marked **Review**.
    an alert from an open incident to correct a mistake.
 3. **Explicit state machines, validated in the service layer, applied with compare-and-set.**
    Each change is a conditional update on the expected current status, so two analysts
-   cannot silently overwrite each other (the loser gets `409`). Tables and the reasons for
+   cannot silently overwrite each other (the loser gets `409`). The same compare-and-set
+   applies to assignment (on the assignee that was read) and to incident edits (on exactly the
+   fields being changed, so unrelated concurrent edits, notes and links do not conflict). Tables and the reasons for
    each edge are in `detection/transitions.py` and `incidents/transitions.py`, and the
    tests assert every possible pair.
    - Alerts: `new → acknowledged → in_progress → resolved | false_positive`, with
@@ -55,7 +57,9 @@ look marked **Review**.
    if any step after the insert fails (a concurrent request claims one of the alerts, a
    database error, an error while reading the result), the incident, its links and every
    history entry written so far are removed before the error propagates (MongoDB
-   transactions are not available on the standalone deployment). Each linking call tags
+   transactions are not available on the standalone deployment). Linking alerts to an
+   existing incident and unlinking one follow the same rule: a failure after the link change
+   restores the links and discards the history written so far. Each linking call tags
    its links with a batch id and only ever rolls back that batch, so two requests in the
    same millisecond cannot remove each other's links.
 7. **No automatic grouping** of alerts into incidents yet; the roadmap's auto-grouping

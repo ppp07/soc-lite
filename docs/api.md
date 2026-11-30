@@ -161,7 +161,7 @@ history and written to the audit log. Nothing here changes what the detection en
 | POST | `/alerts/{id}/acknowledge` | analyst | `new → acknowledged`; records who and when |
 | POST | `/alerts/{id}/status` | analyst | Body `{status, resolution?, note?}`. Closing (`resolved`, `false_positive`) requires `resolution` (`remediated`, `benign_activity`, `duplicate`, `accepted_risk`, `rule_tuning_needed`, `test_activity`, `other`; `other` needs a `note`). A resolution on a non-closing status is `422`. A closed alert cannot be moved here: use `/reopen` |
 | POST | `/alerts/{id}/reopen` | analyst | Body `{reason}`. Closed → `in_progress`; the earlier resolution stays in the history |
-| PUT | `/alerts/{id}/assignee` | analyst | Body `{assignee_id}`; `null` unassigns. The assignee must be an active analyst or admin (`422` otherwise). Closed alerts cannot be reassigned (`409`). Repeating the current assignment is a no-op |
+| PUT | `/alerts/{id}/assignee` | analyst | Body `{assignee_id}`; `null` unassigns. The assignee must be an active analyst or admin (`422` otherwise). Closed alerts cannot be reassigned (`409`). If someone else changes the assignee between your read and your write, you get `409` instead of silently overwriting them. Repeating the current assignment is a no-op |
 | POST | `/alerts/{id}/notes` | analyst | Body `{text}` (1-4000 chars). `201` with the stored entry |
 | GET | `/alerts/{id}/history` | viewer | Notes and actions, newest first. `limit`, `cursor` |
 
@@ -189,11 +189,11 @@ closing an incident never modifies its alerts.
 | GET | `/incidents` | viewer | Filters: `status`, `severity`, `priority` (repeatable), `assignee` (user id or `unassigned`), `from`/`to` (created), `sort`, `limit`, `cursor` |
 | POST | `/incidents` | analyst | Body `{title, description?, severity?, priority?, alert_ids[]}` (0-50 alerts, no duplicates). Severity defaults to the highest alert severity, priority (`p1`-`p4`) to a mapping from severity. `409` if any alert already belongs to an incident; `422` if an alert does not exist. All-or-nothing: if any step fails, no incident, link or history entry is left behind |
 | GET | `/incidents/{id}` | viewer | Incident with its linked `alerts` |
-| PATCH | `/incidents/{id}` | analyst | `title`, `description`, `severity`, `priority` (at least one). Not on closed incidents |
-| PUT | `/incidents/{id}/assignee` | analyst | Same rules as alerts |
+| PATCH | `/incidents/{id}` | analyst | `title`, `description`, `severity`, `priority` (at least one). Not on closed incidents. `409` if another request changed one of the same fields meanwhile; edits to other fields do not conflict |
+| PUT | `/incidents/{id}/assignee` | analyst | Same rules as alerts, including `409` on a concurrent reassignment |
 | POST | `/incidents/{id}/status` | analyst | Body `{status, resolution?, note?}` |
 | POST | `/incidents/{id}/alerts` | analyst | Body `{alert_ids[]}`: link more alerts. `409` if any is already linked, or if the incident would exceed **500 alerts** (nothing is linked in either case) |
-| DELETE | `/incidents/{id}/alerts/{alert_id}` | analyst | Unlink; the alert is untouched |
+| DELETE | `/incidents/{id}/alerts/{alert_id}` | analyst | Unlink; the alert is untouched. Linking and unlinking are all-or-nothing: if any step fails, the links and their history are restored |
 | POST | `/incidents/{id}/notes` | analyst | Body `{text}` |
 | GET | `/incidents/{id}/timeline` | viewer | Notes and history, newest first. `limit`, `cursor` |
 

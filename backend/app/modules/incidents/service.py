@@ -251,8 +251,7 @@ class IncidentsService:
         return detail
 
     async def _undo_create(self, incident_id: ObjectId, written: list[ActivityOut]) -> None:
-        for entry in written:
-            await self._activity.discard(entry.id)
+        await self._discard_all(written)
         await self._links.delete_for_incident(incident_id)
         await self._incidents.delete(incident_id)
 
@@ -304,9 +303,14 @@ class IncidentsService:
                 changes["severity_rank"] = Severity(value).rank
         if not changes:
             return await self._detail(oid)
+        # Compare-and-set on exactly the fields being edited: a concurrent edit of the same
+        # field is a conflict, while edits to other fields (or notes, links) are not.
+        expected: Document = {field: doc.get(field) for field in diff}
         changes["updated_at"] = datetime.now(UTC)
-        if not await self._incidents.update_unless_closed(oid, changes):
-            raise ConflictError("The incident was closed or changed by someone else.")
+        if not await self._incidents.update_unless_closed(oid, expected, changes):
+            raise ConflictError(
+                "The incident was closed, or someone else changed these fields. Reload and retry."
+            )
         await self._activity.record(
             TargetType.INCIDENT, oid, ActivityKind.UPDATED, ctx.actor, data={"changes": diff}
         )
@@ -336,8 +340,13 @@ class IncidentsService:
             kind, action = ActivityKind.ASSIGNED, AuditAction.INCIDENT_ASSIGN
             data = {"assignee": assignee.username, "previous": doc.get("assignee_username")}
         changes["updated_at"] = datetime.now(UTC)
-        if not await self._incidents.update_unless_closed(oid, changes):
-            raise ConflictError("The incident was closed or changed by someone else.")
+        expected_assignee = previous if isinstance(previous, str) else None
+        if not await self._incidents.update_unless_closed(
+            oid, {"assignee_id": expected_assignee}, changes
+        ):
+            raise ConflictError(
+                "The incident was closed or reassigned by someone else. Reload and retry."
+            )
         await self._activity.record(TargetType.INCIDENT, oid, kind, ctx.actor, data=data)
         await self._audit_ok(
             ctx, action, incident_id, {"assignee_id": request.assignee_id, "previous_id": previous}
@@ -438,19 +447,30 @@ class IncidentsService:
             linked_by=ctx.actor.id,
             max_total=MAX_ALERTS_PER_INCIDENT,
         )
-        await self._still_open(oid, lambda: self._links.unlink_batch(oid, batch))
-        await self._activity.record(
-            TargetType.INCIDENT,
-            oid,
-            ActivityKind.ALERT_LINKED,
-            ctx.actor,
-            data={"alert_ids": request.alert_ids},
-        )
-        await self._record_links(reference, alert_oids, ctx, [])
+        written: list[ActivityOut] = []
+        try:
+            await self._still_open(oid, lambda: self._links.unlink_batch(oid, batch))
+            written.append(
+                await self._activity.record(
+                    TargetType.INCIDENT,
+                    oid,
+                    ActivityKind.ALERT_LINKED,
+                    ctx.actor,
+                    data={"alert_ids": request.alert_ids},
+                )
+            )
+            await self._record_links(reference, alert_oids, ctx, written)
+            detail = await self._detail(oid)
+        except BaseException:
+            # Any failure after the links were written undoes them and their history, so the
+            # request has no effect and a retry does not run into "already linked".
+            await self._discard_all(written)
+            await self._links.unlink_batch(oid, batch)
+            raise
         await self._audit_ok(
             ctx, AuditAction.INCIDENT_ALERT_LINK, incident_id, {"alerts": len(alert_oids)}
         )
-        return await self._detail(oid)
+        return detail
 
     async def unlink_alert(
         self, incident_id: str, alert_id: str, ctx: ActionContext
@@ -462,23 +482,36 @@ class IncidentsService:
         removed = await self._links.unlink(oid, alert_oid)
         if removed is None:
             raise NotFoundError
-        await self._still_open(oid, lambda: self._links.restore(removed))
-        await self._activity.record(
-            TargetType.INCIDENT,
-            oid,
-            ActivityKind.ALERT_UNLINKED,
-            ctx.actor,
-            data={"alert_ids": [alert_id]},
-        )
-        await self._activity.record(
-            TargetType.ALERT,
-            alert_oid,
-            ActivityKind.INCIDENT_UNLINKED,
-            ctx.actor,
-            data={"incident": str(doc["reference"])},
-        )
+        written: list[ActivityOut] = []
+        try:
+            await self._still_open(oid, lambda: self._links.restore(removed))
+            written.append(
+                await self._activity.record(
+                    TargetType.INCIDENT,
+                    oid,
+                    ActivityKind.ALERT_UNLINKED,
+                    ctx.actor,
+                    data={"alert_ids": [alert_id]},
+                )
+            )
+            written.append(
+                await self._activity.record(
+                    TargetType.ALERT,
+                    alert_oid,
+                    ActivityKind.INCIDENT_UNLINKED,
+                    ctx.actor,
+                    data={"incident": str(doc["reference"])},
+                )
+            )
+            detail = await self._detail(oid)
+        except BaseException:
+            # Put the link back and drop its history: the request has no effect.
+            # (restore() is idempotent if the closed-incident guard already restored it.)
+            await self._discard_all(written)
+            await self._links.restore(removed)
+            raise
         await self._audit_ok(ctx, AuditAction.INCIDENT_ALERT_UNLINK, incident_id, {"alerts": 1})
-        return await self._detail(oid)
+        return detail
 
     # --- notes / timeline -------------------------------------------------------------------
     async def add_note(self, incident_id: str, note: NoteIn, ctx: ActionContext) -> ActivityOut:
@@ -488,11 +521,19 @@ class IncidentsService:
         entry = await self._activity.record(
             TargetType.INCIDENT, oid, ActivityKind.NOTE, ctx.actor, text=note.text
         )
-        await self._still_open(oid, lambda: self._activity.discard(entry.id))
+        try:
+            await self._still_open(oid, lambda: self._activity.discard(entry.id))
+        except BaseException:
+            await self._activity.discard(entry.id)  # no-op if the guard already removed it
+            raise
         await self._audit_ok(
             ctx, AuditAction.INCIDENT_NOTE_ADD, incident_id, {"length": len(note.text)}
         )
         return entry
+
+    async def _discard_all(self, written: list[ActivityOut]) -> None:
+        for entry in written:
+            await self._activity.discard(entry.id)
 
     async def timeline(self, incident_id: str, *, limit: int, cursor: str | None) -> ActivityPage:
         if not 1 <= limit <= MAX_LIMIT:
