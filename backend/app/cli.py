@@ -1,12 +1,16 @@
 """Operator commands. Run inside the backend environment/container:
 
     python -m app.cli create-admin --username alice --email alice@example.com
+    python -m app.cli reset-admin-password --username alice
     python -m app.cli detect
 
 The password is read from an interactive prompt (never from argv or the environment, so it
 cannot leak via process listings or shell history). The command refuses to run if an active
 administrator already exists, unless ``--force`` is given, so it cannot be used as a backdoor
 to mint extra admins without shell access to the deployment.
+
+``reset-admin-password`` only changes the password of an existing, active administrator
+(recovery); it never creates users and is audited without recording any secret.
 """
 
 import argparse
@@ -52,6 +56,21 @@ async def create_admin(username: str, email: str, password: str, *, force: bool)
         await client.close()
 
 
+async def reset_admin_password(username: str, password: str) -> str:
+    settings = get_settings()
+    if settings.mongodb_uri is None:
+        msg = "SOC_MONGODB_URI is not configured"
+        raise RuntimeError(msg)
+    client = create_client(settings)
+    try:
+        database = client[settings.mongodb_db]
+        service = UsersService(UsersRepository(database), AuditService(AuditRepository(database)))
+        user = await service.recover_admin_password(username, password)
+        return user.username
+    finally:
+        await client.close()
+
+
 async def detect() -> str:
     """Run every enabled detection rule once. Records alerts only; takes no action."""
     settings = get_settings()
@@ -83,6 +102,10 @@ def main(argv: list[str] | None = None) -> int:
     admin.add_argument("--username", required=True)
     admin.add_argument("--email", required=True)
     admin.add_argument("--force", action="store_true", help="allow when an admin already exists")
+    reset = sub.add_parser(
+        "reset-admin-password", help="reset the password of an existing active administrator"
+    )
+    reset.add_argument("--username", required=True)
     sub.add_parser("detect", help="run all enabled detection rules once and record alerts")
     args = parser.parse_args(argv)
 
@@ -96,12 +119,18 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return 0
 
-    password = getpass.getpass("Password: ")
+    recovering = args.command == "reset-admin-password"
+    password = getpass.getpass("New password: " if recovering else "Password: ")
     if password != getpass.getpass("Repeat password: "):
         print("error: passwords do not match", file=sys.stderr)
         return 2
     try:
-        username = asyncio.run(create_admin(args.username, args.email, password, force=args.force))
+        if recovering:
+            username = asyncio.run(reset_admin_password(args.username, password))
+        else:
+            username = asyncio.run(
+                create_admin(args.username, args.email, password, force=args.force)
+            )
     except ValidationError as exc:
         # Only locations/messages: never echo the submitted password.
         for err in exc.errors():
@@ -112,7 +141,10 @@ def main(argv: list[str] | None = None) -> int:
     except (AppError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    print(f"created administrator '{username}'")
+    if recovering:
+        print(f"password reset for administrator '{username}'")
+    else:
+        print(f"created administrator '{username}'")
     return 0
 
 

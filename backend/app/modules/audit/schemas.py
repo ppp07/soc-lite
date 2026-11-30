@@ -46,3 +46,4 @@ class AuditAction(StrEnum):
     INCIDENT_ALERT_LINK = "incident.alert_link"
     INCIDENT_ALERT_UNLINK = "incident.alert_unlink"
     SYSTEM_BOOTSTRAP_ADMIN = "system.bootstrap_admin"
+    SYSTEM_ADMIN_PASSWORD_RECOVERY = "system.admin_password_recovery"  # noqa: S105 - action name

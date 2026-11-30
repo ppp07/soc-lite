@@ -37,7 +37,7 @@ uv run mypy                    # strict type checking
 backend/
 ├── app/
 │   ├── main.py             # create_app() factory: settings, logging, CORS, errors, routers
-│   ├── cli.py              # python -m app.cli create-admin | detect
+│   ├── cli.py              # python -m app.cli create-admin | reset-admin-password | detect
 │   ├── db/                 # AsyncMongoClient factory, index bootstrap, get_database
 │   ├── core/
 │   │   ├── config.py       # Settings (pydantic-settings, SOC_* env vars)
@@ -134,6 +134,14 @@ an anonymous request to any other route does not get `401`.
 uv run python -m app.cli create-admin --username alice --email alice@example.com
 # in Docker:
 docker compose exec backend python -m app.cli create-admin --username alice --email alice@example.com
+
+# Recover access: reset the password of an EXISTING, ACTIVE administrator by username.
+# Prompts twice without echo; changes only the password (plus: revokes that user's issued
+# tokens and clears any lockout). Refuses unknown, non-admin or deactivated accounts, never
+# creates users, and records a `system.admin_password_recovery` audit event (username only,
+# never the password or hash).
+uv run python -m app.cli reset-admin-password --username alice
+docker compose exec backend python -m app.cli reset-admin-password --username alice
 
 # Run all enabled detection rules once (records alerts only; safe to repeat):
 uv run python -m app.cli detect
