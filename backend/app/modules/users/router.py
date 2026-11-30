@@ -61,7 +61,7 @@ async def get_user(user_id: str, _admin: AdminUser, service: Service) -> UserPub
     return (await service.get_user(user_id)).public()
 
 
-@router.patch("/{user_id}", response_model=UserPublic, summary="Update role/active/password")
+@router.patch("/{user_id}", response_model=UserPublic, summary="Update email/role/active/password")
 async def update_user(
     user_id: str, data: UserUpdate, request: Request, admin: AdminUser, service: Service
 ) -> UserPublic:
