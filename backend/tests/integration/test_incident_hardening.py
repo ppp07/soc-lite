@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+import anyio
 import pytest
 from bson import ObjectId
 from fastapi.testclient import TestClient
@@ -549,3 +550,73 @@ async def test_failed_unlink_restores_the_link(stack: Stack, fail_on: int) -> No
     # And unlinking works on retry.
     retried = await stack.service.unlink_alert(created.id, ids[0], ctx())
     assert retried.alert_count == 1
+
+
+# --- cleanup survives cancellation and failing steps ----------------------------------------------
+class BlockingActivity(ActivityService):
+    """Hangs on the n-th activity write, like a request stuck on a slow database."""
+
+    def __init__(self, database: AsyncDatabase[Document], block_on: int) -> None:
+        super().__init__(ActivityRepository(database))
+        self.calls = 0
+        self.block_on = block_on
+
+    async def record(self, *args: Any, **kwargs: Any) -> Any:
+        self.calls += 1
+        if self.calls == self.block_on:
+            await anyio.sleep_forever()
+        return await super().record(*args, **kwargs)
+
+
+@pytest.mark.anyio
+async def test_cancelled_create_still_finishes_its_cleanup(stack: Stack) -> None:
+    ids = [await alert(stack.database, i) for i in range(2)]
+    service = build(stack.database, IncidentsRepository(stack.database))
+    service._activity = BlockingActivity(stack.database, block_on=2)
+    with anyio.move_on_after(0.3) as scope:  # cancels the request mid-way
+        await service.create(
+            IncidentCreate.model_validate({"title": "Cancelled case", "alert_ids": ids}), ctx()
+        )
+    assert scope.cancelled_caught
+    assert await stack.database[INCIDENTS].count_documents({}) == 0
+    assert await stack.database[INCIDENT_ALERTS].count_documents({}) == 0
+    assert await stack.database[ACTIVITY].count_documents({}) == 0
+
+
+@pytest.mark.anyio
+async def test_cancelled_link_still_finishes_its_cleanup(stack: Stack) -> None:
+    created, ids = await open_incident(stack, n_alerts=1)
+    before = await all_entries(stack)
+    service = build(stack.database, IncidentsRepository(stack.database))
+    service._activity = BlockingActivity(stack.database, block_on=2)
+    with anyio.move_on_after(0.3) as scope:
+        await service.link_alerts(
+            created.id, LinkAlertsRequest.model_validate({"alert_ids": [ids[1]]}), ctx()
+        )
+    assert scope.cancelled_caught
+    assert await links_of(stack, created.id) == 1
+    assert await all_entries(stack) == before
+
+
+@pytest.mark.anyio
+async def test_one_failing_cleanup_step_neither_skips_the_rest_nor_hides_the_error(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = [await alert(stack.database, 0)]
+    service = build(stack.database, IncidentsRepository(stack.database))
+    service._activity = FailingActivity(stack.database, fail_on=2)
+    original = service._activity.discard
+
+    async def broken_discard(entry_id: str) -> None:
+        await original(entry_id)
+        raise PyMongoError("cleanup step failed")
+
+    monkeypatch.setattr(service._activity, "discard", broken_discard)
+    # The caller still sees the ORIGINAL failure, not the cleanup's...
+    with pytest.raises(PyMongoError, match="simulated outage"):
+        await service.create(
+            IncidentCreate.model_validate({"title": "Doomed", "alert_ids": ids}), ctx()
+        )
+    # ...and the failing discard did not stop links and the incident from being removed.
+    assert await stack.database[INCIDENTS].count_documents({}) == 0
+    assert await stack.database[INCIDENT_ALERTS].count_documents({}) == 0

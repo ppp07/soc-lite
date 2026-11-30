@@ -5,8 +5,11 @@ leaves every alert (status, evidence, history) exactly as it was.
 
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
+import anyio
+import structlog
 from bson import ObjectId
 
 from app.common.context import ActionContext
@@ -43,6 +46,8 @@ from app.modules.incidents.schemas import (
 from app.modules.incidents.transitions import REOPEN_EDGES, check_transition
 from app.modules.users.schemas import Role
 from app.modules.users.service import UsersService
+
+_logger = structlog.get_logger(__name__)
 
 DEFAULT_PRIORITY = {
     Severity.CRITICAL: Priority.P1,
@@ -251,9 +256,11 @@ class IncidentsService:
         return detail
 
     async def _undo_create(self, incident_id: ObjectId, written: list[ActivityOut]) -> None:
-        await self._discard_all(written)
-        await self._links.delete_for_incident(incident_id)
-        await self._incidents.delete(incident_id)
+        await self._cleanup(
+            *self._discard_steps(written),
+            lambda: self._links.delete_for_incident(incident_id),
+            lambda: self._incidents.delete(incident_id),
+        )
 
     async def get(self, incident_id: str) -> IncidentDetail:
         return await self._detail(parse_object_id(incident_id))
@@ -464,8 +471,9 @@ class IncidentsService:
         except BaseException:
             # Any failure after the links were written undoes them and their history, so the
             # request has no effect and a retry does not run into "already linked".
-            await self._discard_all(written)
-            await self._links.unlink_batch(oid, batch)
+            await self._cleanup(
+                *self._discard_steps(written), lambda: self._links.unlink_batch(oid, batch)
+            )
             raise
         await self._audit_ok(
             ctx, AuditAction.INCIDENT_ALERT_LINK, incident_id, {"alerts": len(alert_oids)}
@@ -507,8 +515,7 @@ class IncidentsService:
         except BaseException:
             # Put the link back and drop its history: the request has no effect.
             # (restore() is idempotent if the closed-incident guard already restored it.)
-            await self._discard_all(written)
-            await self._links.restore(removed)
+            await self._cleanup(*self._discard_steps(written), lambda: self._links.restore(removed))
             raise
         await self._audit_ok(ctx, AuditAction.INCIDENT_ALERT_UNLINK, incident_id, {"alerts": 1})
         return detail
@@ -524,16 +531,30 @@ class IncidentsService:
         try:
             await self._still_open(oid, lambda: self._activity.discard(entry.id))
         except BaseException:
-            await self._activity.discard(entry.id)  # no-op if the guard already removed it
+            await self._cleanup(lambda: self._activity.discard(entry.id))  # idempotent
             raise
         await self._audit_ok(
             ctx, AuditAction.INCIDENT_NOTE_ADD, incident_id, {"length": len(note.text)}
         )
         return entry
 
-    async def _discard_all(self, written: list[ActivityOut]) -> None:
-        for entry in written:
-            await self._activity.discard(entry.id)
+    @staticmethod
+    async def _cleanup(*steps: Callable[[], Awaitable[None]]) -> None:
+        """Run compensation steps to completion, whatever happened to the request.
+
+        Shielded, so a cancelled request still finishes its cleanup; each step is independent,
+        so one failing (for example during a database outage) neither skips the others nor
+        replaces the error being propagated. Failures are logged loudly.
+        """
+        with anyio.CancelScope(shield=True):
+            for step in steps:
+                try:
+                    await step()
+                except Exception:
+                    _logger.error("incident.cleanup_failed", exc_info=True)
+
+    def _discard_steps(self, written: list[ActivityOut]) -> list[Callable[[], Awaitable[None]]]:
+        return [partial(self._activity.discard, entry.id) for entry in written]
 
     async def timeline(self, incident_id: str, *, limit: int, cursor: str | None) -> ActivityPage:
         if not 1 <= limit <= MAX_LIMIT:

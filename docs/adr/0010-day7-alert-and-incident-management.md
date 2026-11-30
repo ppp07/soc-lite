@@ -83,6 +83,9 @@ look marked **Review**.
     only if the incident is not closed; if it matches nothing, the write is undone (links
     removed or restored, the note discarded through a compensation-only repository method) and
     the request fails with `409`. The status check up front remains for clear, early errors.
+    Compensation runs shielded from cancellation, and every step is independent: a failing
+    step is logged (`incident.cleanup_failed`) and neither skips the remaining steps nor
+    replaces the error being reported.
 11. **An incident holds at most 500 alerts.** The cap is checked after the insert, so concurrent
     requests cannot both slip under it; the detail view therefore always lists every link, and
     `alert_count` is read from the database rather than from the listed page.
