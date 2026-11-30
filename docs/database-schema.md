@@ -42,7 +42,7 @@ erDiagram
   `target_type`, `target_id`, `ip`, `request_id`, sanitized `details`. Indexes `ts`, `actor_ts`,
   `action_ts`. The repository exposes insert only. Implemented actions: `auth.login.success|failure`,
   `auth.lockout`, `authz.denied`, `user.create|update|role_change|deactivate|password_change`,
-  `apikey.create|revoke|auth.failure`, `system.bootstrap_admin`.
+  `apikey.create|revoke|auth.failure`, `system.bootstrap_admin`, `system.admin_password_recovery`.
 - **`events`** (flat model; the nested `source{}`/`user{}`/`host{}`/`http{}` objects and 0-10
   severity below are **not** used yet):
 

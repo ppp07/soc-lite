@@ -72,6 +72,28 @@ class UsersRepository:
             raise ConflictError("A user with that email or username already exists.") from None
         return _to_record(doc) if doc else None
 
+    async def reset_admin_password(
+        self, user_id: ObjectId, *, password_hash: str, now: datetime
+    ) -> UserRecord | None:
+        """Replace the hash of an *active administrator* only (the filter is the guard).
+
+        Touches nothing but the credential and the auth state that would otherwise block or
+        outlive it: old tokens are revoked and any lockout is cleared.
+        """
+        doc = await self._collection.find_one_and_update(
+            {"_id": user_id, "role": Role.ADMIN.value, "is_active": True},
+            {
+                "$set": {
+                    "password_hash": password_hash,
+                    "tokens_valid_from": now,
+                    "failed_login_count": 0,
+                    "locked_until": None,
+                }
+            },
+            return_document=True,
+        )
+        return _to_record(doc) if doc else None
+
     async def register_failed_login(
         self, user_id: ObjectId, *, lock_after: int, lock_until: datetime
     ) -> bool:

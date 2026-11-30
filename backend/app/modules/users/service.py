@@ -171,6 +171,43 @@ class UsersService:
             )
         return updated
 
+    async def recover_admin_password(self, username: str, password: str) -> UserRecord:
+        """Operator recovery (CLI only): set a new password on an existing active admin.
+
+        Authorization is shell access to the deployment. Anything that is not an active
+        administrator is refused with one generic error and audited as ``denied``.
+        """
+        normalized = username.strip().lower()
+        user = await self._repository.get_by_username(normalized)
+        if user is None or user.role is not Role.ADMIN or not user.is_active:
+            await self._audit_recovery(AuditOutcome.DENIED, user, normalized)
+            raise NotFoundError("No active administrator with that username.")
+        try:
+            validate_password_policy(password, username=user.username)
+        except ValueError as exc:
+            raise ValidationFailedError(str(exc)) from None
+        updated = await self._repository.reset_admin_password(
+            parse_object_id(user.id),
+            password_hash=await hash_password_async(password),
+            now=datetime.now(UTC),
+        )
+        if updated is None:  # demoted/deactivated between lookup and write
+            await self._audit_recovery(AuditOutcome.DENIED, user, normalized)
+            raise NotFoundError("No active administrator with that username.")
+        await self._audit_recovery(AuditOutcome.SUCCESS, updated, normalized)
+        return updated
+
+    async def _audit_recovery(
+        self, outcome: AuditOutcome, user: UserRecord | None, username: str
+    ) -> None:
+        await self._audit.record(
+            AuditAction.SYSTEM_ADMIN_PASSWORD_RECOVERY,
+            outcome,
+            target_type="user",
+            target_id=user.id if user else None,
+            details={"username": username, "via": "cli"},
+        )
+
     async def find_by_username(self, username: str) -> UserRecord | None:
         return await self._repository.get_by_username(username.strip().lower())
 

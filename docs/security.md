@@ -137,7 +137,7 @@ Audit writes happen in the service layer so they cannot be bypassed by a new rou
 |---|---|
 | Auth | `auth.login.success`, `auth.login.failure`, `auth.lockout`, `auth.logout`, `auth.refresh`, `auth.refresh.reuse_detected` |
 | Authorization | `authz.denied` |
-| Users | `user.create`, `user.update`, `user.role_change`, `user.email_change`, `user.deactivate`, `user.delete`, `user.password_change` |
+| Users | `user.create`, `user.update`, `user.role_change`, `user.email_change`, `user.deactivate`, `user.delete`, `user.password_change`, `system.admin_password_recovery` (CLI recovery) |
 | API keys | `apikey.create`, `apikey.revoke`, `apikey.auth.failure` |
 | Rules | `rule.enable`, `rule.disable`, `rule.params_update` (implemented Day 6), `detection.run` (admin-triggered run) |
 | Alerts | `alert.acknowledge`, `alert.assign`, `alert.unassign`, `alert.status_change`, `alert.reopen`, `alert.note_add` (implemented Day 7); `alert.bulk_update` (planned) |
