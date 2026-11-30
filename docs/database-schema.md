@@ -2,7 +2,7 @@
 
 > Status: **Approved design (Day 1)**. Collections are created incrementally; indexes are
 > bootstrapped idempotently at startup by `backend/app/db/indexes.py`. Implemented on Day 5:
-> `users`, `api_keys`, `events`, `audit_logs`; Day 6: `alerts`, `detection_rules`. **Where the implementation differs from the
+> `users`, `api_keys`, `events`, `audit_logs`; Day 6: `alerts`, `detection_rules`; Day 7: `incidents`, `incident_alerts`, `activity`, `counters`. **Where the implementation differs from the
 > tables below, see the "Implemented on Day 5" section and [ADR-0008](adr/0008-day5-backend-core-decisions.md).**
 
 ## Conventions
@@ -75,12 +75,33 @@ erDiagram
     `false_positive`), `fingerprint` (unique), `entity_key`, `entities{ips[], users[]}`,
     `first_seen`, `last_seen`, `count`, `window_seconds`, `mitre[]` (snapshot, with
     explanation), `mitre_unmapped_reason`, `evidence_event_ids` (ObjectIds, max 100), `rule_params`
-    (thresholds in force), `details`, `created_at`, `updated_at`. Not yet: `assignee_id`,
-    `incident_id`, `comments`, `ml_score`.
+    (thresholds in force), `details`, `created_at`, `updated_at`. Day 7 adds the workflow
+    fields (all optional, so Day 6 documents stay valid): `assignee_id` (string user id) and
+    `assignee_username`, `acknowledged_at`, `acknowledged_by`, and `resolution`
+    (`{reason, note, resolved_by, resolved_at}`; cleared on reopen). The incident link is **not**
+    stored on the alert (see `incident_alerts`) and comments live in `activity`, so the
+    design table's `incident_id` and `comments` fields do not exist. Not yet: `ml_score`.
   - Alert indexes: unique `fingerprint_unique`; `created_id`; `status_sev_created`;
-    `rule_entity_seen` (dedup merge lookup); `technique`; `ip_created`. The API never returns
+    `rule_entity_seen` (dedup merge lookup); `technique`; `ip_created`;
+    `assignee_status_created` (Day 7). The API never returns
     `_id`, `fingerprint`, `severity_rank`, `entity_key`.
-- Not yet created: `refresh_tokens`, `raw_logs`, `incidents`,
+- Implemented on Day 7 (differs from the design tables below; see
+  [ADR-0010](adr/0010-day7-alert-and-incident-management.md)):
+  - `incidents`: `reference` (unique, `INC-0001`), `title`, `description`, `severity` +
+    `severity_rank`, `priority` (`p1`-`p4`), `status`, `assignee_id`, `assignee_username`,
+    `created_by`, `created_by_id`, `created_at`, `updated_at`, `resolved_at`, `closed_at`,
+    `resolution` (`{type, summary, root_cause, resolved_by, resolved_at}`), `closure`
+    (`{note, closed_by, closed_at}`). There is no embedded `alert_ids` or `timeline`.
+    Indexes: `reference_unique`, `created_id`, `status_sev_created`, `assignee_status_created`.
+  - `incident_alerts`: one document per link: `incident_id`, `incident_reference`, `alert_id`,
+    `linked_by`, `linked_at`. Unique index `alert_unique` on `alert_id` (an alert belongs to at
+    most one incident, and the pair can never be duplicated); index `incident`.
+  - `activity`: append-only notes and history for alerts and incidents: `target_type`
+    (`alert` | `incident`), `target_id`, `kind`, `actor_id`, `actor_username`, `actor_role`,
+    `text` (notes, reasons), `data` (small structured detail), `ts`. Index `target_ts`.
+    The repository exposes insert and read only.
+  - `counters`: `{_id: "incident", seq}` for atomic reference numbers.
+- Not yet created: `refresh_tokens`, `raw_logs`,
   `playbooks`, `response_actions`, `blocklist`, `ml_models`.
 
 ## Collections

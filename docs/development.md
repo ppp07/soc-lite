@@ -103,6 +103,21 @@ docker compose config -q          # validate the Compose file
 - **Security posture:** non-root containers, read-only root filesystems for backend and
   frontend, `cap_drop: ALL`, `no-new-privileges`, MongoDB on an internal network.
 
+### Full-stack smoke test
+
+`scripts/smoke-workflow.sh` drives the Day 7 workflow through the public nginx entrypoint
+(ingest, detect, acknowledge, assign, note, create an incident from an alert, resolve, close,
+and check the alert is untouched). It creates throwaway users, keys and events, so run it
+against a disposable stack, never one with real data:
+
+```bash
+FRONTEND_PORT=18080 docker compose -p soclite-smoke up --build -d
+docker compose -p soclite-smoke exec -T backend python -m app.cli create-admin \
+  --username smokeadmin --email smokeadmin@example.com   # prompts for a password
+SMOKE_URL=http://127.0.0.1:18080 SMOKE_ADMIN=smokeadmin SMOKE_PASSWORD='...' scripts/smoke-workflow.sh
+docker compose -p soclite-smoke down -v                  # removes only the smoke project
+```
+
 ### Troubleshooting
 
 | Symptom | Fix |

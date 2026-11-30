@@ -175,8 +175,9 @@ soc-lite/
 | **Suspicious login rules** | Impossible travel, new country for user, off-hours login vs. baseline, success after repeated failures, login to disabled/privileged account. |
 | **Brute-force rules** | Classic (one IP → one user), password spraying (one IP → many users), distributed (many IPs → one user). |
 | **ML anomaly detection** | Scikit-learn `IsolationForest` over per-entity time-window features. Versioned model registry with integrity hashes. See [ADR-0006](adr/0006-isolation-forest-anomaly-detection.md). |
-| **Alert manager** | Deduplicates findings via fingerprint + suppression window; lifecycle `new → acknowledged → in_progress → resolved / false_positive`; assignment, comments, evidence links. |
-| **Incident manager** | Groups alerts (manual or automatic by shared entity within a window); timeline; owner; priority; MTTA/MTTR metrics. |
+| **Alert manager** | Deduplicates findings via fingerprint + suppression window (Day 6). Day 7 adds the lifecycle `new → acknowledged → in_progress → resolved / false_positive` with a validated transition table, assignment, resolution reasons, reopening, notes and history (`modules/detection/workflow.py`, `transitions.py`); alert storage stays in the detection module. |
+| **Incident manager** | `modules/incidents` (Day 7): incidents with references, severity/priority, a validated status machine, assignment, mandatory resolution/closure details and alert linking via `incident_alerts` (an alert belongs to at most one incident). Alerts and incidents are separate records: closing an incident never edits its alerts. Manual grouping only; automatic grouping and MTTA/MTTR metrics are planned. |
+| **Activity** | `modules/activity` (Day 7): append-only notes and history shared by alerts and incidents; the source of the alert history and incident timeline. Distinct from the audit log. |
 | **Response engine** | Playbooks (`trigger → actions`), auto or approval mode, dry-run, revert. Actions write only to SOC-Lite's own collections. |
 | **Audit** | Append-only record of security-relevant actions. See [security.md §7](security.md#7-audit-logging). |
 | **Dashboard** | Aggregation endpoints for KPIs, time series and top-N. |

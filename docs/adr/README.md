@@ -15,6 +15,7 @@ the old one.
 | [0007](0007-mitre-attack-mapping.md) | MITRE ATT&CK mapping as rule metadata | Accepted |
 | [0008](0008-day5-backend-core-decisions.md) | Backend core: scoped decisions for authentication, ingestion and event storage | Accepted |
 | [0009](0009-day6-detection-engine.md) | Detection engine: scoped decisions | Accepted |
+| [0010](0010-day7-alert-and-incident-management.md) | Alert investigation and incident management | Accepted |
 
 ## Template
 

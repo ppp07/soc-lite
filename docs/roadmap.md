@@ -20,7 +20,7 @@ Legend: ☐ planned · ◐ in progress (implemented, awaiting merge) · ☑ merg
 
 | Day | Branch | Deliverable | Status |
 |---|---|---|---|
-| 8 | `feat/frontend-auth` | Login page, in-memory token, silent refresh, protected routes | ☐ |
+| 8 | `feat/frontend-auth` | Login page, in-memory token, silent refresh, protected routes | ◐ (sign-in form and in-memory token delivered with Day 7 for the Alerts/Incidents pages; silent refresh needs the backend refresh endpoint, and the other routes are not gated yet) |
 | 9–10 | `feat/simulator` | Seeded baseline + attack scenarios, datasets, CLI | ☐ |
 | 11 | `feat/ingestion` | HTTP ingest (API keys), event bus, file + syslog collectors | ☐ |
 | 12–13 | `feat/parsing` | Parsers, normalizer, geo enrichment, parse-failure handling | ☐ |
@@ -33,8 +33,8 @@ Legend: ☐ planned · ◐ in progress (implemented, awaiting merge) · ☑ merg
 | 15–16 | `feat/detection-engine` | Rule interface, sliding windows, rule config, **MITRE mapping module** | ✔ (built as Day 6 of the build log, with seven rules and alert persistence; [ADR-0009](adr/0009-day6-detection-engine.md)) |
 | 17 | `feat/brute-force-rules` | Classic, spraying, distributed (T1110.x) | ☐ |
 | 18 | `feat/suspicious-login-rules` | Impossible travel, new country, off-hours, success-after-failures (T1078) | ☐ |
-| 19–20 | `feat/alerts` | Dedup, lifecycle, API, Alerts UI with severity + MITRE badges | ☐ |
-| 21 | `feat/incidents` | Incident API, auto-grouping, timeline, Incidents UI | ☐ |
+| 19–20 | `feat/alerts` | Dedup, lifecycle, API, Alerts UI with severity + MITRE badges | ✔ (dedup Day 6; lifecycle, API and Alerts UI built as Day 7 of the build log; bulk actions not done; [ADR-0010](adr/0010-day7-alert-and-incident-management.md)) |
+| 21 | `feat/incidents` | Incident API, auto-grouping, timeline, Incidents UI | ◐ (API, timeline and UI built as Day 7 of the build log; **auto-grouping not done**) |
 
 ## Week 4: Dashboard, response, ML, finish
 
