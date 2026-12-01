@@ -4,7 +4,8 @@ import type { AlertsSeries, EventsSeries } from '../../api/schemas/dashboard'
 import { SEVERITIES_BY_RANK } from './severityOrder'
 
 /** Percentage change against the previous window, in words the UI can show next to an arrow. */
-export function deltaFrom(value: number, previous: number): StatDelta {
+export function deltaFrom(value: number, previous: number | null): StatDelta | undefined {
+  if (previous === null) return undefined // no stored history: say nothing rather than guess
   if (value === previous) return { direction: 'flat', text: 'vs prior 24 h' }
   if (previous === 0) return { direction: 'up', text: 'from none in the prior 24 h' }
   const pct = Math.round((Math.abs(value - previous) / previous) * 100)

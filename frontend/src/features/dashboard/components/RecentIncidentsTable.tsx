@@ -14,8 +14,8 @@ export function RecentIncidentsTable() {
   const query = useRecentIncidents(LIMIT)
   return (
     <DataCard
-      title="Incident activity"
-      description="Most recently updated incidents"
+      title="Most recently created"
+      description="Newest incidents first"
       query={query}
       isEmpty={(d) => d.items.length === 0}
       empty={{
@@ -37,7 +37,7 @@ export function RecentIncidentsTable() {
       }
     >
       {(page) => (
-        <Table caption="Incidents, most recently updated first">
+        <Table caption="Incidents, newest first">
           <THead>
             <Tr>
               <Th>Incident</Th>

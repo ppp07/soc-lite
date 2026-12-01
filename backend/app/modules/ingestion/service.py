@@ -4,33 +4,60 @@ This module only validates and stores data. It never executes, evaluates or fetc
 derived from event content (no shell, no templates, no outbound requests).
 """
 
-from pydantic import ValidationError
+from typing import Any
 
+import structlog
+from pydantic import ValidationError
+from pymongo.errors import PyMongoError
+
+from app.common.ids import parse_object_id
 from app.common.ratelimit import RateLimiter
 from app.core.config import Settings
 from app.core.errors import PayloadTooLargeError, TooManyRequestsError
-from app.modules.api_keys.schemas import ApiKeyRecord
 from app.modules.events.schemas import EventIn
 from app.modules.events.service import EventsService
+from app.modules.ingestion.principal import IngestPrincipal
 from app.modules.ingestion.schemas import FieldError, IngestError, IngestRequest, IngestResult
+from app.modules.sources.repository import SourcesRepository
 
 MAX_REPORTED_ERRORS = 100
+_logger = structlog.get_logger(__name__)
 
 
 class IngestionService:
-    def __init__(self, settings: Settings, events: EventsService, limiter: RateLimiter) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        events: EventsService,
+        limiter: RateLimiter,
+        sources: SourcesRepository | None = None,
+    ) -> None:
         self._settings = settings
         self._events = events
         self._limiter = limiter
+        self._sources = sources
 
-    async def ingest(self, request: IngestRequest, principal: ApiKeyRecord) -> IngestResult:
+    async def _note(self, source_id: str | None, **counts: Any) -> None:
+        """Per-source health counters. Best effort: bookkeeping never fails an ingest."""
+        if source_id is None or self._sources is None:
+            return
+        try:
+            await self._sources.record_batch(parse_object_id(source_id), **counts)
+        except PyMongoError:
+            _logger.warning("source.metrics_failed", exc_info=True)
+
+    async def ingest(self, request: IngestRequest, principal: IngestPrincipal) -> IngestResult:
+        key = principal.key
+        source_id = key.source_id
+        allowed = frozenset(principal.source["allowed_apps"]) if principal.source else frozenset()
         total = len(request.events)
         if total > self._settings.ingest_max_batch_size:
             raise PayloadTooLargeError(
                 f"A batch may contain at most {self._settings.ingest_max_batch_size} events."
             )
-        retry_after = self._limiter.check(principal.id, cost=total)
+        retry_after = self._limiter.check(key.id, cost=total)
         if retry_after is not None:
+            await self._note(source_id, rate_limited=True)
             raise TooManyRequestsError("Ingestion rate limit exceeded.", retry_after=retry_after)
 
         valid: list[EventIn] = []
@@ -39,7 +66,23 @@ class IngestionService:
         rejected = 0
         for index, raw in enumerate(request.events):
             try:
-                valid.append(EventIn.model_validate(raw))
+                event = EventIn.model_validate(raw)
+                if allowed and event.source_app not in allowed:
+                    rejected += 1
+                    if len(errors) < MAX_REPORTED_ERRORS:
+                        errors.append(
+                            IngestError(
+                                index=index,
+                                errors=[
+                                    FieldError(
+                                        loc=["source_app"],
+                                        msg="source_app is not permitted for this source",
+                                    )
+                                ],
+                            )
+                        )
+                    continue
+                valid.append(event)
                 valid_indices.append(index)
             except ValidationError as exc:
                 rejected += 1
@@ -54,7 +97,7 @@ class IngestionService:
                             ],
                         )
                     )
-        outcome = await self._events.store_batch(valid, source_key_id=principal.id)
+        outcome = await self._events.store_batch(valid, source_key_id=key.id, source_id=source_id)
         for position in outcome.failed:
             if len(errors) < MAX_REPORTED_ERRORS:
                 errors.append(
@@ -65,6 +108,13 @@ class IngestionService:
                         ],
                     )
                 )
+        await self._note(
+            source_id,
+            accepted=outcome.inserted,
+            duplicates=outcome.duplicates,
+            rejected=rejected,
+            failed=len(outcome.failed),
+        )
         return IngestResult(
             accepted=outcome.inserted,
             duplicates=outcome.duplicates,

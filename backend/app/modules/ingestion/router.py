@@ -2,8 +2,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
 
-from app.modules.api_keys.schemas import ApiKeyRecord
 from app.modules.ingestion.deps import get_ingest_principal, get_ingestion_service
+from app.modules.ingestion.principal import IngestPrincipal
 from app.modules.ingestion.schemas import IngestRequest, IngestResult
 from app.modules.ingestion.service import IngestionService
 
@@ -26,7 +26,7 @@ router = APIRouter(prefix="/ingest", tags=["ingestion"])
 async def ingest_events(
     body: IngestRequest,
     response: Response,
-    principal: Annotated[ApiKeyRecord, Depends(get_ingest_principal)],
+    principal: Annotated[IngestPrincipal, Depends(get_ingest_principal)],
     service: Annotated[IngestionService, Depends(get_ingestion_service)],
 ) -> IngestResult:
     result = await service.ingest(body, principal)

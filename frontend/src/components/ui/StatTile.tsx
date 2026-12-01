@@ -14,6 +14,8 @@ interface StatTileProps {
   value: string
   unit?: string
   delta?: StatDelta
+  /** A plain-language footnote, e.g. why a figure is unavailable. */
+  note?: string
   loading?: boolean
 }
 
@@ -25,7 +27,7 @@ const DELTA_ICON = { up: ArrowUp, down: ArrowDown, flat: Minus } as const
  * arrow: it is deliberately neutral, because "up" is good for some metrics and bad for others.
  * Render inside a <dl>.
  */
-export function StatTile({ label, value, unit, delta, loading = false }: StatTileProps) {
+export function StatTile({ label, value, unit, delta, note, loading = false }: StatTileProps) {
   const id = useId()
   const DeltaIcon = delta ? DELTA_ICON[delta.direction] : null
   return (
@@ -55,6 +57,7 @@ export function StatTile({ label, value, unit, delta, loading = false }: StatTil
                 <span>{`${DELTA_WORD[delta.direction]} ${delta.text}`}</span>
               </p>
             ) : null}
+            {note ? <p className="mt-1.5 text-sm text-text-muted">{note}</p> : null}
           </>
         )}
       </dd>

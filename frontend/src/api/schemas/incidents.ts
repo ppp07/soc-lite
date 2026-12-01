@@ -5,7 +5,7 @@ import { incidentStatusSchema, isoDateTime, page, severitySchema } from './commo
 /** Row shape for GET /incidents (provisional; see common.ts). `owner` is a display name. */
 export const incidentListItemSchema = z.object({
   id: z.string(),
-  number: z.string().regex(/^INC-\d{4}$/),
+  number: z.string().regex(/^INC-\d+$/),
   title: z.string(),
   severity: severitySchema,
   status: incidentStatusSchema,

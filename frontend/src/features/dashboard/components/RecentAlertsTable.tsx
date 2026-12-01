@@ -16,7 +16,7 @@ export function RecentAlertsTable() {
   return (
     <DataCard
       title="Recent alerts"
-      description="Most recently active, newest first"
+      description="Most recently created, newest first"
       query={query}
       isEmpty={(d) => d.items.length === 0}
       empty={{
@@ -30,7 +30,7 @@ export function RecentAlertsTable() {
           ))}
         </div>
       }
-      footnote="Times in UTC"
+      footnote="Times in UTC. Info-severity alerts are not listed."
       actions={
         <LinkButton to={ROUTES.alerts.path} variant="ghost" size="sm">
           View all alerts

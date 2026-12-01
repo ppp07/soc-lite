@@ -73,6 +73,12 @@ class Seeder:
                 ]
             )
 
+    def deactivate(self, username: str) -> None:
+        with MongoClient[dict[str, Any]](self._uri) as client:
+            client[self._db].users.update_one(
+                {"username": username}, {"$set": {"is_active": False}}
+            )
+
     def user_doc(self, username: str) -> dict[str, Any]:
         with MongoClient[dict[str, Any]](self._uri) as client:
             doc = client[self._db].users.find_one({"username": username})

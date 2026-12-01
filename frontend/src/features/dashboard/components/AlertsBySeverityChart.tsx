@@ -93,7 +93,7 @@ export function AlertsBySeverityChart() {
         message: 'The detection rules raised nothing in these 24 hours.',
       }}
       skeleton={<Skeleton className="h-[200px] w-full" />}
-      footnote="Times in UTC"
+      footnote="Times in UTC. Info-severity alerts are not shown."
       dataActions={
         <ChartTableToggle
           showTable={showTable}

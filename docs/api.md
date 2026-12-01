@@ -58,7 +58,7 @@ Base path: `/api/v1`
 |---|---|---|---|---|
 | POST | `/auth/login` | public (rate-limited per IP) | **Day 5** | `{username, password}` → `{access_token, token_type, expires_in, user}`. Same `401` for unknown user, wrong password, inactive or locked account |
 | GET | `/auth/me` | any | **Day 5** | current user profile |
-| POST | `/auth/refresh`, `/auth/logout` | refresh cookie | planned | deferred; see [ADR-0008](adr/0008-day5-backend-core-decisions.md) |
+| POST | `/auth/refresh`, `/auth/logout` | refresh cookie + CSRF headers | implemented | rotation, reuse detection, family revocation; [ADR-0011](adr/0011-refresh-token-implementation.md). Requires `Origin` (allow-listed) and `X-Requested-With: soc-lite`. `refresh` → 200 token body, 401 (cookie cleared) or 409 (concurrent; retry). `logout` → 204 |
 
 There is **no public registration**. The first admin is created with `python -m app.cli create-admin`.
 `401` responses carry `WWW-Authenticate: Bearer`. Five consecutive failed logins lock the account
@@ -74,12 +74,17 @@ common, not containing the username.
 | DELETE | `/users/{id}` | admin | planned (deactivate instead) |
 | GET, POST | `/api-keys` | admin | **Day 5** (key value returned **once** on create, `Cache-Control: no-store`) |
 | DELETE | `/api-keys/{id}` | admin | **Day 5** (revokes; `204`) |
+| GET, POST | `/sources` | analyst+ read / admin create | external log-source registry: identity, status, `allowed_apps`, health metrics. See [integrations](integrations.md) |
+| GET | `/sources/{id}` | analyst+ | one source, its metrics and key prefixes (never key values) |
+| PATCH | `/sources/{id}` | admin | edit description / allow-list, enable or disable (a disabled source's keys are rejected like bad keys) |
+| POST | `/sources/{id}/keys` | admin | issue an API key bound to the source (value returned once, `no-store`) |
+| POST | `/sources/{id}/keys/{key_id}/rotate` | admin | issue a replacement; the old key expires after `grace_hours` (0-168, default 24) |
 
 ### Ingestion
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/ingest/events` | `X-API-Key` (`ingest:write`) | **Day 5.** Batch of structured JSON events |
+| POST | `/ingest/events` | `X-API-Key` (`ingest:write`) | **Day 5.** Batch of structured JSON events. A key bound to a source stamps events with it, enforces its `allowed_apps`, and is refused while the source is disabled or the key is past its rotation deadline |
 | POST | `/ingest/logs` | API key | planned: raw lines (parsing milestone) |
 | GET | `/ingest/sources`, `/ingest/stats` | analyst | planned |
 
@@ -289,3 +294,13 @@ Disabled unless `SOC_ENV=development` **and** the user is admin.
 ```
 
 Tickets are used instead of putting the JWT in the URL, so the token doesn't end up in proxy or server access logs.
+
+
+## Dashboard and realtime
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/dashboard/summary` | viewer+ | 24 h KPIs. `previous` is null where no history is stored; `mttr_minutes.available=false` (with `reason`) when no incident was resolved in the window |
+| GET | `/dashboard/timeseries?metric=events\|alerts` | viewer+ | 24 zero-filled hourly buckets; alerts stacked by severity |
+| GET | `/dashboard/top?field=source_ip\|user&limit=1..20` | viewer+ | by event count; `user` is `metadata.username`; events without it are not counted |
+| GET | `/stream` | viewer+ | Server-Sent Events; bearer header only; frames: `ready`, `invalidate {topics}`, `reauth {reason}`, comment keep-alives. Hints only, never data. See [ADR-0012](adr/0012-realtime-sse-invalidation.md) |

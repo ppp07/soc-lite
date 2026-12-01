@@ -11,6 +11,11 @@ PUBLIC = {
     ("get", "/ready"),
     ("get", "/api/v1/health"),
     ("post", "/api/v1/auth/login"),  # how credentials are obtained; rate-limited
+    # Cookie-authenticated rather than bearer-authenticated: CSRF-gated (403 without the
+    # header/Origin), rate-limited, and anonymous calls yield 401/204 with no data
+    # (see test_refresh_tokens.py).
+    ("post", "/api/v1/auth/refresh"),
+    ("post", "/api/v1/auth/logout"),
 }
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
 

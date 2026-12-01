@@ -114,10 +114,10 @@ describe('sample dataset', () => {
     expect(hours.at(-1)).toBe(to - 3_600_000)
   })
 
-  it('has unique ids and sorts alerts newest first', () => {
+  it('has unique ids and sorts alerts by creation, newest first', () => {
     const ids = [...ds.alerts.map((a) => a.id), ...ds.incidents.map((i) => i.id)]
     expect(new Set(ids).size).toBe(ids.length)
-    const seen = ds.alerts.map((a) => a.last_seen)
+    const seen = ds.alerts.map((a) => a.first_seen)
     expect(seen).toEqual([...seen].sort().reverse())
     expect(new Set(ds.incidents.map((i) => i.number)).size).toBe(ds.incidents.length)
   })

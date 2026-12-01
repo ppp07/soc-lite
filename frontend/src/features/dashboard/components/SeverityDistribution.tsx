@@ -16,7 +16,7 @@ export function SeverityDistribution() {
   return (
     <DataCard
       title="Alerts by severity"
-      description="All alerts raised in the last 24 hours"
+      description="Critical to low alerts raised in the last 24 hours"
       query={query}
       isEmpty={(d) => Object.values(d.alerts_by_severity).every((n) => n === 0)}
       empty={{
@@ -77,6 +77,11 @@ export function SeverityDistribution() {
                 </tbody>
               </Table>
             </div>
+            <p className="mt-3 text-sm text-text-muted">
+              {counts.info > 0
+                ? `${formatNumber(counts.info)} info-severity ${counts.info === 1 ? 'alert is' : 'alerts are'} not included above.`
+                : 'Info-severity alerts are not included above.'}
+            </p>
           </div>
         )
       }}

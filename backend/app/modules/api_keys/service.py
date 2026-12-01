@@ -10,6 +10,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 
 import structlog
+from bson import ObjectId
 from pymongo.errors import PyMongoError
 
 from app.common.ids import parse_object_id
@@ -45,7 +46,13 @@ class ApiKeysService:
         self._audit = audit
 
     async def create(
-        self, data: ApiKeyCreate, *, actor: UserRecord, ip: str | None, request_id: str | None
+        self,
+        data: ApiKeyCreate,
+        *,
+        actor: UserRecord,
+        ip: str | None,
+        request_id: str | None,
+        source_id: ObjectId | None = None,
     ) -> ApiKeyCreated:
         for _ in range(5):
             prefix = secrets.token_hex(4)
@@ -56,6 +63,7 @@ class ApiKeysService:
                 key_hash=hash_key(key),
                 scopes=data.scopes,
                 created_by=parse_object_id(actor.id),
+                source_id=source_id,
             )
             if record is not None:
                 break
@@ -71,7 +79,11 @@ class ApiKeysService:
             target_id=record.id,
             ip=ip,
             request_id=request_id,
-            details={"name": record.name, "scopes": [s.value for s in record.scopes]},
+            details={
+                "name": record.name,
+                "scopes": [s.value for s in record.scopes],
+                "source_id": str(source_id) if source_id else None,
+            },
         )
         return ApiKeyCreated(**record.public().model_dump(), api_key=key)
 
@@ -108,6 +120,8 @@ class ApiKeysService:
         matches = hmac.compare_digest(hash_key(key), expected)
         if record is None or not matches or record.revoked or required not in record.scopes:
             return None
+        if record.is_expired(datetime.now(UTC)):
+            return None  # a rotated-out key past its grace period
         # Throttled and best effort: a bookkeeping write must neither slow every ingest request
         # nor turn a transient database error into a failed (valid) authentication.
         last = record.last_used_at
@@ -118,10 +132,13 @@ class ApiKeysService:
                 _logger.warning("apikey.touch_failed", exc_info=True)
         return record
 
-    async def record_auth_failure(self, *, ip: str | None, request_id: str | None) -> None:
+    async def record_auth_failure(
+        self, *, ip: str | None, request_id: str | None, reason: str | None = None
+    ) -> None:
         await self._audit.record(
             AuditAction.APIKEY_AUTH_FAILURE,
             AuditOutcome.FAILURE,
             ip=ip,
             request_id=request_id,
+            details={"reason": reason} if reason else None,
         )

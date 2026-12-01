@@ -4,6 +4,8 @@ import { useLocation } from 'react-router'
 
 import { Wordmark } from '../components/Wordmark'
 import { useAuth } from '../features/auth/useAuth'
+import { useDashboardSource } from '../features/dashboard/dataSource'
+import { ROUTES } from '../routes'
 
 interface TopbarProps {
   showMenuButton: boolean
@@ -29,7 +31,10 @@ export function Topbar({
   const { user, signOut } = useAuth()
   const { pathname } = useLocation()
   // These pages show real backend data, so the global "sample data" label would be wrong there.
-  const liveData = /^\/(alerts|incidents)(\/|$)/.test(pathname)
+  const source = useDashboardSource()
+  const liveData =
+    /^\/(alerts|incidents)(\/|$)/.test(pathname) ||
+    (source.kind === 'live' && pathname === ROUTES.dashboard.path)
   return (
     <header className="sticky top-0 z-10 flex h-14 items-center gap-3 border-b border-border bg-bg px-gutter">
       {showMenuButton ? (

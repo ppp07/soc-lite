@@ -20,11 +20,14 @@ import {
   type ListParams,
 } from '../../api/workflow'
 
+const LIST_POLL_MS = 60_000
+
 export function useAlertList(params: ListParams) {
   return useQuery({
     queryKey: queryKeys.alerts.liveList(params),
     queryFn: ({ signal }) => listAlerts(params, signal),
     placeholderData: keepPreviousData,
+    refetchInterval: LIST_POLL_MS, // a floor under the live stream's instant invalidation
   })
 }
 

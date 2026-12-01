@@ -21,6 +21,8 @@ ACTIVITY = "activity"
 INCIDENTS = "incidents"
 INCIDENT_ALERTS = "incident_alerts"
 COUNTERS = "counters"
+REFRESH_TOKENS = "refresh_tokens"
+SOURCES = "sources"
 
 _logger = structlog.get_logger(__name__)
 
@@ -45,7 +47,23 @@ def index_definitions(_settings: Settings) -> dict[str, list[IndexModel]]:
             IndexModel([("email", ASCENDING)], name="email_unique", unique=True),
             IndexModel([("username", ASCENDING)], name="username_unique", unique=True),
         ],
-        API_KEYS: [IndexModel([("key_prefix", ASCENDING)], name="prefix_unique", unique=True)],
+        REFRESH_TOKENS: [
+            IndexModel([("token_hash", ASCENDING)], name="token_hash_unique", unique=True),
+            IndexModel([("family_id", ASCENDING)], name="family"),
+            IndexModel([("user_id", ASCENDING), ("revoked_at", ASCENDING)], name="user_revoked"),
+            # Documents vanish a day after the absolute limit (nothing past it is usable).
+            IndexModel([("purge_at", ASCENDING)], name="ttl_purge", expireAfterSeconds=0),
+        ],
+        API_KEYS: [
+            IndexModel([("key_prefix", ASCENDING)], name="prefix_unique", unique=True),
+            IndexModel(
+                [("source_id", ASCENDING), ("created_at", DESCENDING)], name="source_created"
+            ),
+        ],
+        SOURCES: [
+            IndexModel([("name", ASCENDING)], name="name_unique", unique=True),
+            IndexModel([("status", ASCENDING), ("last_seen_at", DESCENDING)], name="status_seen"),
+        ],
         EVENTS: events,
         ALERTS: [
             # Deduplication: one alert per rule + entity + window bucket.

@@ -56,8 +56,14 @@ const EMPTY_SUMMARY = {
   open_alerts: { value: 0, previous: 0 },
   critical_alerts: { value: 0, previous: 0 },
   open_incidents: { value: 0, previous: 0 },
-  mttr_minutes: { value: 0, previous: 0 },
-  alerts_by_severity: { critical: 0, high: 0, medium: 0, low: 0 },
+  mttr_minutes: {
+    available: false,
+    value: null,
+    previous: null,
+    sample_size: 0,
+    reason: 'No incidents were resolved in the window.',
+  },
+  alerts_by_severity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
 }
 
 /** A simulated DashboardDataSource. Its data is fictitious and never leaves this module. */
@@ -106,7 +112,11 @@ export function createSampleDashboardSource(
       })),
     recentIncidents: (limit, signal) =>
       respond('incidents', signal, () => ({
-        items: empty ? [] : data().incidents.slice(0, limit),
+        items: empty
+          ? []
+          : [...data().incidents]
+              .sort((a, b) => b.opened_at.localeCompare(a.opened_at))
+              .slice(0, limit),
         next_cursor: null,
       })),
   }

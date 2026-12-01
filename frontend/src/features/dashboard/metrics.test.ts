@@ -10,13 +10,17 @@ describe('deltaFrom', () => {
   })
 
   it('treats equal or sub-percent change as no change', () => {
-    expect(deltaFrom(5, 5).direction).toBe('flat')
-    expect(deltaFrom(1000, 1001).direction).toBe('flat')
+    expect(deltaFrom(5, 5)?.direction).toBe('flat')
+    expect(deltaFrom(1000, 1001)?.direction).toBe('flat')
+  })
+
+  it('says nothing when there is no stored history to compare with', () => {
+    expect(deltaFrom(3, null)).toBeUndefined()
   })
 
   it('handles a previous value of zero without dividing by it', () => {
     expect(deltaFrom(3, 0)).toEqual({ direction: 'up', text: 'from none in the prior 24 h' })
-    expect(deltaFrom(0, 0).direction).toBe('flat')
+    expect(deltaFrom(0, 0)?.direction).toBe('flat')
   })
 })
 
