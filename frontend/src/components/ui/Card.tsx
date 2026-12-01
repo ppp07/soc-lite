@@ -1,4 +1,4 @@
-import type { ComponentProps, ElementType, ReactNode } from 'react'
+import type { ComponentProps, ElementType, ReactNode, Ref } from 'react'
 
 import { cx } from '../../lib/cx'
 
@@ -18,8 +18,10 @@ export function Card<T extends ElementType = 'section'>({ as, className, ...rest
 interface CardHeaderProps {
   title: ReactNode
   /** Heading level. Pages use h1 for the page title, so cards default to h2. */
-  titleAs?: 'h2' | 'h3'
+  titleAs?: 'h1' | 'h2' | 'h3'
   titleId?: string
+  /** Lets a page move focus to its heading after navigation (makes it programmatically focusable). */
+  titleRef?: Ref<HTMLHeadingElement>
   description?: ReactNode
   /** Right-aligned controls, e.g. a table-view toggle or a link. */
   actions?: ReactNode
@@ -29,13 +31,19 @@ export function CardHeader({
   title,
   titleAs: Heading = 'h2',
   titleId,
+  titleRef,
   description,
   actions,
 }: CardHeaderProps) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-card pt-card">
       <div className="min-w-0">
-        <Heading id={titleId} className="text-lg [overflow-wrap:anywhere] text-text">
+        <Heading
+          id={titleId}
+          ref={titleRef}
+          tabIndex={titleRef ? -1 : undefined}
+          className="text-lg [overflow-wrap:anywhere] text-text outline-none"
+        >
           {title}
         </Heading>
         {description ? <p className="mt-0.5 text-sm text-text-subtle">{description}</p> : null}

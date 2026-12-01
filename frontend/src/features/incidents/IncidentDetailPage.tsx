@@ -13,7 +13,6 @@ import { Table, Td, Th, THead, Tr } from '../../components/ui/Table'
 import { PageHeader } from '../../components/PageHeader'
 import { formatUtcDateTime, formatUtcLongDateTime } from '../../lib/format'
 import { ROUTES } from '../../routes'
-import { RequireAuth } from '../auth/RequireAuth'
 import { useAuth } from '../auth/useAuth'
 import { HistorySection } from '../workflow/HistorySection'
 import { MutationFeedback } from '../workflow/MutationFeedback'
@@ -33,9 +32,7 @@ export default function IncidentDetailPage() {
         <ArrowLeft className="size-4" aria-hidden="true" />
         All incidents
       </Link>
-      <RequireAuth>
-        <IncidentView id={incidentId} />
-      </RequireAuth>
+      <IncidentView id={incidentId} />
     </>
   )
 }

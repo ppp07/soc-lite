@@ -13,7 +13,6 @@ import { Table, Td, Th, THead, Tr } from '../../components/ui/Table'
 import { PageHeader } from '../../components/PageHeader'
 import { formatNumber, formatUtcLongDateTime } from '../../lib/format'
 import { ROUTES } from '../../routes'
-import { RequireAuth } from '../auth/RequireAuth'
 import { useAuth } from '../auth/useAuth'
 import { HistorySection } from '../workflow/HistorySection'
 import { RESOLUTION_REASON_LABEL } from '../workflow/meta'
@@ -32,9 +31,7 @@ export default function AlertDetailPage() {
         <ArrowLeft className="size-4" aria-hidden="true" />
         All alerts
       </Link>
-      <RequireAuth>
-        <AlertView id={alertId} />
-      </RequireAuth>
+      <AlertView id={alertId} />
     </>
   )
 }

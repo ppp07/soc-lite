@@ -25,7 +25,7 @@ export interface RouteMeta {
   readonly planned: string
   readonly icon: LucideIcon
   readonly group: NavGroup
-  /** Marks an administrative area. Informational only: no authorization exists yet. */
+  /** Administrative area: the router puts it behind the admin-only guard (the API enforces it too). */
   readonly adminArea?: true
 }
 

@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
-import { renderApp } from './test/renderApp'
+import { renderSignedIn as renderApp } from './test/renderApp'
 import { NAV_ITEMS, ROUTES, formatDocumentTitle } from './routes'
 
 describe('routes', () => {

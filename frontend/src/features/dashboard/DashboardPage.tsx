@@ -1,9 +1,7 @@
 import { lazy, Suspense } from 'react'
 
-import { RequireAuth } from '../auth/RequireAuth'
 import { PageHeader } from '../../components/PageHeader'
 import { ROUTES } from '../../routes'
-import { useDashboardSource } from './dataSource'
 import { ChartCardFallback } from './components/ChartCardFallback'
 import { LiveStatus } from './components/LiveStatus'
 import { KpiRow } from './components/KpiRow'
@@ -87,14 +85,7 @@ function DashboardContent() {
   )
 }
 
-/** Real data needs a signed-in user; the simulated dashboard stays open (it holds no real data). */
+/** Sign-in is enforced by the route guard (RequireAuth), not here. */
 export default function DashboardPage() {
-  const source = useDashboardSource()
-  return source.kind === 'live' ? (
-    <RequireAuth>
-      <DashboardContent />
-    </RequireAuth>
-  ) : (
-    <DashboardContent />
-  )
+  return <DashboardContent />
 }

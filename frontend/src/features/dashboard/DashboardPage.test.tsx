@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { formatMinutes, formatNumber, formatPercent, formatUtcDateTime } from '../../lib/format'
 import { buildSampleDataset, createSampleDashboardSource } from '../../sample'
 import { server } from '../../test/server'
-import { renderApp } from '../../test/renderApp'
+import { renderApp, renderSignedIn } from '../../test/renderApp'
 import { mockSession, resetSession } from '../../test/workflowFixtures'
 import { asLive, failing, gated, instantSource } from '../../test/sources'
 
@@ -25,7 +25,7 @@ const SAMPLE_CARDS = [
 ]
 
 async function renderDashboard(options: Parameters<typeof renderApp>[1] = {}) {
-  const utils = renderApp('/dashboard', { dashboardSource: instantSource(), ...options })
+  const utils = renderSignedIn('/dashboard', { dashboardSource: instantSource(), ...options })
   await screen.findByRole('heading', { level: 1, name: 'Dashboard' })
   return utils
 }

@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import RootErrorPage from '../pages/RootErrorPage'
 import RouteErrorPage from '../pages/RouteErrorPage'
 import { NAV_GROUPS, NAV_ITEMS } from '../routes'
-import { DESKTOP, MOBILE, renderApp } from '../test/renderApp'
+import { DESKTOP, MOBILE, renderSignedIn as renderApp } from '../test/renderApp'
 import { setViewportWidth } from '../test/shims'
 import AppShell from './AppShell'
 
@@ -64,7 +64,7 @@ describe('AppShell: desktop', () => {
     expect(screen.getByRole('link', { name: 'Alerts' })).not.toHaveAttribute('aria-current')
   })
 
-  it('labels Audit and Administration as admin areas without claiming access control', async () => {
+  it('labels Audit and Administration as admin areas', async () => {
     renderApp('/audit', { width: DESKTOP })
     await screen.findByRole('heading', { level: 1, name: 'Audit' })
     const nav = screen.getByRole('navigation', { name: 'Primary' })
@@ -72,8 +72,7 @@ describe('AppShell: desktop', () => {
       expect(within(nav).getByRole('link', { name })).toHaveTextContent('Admin')
     }
     expect(within(nav).getByRole('link', { name: /^Alerts/ })).not.toHaveTextContent('Admin')
-    expect(screen.getByText(/Access control is not implemented yet/)).toBeVisible()
-    expect(screen.queryByText(/admin only|restricted|forbidden/i)).not.toBeInTheDocument()
+    expect(screen.getByText('Visible to administrators only.')).toBeVisible()
   })
 
   it('has no menu button or dialog on desktop', async () => {
@@ -86,11 +85,14 @@ describe('AppShell: desktop', () => {
   it('renders placeholder controls as genuinely disabled, with accessible names', async () => {
     renderApp('/dashboard', { width: DESKTOP })
     await screen.findByRole('heading', { level: 1, name: 'Dashboard' })
-    for (const name of [/Time range.*not available yet/, /Account.*not available yet/]) {
+    for (const name of [/Time range.*not available yet/]) {
       expect(screen.getByRole('button', { name })).toBeDisabled()
     }
     expect(screen.getByRole('searchbox', { name: /Search.*not available yet/ })).toBeDisabled()
     expect(within(screen.getByRole('banner')).getByText('Sample data')).toBeVisible()
+    // The account control is real: the signed-in user and a working sign-out.
+    expect(screen.getByText(/ann · admin/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeEnabled()
   })
 })
 

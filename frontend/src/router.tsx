@@ -2,6 +2,8 @@ import { lazy } from 'react'
 import { Navigate, createBrowserRouter, type RouteObject } from 'react-router'
 
 import AppShell from './layouts/AppShell'
+import { RequireAdmin } from './features/auth/RequireAdmin'
+import { RequireAuth } from './features/auth/RequireAuth'
 import NotFoundPage from './pages/NotFoundPage'
 import RootErrorPage from './pages/RootErrorPage'
 import RouteErrorPage from './pages/RouteErrorPage'
@@ -9,6 +11,7 @@ import { DEFAULT_PATH, ROUTES, type RouteKey } from './routes'
 
 // Pages are code-split: heavier pages (charts, tables) won't weigh on first load.
 const detailPages = {
+  login: lazy(() => import('./features/auth/LoginPage')),
   alert: lazy(() => import('./features/alerts/AlertDetailPage')),
   incident: lazy(() => import('./features/incidents/IncidentDetailPage')),
 }
@@ -25,6 +28,11 @@ const pages: Record<RouteKey, ReturnType<typeof lazy>> = {
   admin: lazy(() => import('./features/admin/AdminPage')),
 }
 
+const allKeys = Object.keys(ROUTES) as RouteKey[]
+const isAdminArea = (key: RouteKey): boolean => 'adminArea' in ROUTES[key]
+const adminKeys = allKeys.filter(isAdminArea)
+const protectedKeys = allKeys.filter((key) => !isAdminArea(key))
+
 export const appRoutes: RouteObject[] = [
   {
     path: '/',
@@ -37,14 +45,28 @@ export const appRoutes: RouteObject[] = [
         // crashing page keeps the navigation working.
         errorElement: <RouteErrorPage />,
         children: [
-          { index: true, element: <Navigate to={DEFAULT_PATH} replace /> },
-          ...(Object.keys(ROUTES) as RouteKey[]).map((key) => {
-            const Page = pages[key]
-            return { path: ROUTES[key].path.slice(1), element: <Page /> }
-          }),
-          // Detail pages hang off their list page; nav highlighting follows the prefix.
-          { path: 'alerts/:alertId', element: <detailPages.alert /> },
-          { path: 'incidents/:incidentId', element: <detailPages.incident /> },
+          { path: 'login', element: <detailPages.login /> },
+          {
+            // Every application page sits behind one guard; there is no per-page sign-in form.
+            element: <RequireAuth />,
+            children: [
+              { index: true, element: <Navigate to={DEFAULT_PATH} replace /> },
+              ...protectedKeys.map((key) => {
+                const Page = pages[key]
+                return { path: ROUTES[key].path.slice(1), element: <Page /> }
+              }),
+              // Detail pages hang off their list page; nav highlighting follows the prefix.
+              { path: 'alerts/:alertId', element: <detailPages.alert /> },
+              { path: 'incidents/:incidentId', element: <detailPages.incident /> },
+              {
+                element: <RequireAdmin />,
+                children: adminKeys.map((key) => {
+                  const Page = pages[key]
+                  return { path: ROUTES[key].path.slice(1), element: <Page /> }
+                }),
+              },
+            ],
+          },
           { path: '*', element: <NotFoundPage /> },
         ],
       },
