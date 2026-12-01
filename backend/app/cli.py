@@ -27,6 +27,7 @@ from app.db.client import create_client
 from app.db.indexes import ensure_indexes
 from app.modules.audit.repository import AuditRepository
 from app.modules.audit.service import AuditService
+from app.modules.auth.refresh_repository import RefreshTokensRepository
 from app.modules.detection.runner import build_detection_service
 from app.modules.users.repository import UsersRepository
 from app.modules.users.schemas import Role, UserCreate
@@ -64,7 +65,11 @@ async def reset_admin_password(username: str, password: str) -> str:
     client = create_client(settings)
     try:
         database = client[settings.mongodb_db]
-        service = UsersService(UsersRepository(database), AuditService(AuditRepository(database)))
+        service = UsersService(
+            UsersRepository(database),
+            AuditService(AuditRepository(database)),
+            sessions=RefreshTokensRepository(database),
+        )
         user = await service.recover_admin_password(username, password)
         return user.username
     finally:

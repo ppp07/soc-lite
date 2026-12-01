@@ -19,6 +19,7 @@ from app.db.client import create_client, ping
 from app.db.indexes import ensure_indexes
 from app.modules.api_keys.router import router as api_keys_router
 from app.modules.auth.router import router as auth_router
+from app.modules.dashboard.router import router as dashboard_router
 from app.modules.detection.router import alerts_router, rules_router, run_router
 from app.modules.detection.runner import build_detection_service, run_periodically
 from app.modules.detection.workflow_router import router as alert_workflow_router
@@ -27,6 +28,10 @@ from app.modules.health.router import system_router, v1_router
 from app.modules.health.service import ReadinessCheck
 from app.modules.incidents.router import router as incidents_router
 from app.modules.ingestion.router import router as ingestion_router
+from app.modules.realtime.hub import RealtimeHub, Topic
+from app.modules.realtime.middleware import PublishOnWriteMiddleware
+from app.modules.realtime.router import router as realtime_router
+from app.modules.sources.router import router as sources_router
 from app.modules.users.router import router as users_router
 
 # Non-ingest request bodies (login, user/key management) are tiny; cap them tightly.
@@ -34,7 +39,12 @@ DEFAULT_MAX_BODY_BYTES = 65_536
 APIKEY_FAILURES_PER_MINUTE = 20
 
 CORS_ALLOWED_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
-CORS_ALLOWED_HEADERS = ["Authorization", "Content-Type", REQUEST_ID_HEADER]
+CORS_ALLOWED_HEADERS = [
+    "Authorization",
+    "Content-Type",
+    "X-Requested-With",
+    REQUEST_ID_HEADER,
+]
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -86,6 +96,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     build_detection_service(settings, client[settings.mongodb_db]),
                     settings.detection_interval_seconds,
                     app.state.detection_lock,
+                    on_alerts=lambda: app.state.realtime.publish(Topic.ALERTS, Topic.DASHBOARD),
                 )
             )
             logger.info("detection.scheduler_started", interval=settings.detection_interval_seconds)
@@ -116,8 +127,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.readiness_checks = readiness_checks
     app.state.db = None
     app.state.admin_lock = asyncio.Lock()
+    app.state.realtime = RealtimeHub(settings.sse_max_subscribers, settings.sse_max_per_user)
     app.state.detection_lock = asyncio.Lock()  # one evaluation run at a time per process
     app.state.login_limiter = RateLimiter(settings.login_rate_limit_per_minute)
+    app.state.refresh_limiter = RateLimiter(settings.refresh_rate_limit_per_minute)
     app.state.apikey_failure_limiter = RateLimiter(APIKEY_FAILURES_PER_MINUTE)
     app.state.ingest_limiter = RateLimiter(settings.ingest_rate_limit_per_minute)
 
@@ -129,6 +142,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         BodySizeLimitMiddleware,
         default_limit=DEFAULT_MAX_BODY_BYTES,
         path_limits={f"{settings.api_v1_prefix}/ingest": settings.ingest_max_body_bytes},
+    )
+    app.add_middleware(
+        PublishOnWriteMiddleware, hub=app.state.realtime, prefix=settings.api_v1_prefix
     )
     app.add_middleware(RequestContextMiddleware)
     app.add_middleware(
@@ -147,6 +163,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api_v1.include_router(auth_router)
     api_v1.include_router(users_router)
     api_v1.include_router(api_keys_router)
+    api_v1.include_router(sources_router)
     api_v1.include_router(ingestion_router)
     api_v1.include_router(events_router)
     api_v1.include_router(rules_router)
@@ -154,6 +171,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api_v1.include_router(alert_workflow_router)
     api_v1.include_router(run_router)
     api_v1.include_router(incidents_router)
+    api_v1.include_router(dashboard_router)
+    api_v1.include_router(realtime_router)
     app.include_router(api_v1)
 
     return app

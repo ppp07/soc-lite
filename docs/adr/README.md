@@ -16,6 +16,8 @@ the old one.
 | [0008](0008-day5-backend-core-decisions.md) | Backend core: scoped decisions for authentication, ingestion and event storage | Accepted |
 | [0009](0009-day6-detection-engine.md) | Detection engine: scoped decisions | Accepted |
 | [0010](0010-day7-alert-and-incident-management.md) | Alert investigation and incident management | Accepted |
+| [0011](0011-refresh-token-implementation.md) | Refresh-token implementation (extends 0004) | Accepted |
+| [0012](0012-realtime-sse-invalidation.md) | Realtime via polling plus SSE invalidation | Accepted |
 
 ## Template
 

@@ -21,11 +21,14 @@ import {
   type ListParams,
 } from '../../api/workflow'
 
+const LIST_POLL_MS = 60_000
+
 export function useIncidentList(params: ListParams) {
   return useQuery({
     queryKey: queryKeys.incidents.liveList(params),
     queryFn: ({ signal }) => listIncidents(params, signal),
     placeholderData: keepPreviousData,
+    refetchInterval: LIST_POLL_MS, // a floor under the live stream's instant invalidation
   })
 }
 

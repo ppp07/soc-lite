@@ -21,13 +21,14 @@ Recharts, lucide-react icons. Tests: Vitest, Testing Library, MSW (jsdom).
 | Application shell, routing, design system, base UI components | Implemented |
 | API client (`request()`, typed errors, Zod validation, React Query) | Implemented |
 | `GET /api/v1/health` | **The only real backend integration**, shown as the dashboard's "System status" card |
-| Dashboard analytics (KPIs, charts, top-N, recent alerts/incidents) | Implemented against **simulated data**, labelled "Sample data" in the UI |
-| Dashboard API contracts (`/dashboard/*`, alerts, incidents schemas) | **Provisional**: written ahead of the backend, will change when the endpoints exist |
+| Dashboard analytics (KPIs, charts, top-N, recent alerts/incidents) | **Live** by default: `/dashboard/*` aggregation endpoints plus the alert/incident lists, behind the `DashboardDataSource` seam. Requires sign-in. Simulated data only with `?sample=` in a development build (and in tests); it is always labelled "Sample data" |
+| Dashboard metrics the backend cannot support | Shown as unavailable, never estimated: **MTTR** is "Unavailable" when no incident was resolved in the window; open-alert/open-incident figures carry no "vs prior 24 h" because open-state history is not stored. Alerts rated `info` are not shown in the dashboard's four-severity charts/tables; the UI says so (a note under the severity breakdown with the count, and footnotes on the chart and the alerts table). The recent tables are labelled by what the backend sorts on: creation time ("Most recently created") |
 | **Alerts** (`/alerts`, `/alerts/:id`) and **Incidents** (`/incidents`, `/incidents/:id`) | **Live** (Day 7): real `/alerts`, `/incidents`, workflow, notes and history endpoints; no sample data |
-| Sign-in | Sign-in form shown in place of the Alerts/Incidents pages; access token held **in memory only**; no refresh, so a reload signs out; the other pages are not gated yet (Day 8) |
+| Sign-in and session | Sign-in form shown in place of gated pages (Dashboard, Alerts, Incidents). Access token in **memory only**; a reload restores the session from the HttpOnly refresh cookie (`POST /auth/refresh`); renewal happens at 80% of the token's life and, once, on a 401 (single-flight, request replayed); sign-out revokes the token family server-side. **Failure handling is bounded and distinguishes causes:** a definite 401/403 from the server ends the session; offline, timeout, 5xx, 429 or repeated cross-tab conflicts are *transient* (3 attempts, growing pauses) and never sign the user out. The scheduled renewal retries after 10, 20, 40, 80 and 160 s and then stops (the next 401 or the browser coming online tries again); a reload that cannot reach the server shows "Can't reach the server" with a retry, not the sign-in form; the live stream gives up after 12 consecutive failures and restarts when the browser is back online. See [ADR-0011](adr/0011-refresh-token-implementation.md) |
 | Events, Rules, Response, ML, Audit, Administration | **Placeholders** with no functionality |
 | Authorization | UI hides controls the role cannot use (viewers read-only; only admins reopen closed incidents); the API is the authority; admin areas are labelled only |
-| Realtime (WebSocket), MITRE heatmap, live feed, time-range selection | Not implemented (planned) |
+| Realtime | **Polling + SSE invalidation** ([ADR-0012](adr/0012-realtime-sse-invalidation.md)): the dashboard polls every 30 s and alert/incident lists every 60 s as a floor; the stream pushes invalidation hints (never data) so views refetch at once. No WebSockets |
+| MITRE heatmap, live feed, time-range selection | Not implemented (planned) |
 | Topbar search and time-range controls | Disabled placeholders |
 | Known issue (since Day 4) | Vite inlines the smallest font subset as a `data:` URI, which the nginx CSP (`font-src 'self'`) blocks: one console error and that subset falls back to the system font. Fix by allowing `data:` in `font-src` or setting `build.assetsInlineLimit: 0`; not changed on Day 7 |
 | Docker image | Yes (nginx, SPA fallback, same-origin `/api` proxy); hosted production deployment and TLS: not yet |
@@ -41,9 +42,10 @@ src/
   layouts/       AppShell, sidebar, mobile drawer, topbar, skip link
   components/    PageHeader, EmptyState, LoadingState, ... and ui/ (Button, Card, Badge,
                  SeverityBadge, StatusBadge, StatTile, Table, Skeleton, ErrorState, SampleDataBadge)
-  features/      one folder per area; only dashboard/ has real content
+  features/      one folder per area (live/ holds the SSE runner and topic invalidation)
   api/           config, http (request), errors, problem, queryClient, queryKeys,
-                 health + useHealth, dashboardSource (interface), schemas/ (Zod)
+                 session (memory token + single-flight refresh), auth, stream (SSE client),
+                 health + useHealth, dashboardSource (interface), liveDashboardSource, schemas/ (Zod)
   sample/        seeded simulated dataset and DashboardDataSource implementation
   theme/         design tokens, fonts, base styles, severity metadata
   hooks/ lib/ pages/ test/
@@ -217,6 +219,6 @@ API client and error handling, query client retry policy and keys, health call, 
 dataset and metrics, dashboard states, and architecture rules, plus (Day 7) the auth-aware API
 client, sign-in, and the alerts/incidents pages against MSW (filters, pagination, empty/error/
 retry states, required resolution details, role-based controls, literal rendering of untrusted
-text). Planned: silent refresh and realtime hook reconnection.
+text). Silent refresh and stream reconnection are implemented (see above).
 
 Run the checks with the commands in the [developer guide](development.md#frontend-quick-start).

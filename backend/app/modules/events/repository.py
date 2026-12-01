@@ -67,7 +67,13 @@ def build_query(flt: EventFilter) -> dict[str, Any]:
     return query
 
 
-def to_document(event: EventIn, *, source_key_id: ObjectId, ingested_at: datetime) -> Document:
+def to_document(
+    event: EventIn,
+    *,
+    source_key_id: ObjectId,
+    ingested_at: datetime,
+    source_id: ObjectId | None = None,
+) -> Document:
     doc: Document = {
         "timestamp": event.timestamp,
         "ingested_at": ingested_at,
@@ -84,6 +90,8 @@ def to_document(event: EventIn, *, source_key_id: ObjectId, ingested_at: datetim
         "raw": event.raw,
         "source_key_id": source_key_id,
     }
+    if source_id is not None:
+        doc["source_id"] = source_id  # internal: never part of the public event contract
     if event.fingerprint is not None:
         doc["fingerprint"] = event.fingerprint
     return doc

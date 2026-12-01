@@ -10,15 +10,20 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pymongo.asynchronous.database import AsyncDatabase
 
 from app.core.config import Settings
 from app.core.deps import get_app_settings, get_client_ip
 from app.core.errors import PermissionDeniedError, TooManyRequestsError, UnauthorizedError
 from app.core.request_id import get_request_id
-from app.core.security import decode_access_token
+from app.core.security import TokenClaims, decode_access_token
+from app.db.client import Document
+from app.db.deps import get_database
 from app.modules.audit.deps import get_audit_service
 from app.modules.audit.schemas import AuditAction, AuditOutcome
 from app.modules.audit.service import AuditService
+from app.modules.auth.refresh_repository import RefreshTokensRepository
+from app.modules.auth.refresh_service import RefreshService
 from app.modules.auth.service import AuthService
 from app.modules.users.deps import get_users_service
 from app.modules.users.schemas import Role, UserRecord
@@ -31,8 +36,19 @@ def get_auth_service(
     settings: Annotated[Settings, Depends(get_app_settings)],
     users: Annotated[UsersService, Depends(get_users_service)],
     audit: Annotated[AuditService, Depends(get_audit_service)],
+    database: Annotated[AsyncDatabase[Document], Depends(get_database)],
 ) -> AuthService:
-    return AuthService(settings, users, audit)
+    refresh = RefreshService(settings, RefreshTokensRepository(database))
+    return AuthService(settings, users, audit, refresh)
+
+
+async def get_access_claims(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
+) -> TokenClaims:
+    if credentials is None:
+        raise UnauthorizedError
+    return decode_access_token(settings, credentials.credentials)
 
 
 async def get_current_user(
@@ -87,3 +103,43 @@ async def enforce_login_rate_limit(request: Request) -> None:
     retry_after = request.app.state.login_limiter.check(ip)
     if retry_after is not None:
         raise TooManyRequestsError("Too many login attempts.", retry_after=retry_after)
+
+
+CSRF_HEADER = "x-requested-with"
+CSRF_HEADER_VALUE = "soc-lite"
+
+
+async def enforce_refresh_rate_limit(request: Request) -> None:
+    retry_after = request.app.state.refresh_limiter.check(get_client_ip(request))
+    if retry_after is not None:
+        raise TooManyRequestsError("Too many refresh attempts.", retry_after=retry_after)
+
+
+async def require_csrf_protection(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_app_settings)],
+    audit: Annotated[AuditService, Depends(get_audit_service)],
+) -> None:
+    """Guard for the two cookie-authenticated endpoints (refresh, logout).
+
+    Layered with ``SameSite=Strict``: a custom header (which forces a CORS preflight that only
+    allow-listed origins pass), an ``Origin`` that is on the allow-list, and no cross-site
+    fetch metadata. Failures are audited as authorization denials.
+    """
+    origin = request.headers.get("origin")
+    problem: str | None = None
+    if request.headers.get(CSRF_HEADER) != CSRF_HEADER_VALUE:
+        problem = "missing_csrf_header"
+    elif origin is None or origin.lower() not in settings.cors_allowed_origins:
+        problem = "origin_not_allowed"
+    elif request.headers.get("sec-fetch-site", "").lower() == "cross-site":
+        problem = "cross_site"
+    if problem is not None:
+        await audit.record(
+            AuditAction.AUTHZ_DENIED,
+            AuditOutcome.DENIED,
+            ip=get_client_ip(request),
+            request_id=get_request_id(request.scope),
+            details={"path": request.url.path, "reason": problem},
+        )
+        raise PermissionDeniedError("Cross-site request rejected.")

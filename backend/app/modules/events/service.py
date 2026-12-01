@@ -33,11 +33,16 @@ class EventsService:
     def __init__(self, repository: EventsRepository) -> None:
         self._repository = repository
 
-    async def store_batch(self, events: list[EventIn], *, source_key_id: str) -> InsertOutcome:
+    async def store_batch(
+        self, events: list[EventIn], *, source_key_id: str, source_id: str | None = None
+    ) -> InsertOutcome:
         """Persist validated events; see ``InsertOutcome`` for the per-document result."""
         now = datetime.now(UTC)
         key_id = parse_object_id(source_key_id)
-        docs = [to_document(e, source_key_id=key_id, ingested_at=now) for e in events]
+        src = parse_object_id(source_id) if source_id else None
+        docs = [
+            to_document(e, source_key_id=key_id, ingested_at=now, source_id=src) for e in events
+        ]
         return await self._repository.insert_many(docs)
 
     async def get_event(self, event_id: str) -> EventDetail:

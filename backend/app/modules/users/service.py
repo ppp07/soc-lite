@@ -1,6 +1,6 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Protocol
 
 from app.common.ids import parse_object_id
 from app.core.errors import ConflictError, NotFoundError, ValidationFailedError
@@ -12,14 +12,21 @@ from app.modules.users.repository import UsersRepository
 from app.modules.users.schemas import Role, UserCreate, UserRecord, UserUpdate
 
 
+class SessionRevoker(Protocol):
+    async def revoke_all_for_user(self, user_id: str, reason: str) -> int: ...
+
+
 class UsersService:
     def __init__(
         self,
         repository: UsersRepository,
         audit: AuditService,
         admin_lock: asyncio.Lock | None = None,
+        *,
+        sessions: SessionRevoker | None = None,
     ) -> None:
         self._repository = repository
+        self._sessions = sessions
         self._audit = audit
         # Serializes guard+update so concurrent requests in this process can't race past the
         # last-admin check. Other processes are covered by the post-update verification.
@@ -157,6 +164,16 @@ class UsersService:
                     object_id, {"role": target.role.value, "is_active": target.is_active}
                 )
                 raise ConflictError("At least one active administrator must remain.")
+        revoke_reason = (
+            "password_change" if "password_hash" in changes
+            else "deactivation" if changes.get("is_active") is False
+            else "role_change" if "role" in changes
+            else None
+        )  # fmt: skip
+        if revoke_reason is None and "is_active" in changes:
+            revoke_reason = "reactivation"
+        if revoke_reason is not None:
+            await self._revoke_sessions(target.id, revoke_reason, actor, ip, request_id)
         for action, details in events or [(AuditAction.USER_UPDATE, {})]:
             await self._audit.record(
                 action,
@@ -170,6 +187,30 @@ class UsersService:
                 details=details,
             )
         return updated
+
+    async def _revoke_sessions(
+        self,
+        user_id: str,
+        reason: str,
+        actor: UserRecord | None,
+        ip: str | None,
+        request_id: str | None,
+    ) -> None:
+        """Kill every refresh-token family of the user. Audited with the count only."""
+        if self._sessions is None:
+            return
+        count = await self._sessions.revoke_all_for_user(user_id, reason)
+        await self._audit.record(
+            AuditAction.SESSIONS_REVOKED,
+            AuditOutcome.SUCCESS,
+            actor_id=actor.id if actor else None,
+            actor_role=actor.role.value if actor else None,
+            target_type="user",
+            target_id=user_id,
+            ip=ip,
+            request_id=request_id,
+            details={"reason": reason, "families": count},
+        )
 
     async def recover_admin_password(self, username: str, password: str) -> UserRecord:
         """Operator recovery (CLI only): set a new password on an existing active admin.
@@ -194,6 +235,7 @@ class UsersService:
         if updated is None:  # demoted/deactivated between lookup and write
             await self._audit_recovery(AuditOutcome.DENIED, user, normalized)
             raise NotFoundError("No active administrator with that username.")
+        await self._revoke_sessions(updated.id, "password_recovery", None, None, None)
         await self._audit_recovery(AuditOutcome.SUCCESS, updated, normalized)
         return updated
 

@@ -91,12 +91,29 @@ class Settings(BaseSettings):
     jwt_audience: str = "soc-lite-api"
     access_token_ttl_minutes: int = Field(default=15, ge=1, le=60)
 
+    # Refresh tokens (ADR-0004 / ADR-0011). Idle expiry slides on each rotation; the absolute
+    # limit is measured from the login that started the token family and never extends.
+    refresh_idle_hours: int = Field(default=8, ge=1, le=72)
+    refresh_absolute_days: int = Field(default=30, ge=1, le=90)
+    # Window in which a second use of an already-rotated token is treated as a concurrent
+    # request (409, no revocation) rather than theft.
+    refresh_reuse_grace_seconds: int = Field(default=10, ge=0, le=60)
+    refresh_rate_limit_per_minute: int = Field(default=30, ge=1)  # per client IP
+    # None = automatic: Secure in production, off elsewhere (plain-http localhost). Production
+    # always forces Secure; setting this to false there is rejected at startup.
+    refresh_cookie_secure: bool | None = None
+
     # Reverse proxies whose X-Forwarded-For header is trusted (comma-separated CIDRs). Empty =
     # never trust the header (the socket peer address is the client). Set this when running
     # behind nginx/a load balancer, otherwise every client appears as the proxy address.
     trusted_proxies: Annotated[list[IPv4Network | IPv6Network], NoDecode] = Field(
         default_factory=list
     )
+
+    # --- Realtime (SSE invalidation stream) ------------------------------------------------
+    sse_heartbeat_seconds: int = Field(default=20, ge=1, le=120)  # also the user re-check period
+    sse_max_subscribers: int = Field(default=200, ge=1, le=10_000)
+    sse_max_per_user: int = Field(default=5, ge=1, le=50)
 
     # --- Ingestion limits ----------------------------------------------------------------
     ingest_max_body_bytes: int = Field(default=1_048_576, ge=1024, le=10_485_760)
@@ -165,6 +182,9 @@ class Settings(BaseSettings):
                     f"{MIN_JWT_SECRET_LENGTH} characters in production"
                 )
                 raise ValueError(msg)
+            if self.refresh_cookie_secure is False:
+                msg = "SOC_REFRESH_COOKIE_SECURE must not be false in production"
+                raise ValueError(msg)
             insecure = [o for o in self.cors_allowed_origins if not o.startswith("https://")]
             if insecure:
                 msg = f"production CORS origins must use https: {insecure}"
@@ -194,6 +214,12 @@ class Settings(BaseSettings):
             msg = f"SOC_JWT_SECRET must be at least {MIN_JWT_SECRET_LENGTH} characters"
             raise ValueError(msg)
         return self
+
+    @property
+    def refresh_cookie_is_secure(self) -> bool:
+        if self.is_production:
+            return True
+        return bool(self.refresh_cookie_secure)
 
     @property
     def is_production(self) -> bool:

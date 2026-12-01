@@ -2,9 +2,14 @@ import { z } from 'zod'
 
 import { isoDateTime } from './common'
 
-/** Dashboard contracts for /dashboard/* (provisional; see common.ts). */
+/**
+ * Dashboard contracts for /dashboard/* (live: backend module `dashboard`). A metric the backend
+ * cannot support is reported as unavailable, never estimated: `previous` is null when no history
+ * is stored, and `mttr_minutes.available` is false when nothing qualifies.
+ */
 
-const kpi = z.object({ value: z.number(), previous: z.number() })
+const kpi = z.object({ value: z.number(), previous: z.number().nullable() })
+const count = z.number().int().nonnegative()
 
 /** GET /dashboard/summary */
 export const summarySchema = z.object({
@@ -13,13 +18,21 @@ export const summarySchema = z.object({
   open_alerts: kpi,
   critical_alerts: kpi,
   open_incidents: kpi,
-  /** Mean time to resolve, in minutes. */
-  mttr_minutes: kpi,
+  /** Mean incident creation-to-resolution time in minutes, for incidents resolved in the window. */
+  mttr_minutes: z.object({
+    available: z.boolean(),
+    value: z.number().nullable(),
+    previous: z.number().nullable(),
+    sample_size: count,
+    reason: z.string().nullish(),
+  }),
   alerts_by_severity: z.object({
-    critical: z.number().int().nonnegative(),
-    high: z.number().int().nonnegative(),
-    medium: z.number().int().nonnegative(),
-    low: z.number().int().nonnegative(),
+    critical: count,
+    high: count,
+    medium: count,
+    low: count,
+    /** Alerts the detection engine rated info (absent in older/simulated data). */
+    info: count.default(0),
   }),
 })
 
@@ -41,6 +54,7 @@ export const alertsSeriesSchema = z.object({
       high: z.number().int().nonnegative(),
       medium: z.number().int().nonnegative(),
       low: z.number().int().nonnegative(),
+      info: count.default(0),
     }),
   ),
 })

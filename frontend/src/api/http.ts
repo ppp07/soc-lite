@@ -3,7 +3,7 @@ import type { z } from 'zod'
 import { apiConfig } from './config'
 import { ApiError } from './errors'
 import { problemSchema } from './problem'
-import { getAccessToken, notifyUnauthorized } from './session'
+import { getAccessToken, notifyUnauthorized, refreshAccessToken } from './session'
 
 export const REQUEST_ID_HEADER = 'X-Request-ID'
 export const DEFAULT_TIMEOUT_MS = 10_000
@@ -17,6 +17,8 @@ export interface RequestOptions<T> {
   body?: unknown
   /** Send the bearer token (default). Login and the health check opt out. */
   auth?: boolean
+  /** Extra request headers (never put credentials here; the bearer token is added for you). */
+  headers?: Readonly<Record<string, string>>
   /** Every response is validated: the type of `T` is what the schema proves, not what we hope. */
   schema: z.ZodType<T>
   query?: Readonly<Record<string, QueryValue>>
@@ -54,6 +56,7 @@ export async function request<T>(path: string, options: RequestOptions<T>): Prom
     method = 'GET',
     body: requestBody,
     auth = true,
+    headers: extraHeaders,
     schema,
     query,
     signal,
@@ -83,16 +86,13 @@ export async function request<T>(path: string, options: RequestOptions<T>): Prom
     return new ApiError('network', 'The request could not be completed', { cause, requestId })
   }
 
-  let sentToken: string | null = null
-  try {
-    let response: Response
+  const send = async (token: string | null): Promise<Response> => {
     try {
-      const token = auth ? getAccessToken() : null
-      sentToken = token
-      response = await fetch(url, {
+      return await fetch(url, {
         method,
         headers: {
           Accept: 'application/json',
+          ...extraHeaders,
           ...(requestBody === undefined ? {} : { 'Content-Type': 'application/json' }),
           ...(token === null ? {} : { Authorization: `Bearer ${token}` }),
         },
@@ -103,10 +103,43 @@ export async function request<T>(path: string, options: RequestOptions<T>): Prom
     } catch (cause) {
       throw failure(cause)
     }
+  }
+
+  try {
+    let sentToken: string | null = auth ? getAccessToken() : null
+    let response = await send(sentToken)
+
+    // An expired access token is not the end of the session: continue it through the refresh
+    // cookie and replay the request once. A 401 means the request was rejected before it did
+    // anything, so replaying even a POST is safe. A second 401 ends the session.
+    let refreshUnavailable = false
+    if (response.status === 401 && sentToken !== null) {
+      const rejected = sentToken
+      // Only while the rejected token is still the session's: if someone else has signed in
+      // meanwhile, this request belongs to the old session and must never be replayed with the
+      // new user's credentials.
+      let fresh: string | null = null
+      if (getAccessToken() === rejected) {
+        try {
+          fresh = await refreshAccessToken()
+        } catch {
+          // A transient failure says nothing about the session, so it is NOT signed out: this
+          // request fails, and the next one tries again.
+          refreshUnavailable = true
+        }
+      }
+      if (fresh !== null && fresh !== rejected) {
+        sentToken = fresh
+        response = await send(fresh)
+        refreshUnavailable = false
+      }
+    }
 
     const headerRequestId = response.headers.get(REQUEST_ID_HEADER) ?? undefined
 
-    if (response.status === 401 && sentToken !== null) notifyUnauthorized(sentToken)
+    if (response.status === 401 && sentToken !== null && !refreshUnavailable) {
+      notifyUnauthorized(sentToken)
+    }
 
     if (!response.ok) {
       let body: unknown
@@ -130,15 +163,19 @@ export async function request<T>(path: string, options: RequestOptions<T>): Prom
     }
 
     let body: unknown
-    try {
-      body = await response.json()
-    } catch (cause) {
-      if (timedOut || controller.signal.aborted) throw failure(cause, headerRequestId)
-      throw new ApiError('parse', 'The response was not valid JSON', {
-        status: response.status,
-        requestId: headerRequestId,
-        cause,
-      })
+    if (response.status === 204) {
+      body = undefined // no content: the schema decides whether that is acceptable
+    } else {
+      try {
+        body = await response.json()
+      } catch (cause) {
+        if (timedOut || controller.signal.aborted) throw failure(cause, headerRequestId)
+        throw new ApiError('parse', 'The response was not valid JSON', {
+          status: response.status,
+          requestId: headerRequestId,
+          cause,
+        })
+      }
     }
 
     const parsed = schema.safeParse(body)

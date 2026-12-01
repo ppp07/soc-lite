@@ -421,7 +421,7 @@ export function buildSampleDataset(seed: number = SAMPLE_SEED): SampleDataset {
   // Newest activity first, as an analyst's list would be.
   const order = alerts
     .map((a, i) => ({ a, incident: specs[i]?.incident }))
-    .sort((x, y) => y.a.last_seen.localeCompare(x.a.last_seen))
+    .sort((x, y) => y.a.first_seen.localeCompare(x.a.first_seen))
   const sortedAlerts = order.map((o) => o.a)
 
   const incidentAlertCount = new Map<string, number>()
@@ -448,12 +448,19 @@ export function buildSampleDataset(seed: number = SAMPLE_SEED): SampleDataset {
   }
 
   const alertRows = Array.from({ length: 24 }, (_, h) => {
-    const row = { ts: iso(START_MS + h * HOUR_MS), critical: 0, high: 0, medium: 0, low: 0 }
+    const row = {
+      ts: iso(START_MS + h * HOUR_MS),
+      critical: 0,
+      high: 0,
+      medium: 0,
+      low: 0,
+      info: 0,
+    }
     for (const a of alerts) if (bucket(a.first_seen) === h) row[a.severity] += 1
     return row
   })
 
-  const bySeverity = { critical: 0, high: 0, medium: 0, low: 0 }
+  const bySeverity = { critical: 0, high: 0, medium: 0, low: 0, info: 0 }
   for (const a of alerts) bySeverity[a.severity] += 1
 
   const totalEvents = events.reduce((sum, v) => sum + v, 0)
@@ -481,7 +488,13 @@ export function buildSampleDataset(seed: number = SAMPLE_SEED): SampleDataset {
       open_alerts: kpi(openAlerts, PREVIOUS_RATIO.openAlerts),
       critical_alerts: kpi(criticalOpen, PREVIOUS_RATIO.critical),
       open_incidents: kpi(openIncidents, PREVIOUS_RATIO.incidents),
-      mttr_minutes: kpi(mttr, PREVIOUS_RATIO.mttr),
+      mttr_minutes: {
+        available: true,
+        value: mttr,
+        previous: Math.round(mttr * PREVIOUS_RATIO.mttr),
+        sample_size: finished.length,
+        reason: null,
+      },
       alerts_by_severity: bySeverity,
     },
     events: {

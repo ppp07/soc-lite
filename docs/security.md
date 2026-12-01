@@ -29,7 +29,7 @@ See [ADR-0003](adr/0003-simulated-response-only.md).
 |---|---|
 | Argon2id hashing (`pwdlib`), 12-char policy + common-password list, constant-work login | implemented |
 | Access JWT: 15 min, `sub/role/exp/iat/jti/iss/aud`, HS256 pinned, secret required (≥ 32 chars) and validated at startup in production | implemented |
-| Refresh-token rotation and reuse detection, logout | **deferred** (ADR-0008) |
+| Refresh-token rotation and reuse detection, logout | implemented, backend ([ADR-0011](adr/0011-refresh-token-implementation.md)); frontend silent refresh pending |
 | Login throttling per IP (in-memory) + account lockout (5 failures, 15 min) | implemented (`slowapi` not used) |
 | RBAC `viewer` < `analyst` < `admin` via `require_role`; role/active re-read from the DB per request | implemented |
 | Route scan: anonymous requests to every non-public route get `401` | implemented (behavioural test) |
@@ -48,7 +48,7 @@ See [ADR-0003](adr/0003-simulated-response-only.md).
 
 | Limitation | Impact | Mitigation / plan |
 |---|---|---|
-| Access tokens are not individually revocable | A stolen token works until `exp` (15 min default) | Role/`is_active` are re-read per request; password changes, deactivation and reactivation set `tokens_valid_from`, rejecting every token issued up to that second. Refresh tokens/logout planned (ADR-0004) |
+| Access tokens are not individually revocable | A stolen token works until `exp` (15 min default) | Role/`is_active` are re-read per request; password changes, deactivation and reactivation set `tokens_valid_from`, rejecting every token issued up to that second. Refresh families are revoked on password/role/activation changes and logout (ADR-0011) |
 | Rate-limit and lockout counters are in memory | Reset on restart, not shared across workers | Fine for the single-process model (ADR-0002); needs a shared store to scale out |
 | Client IP behind a proxy | Per-IP limits and audit IPs need a trusted proxy | `SOC_TRUSTED_PROXIES` (set in Compose); only the LAST `X-Forwarded-For` entry from a trusted peer is used (one hop; forged earlier entries are ignored). Under Docker Desktop the "client" may appear as the Docker gateway address, i.e. a shared limit, never a spoofable one. Multi-proxy chains are unsupported |
 | Account lockout can be triggered by someone who knows a username | Temporary denial of service for that account (15 min) | Per-IP login throttle slows it; no unlock endpoint yet |
@@ -135,7 +135,7 @@ Audit writes happen in the service layer so they cannot be bypassed by a new rou
 
 | Domain | Actions |
 |---|---|
-| Auth | `auth.login.success`, `auth.login.failure`, `auth.lockout`, `auth.logout`, `auth.refresh`, `auth.refresh.reuse_detected` |
+| Auth | `auth.login.success`, `auth.login.failure`, `auth.lockout`, `auth.logout`, `auth.refresh.success`, `auth.refresh.failure`, `auth.refresh.reuse_detected`, `auth.sessions_revoked` |
 | Authorization | `authz.denied` |
 | Users | `user.create`, `user.update`, `user.role_change`, `user.email_change`, `user.deactivate`, `user.delete`, `user.password_change`, `system.admin_password_recovery` (CLI recovery) |
 | API keys | `apikey.create`, `apikey.revoke`, `apikey.auth.failure` |

@@ -56,8 +56,19 @@ export function KpiRow() {
         },
         {
           label: LABELS[4],
-          value: formatMinutes(data.mttr_minutes.value),
-          delta: deltaFrom(data.mttr_minutes.value, data.mttr_minutes.previous),
+          // Never a made-up number: with nothing resolved in the window there is no MTTR.
+          value:
+            data.mttr_minutes.available && data.mttr_minutes.value !== null
+              ? formatMinutes(data.mttr_minutes.value)
+              : 'Unavailable',
+          delta:
+            data.mttr_minutes.available && data.mttr_minutes.value !== null
+              ? deltaFrom(data.mttr_minutes.value, data.mttr_minutes.previous)
+              : undefined,
+          note:
+            data.mttr_minutes.available && data.mttr_minutes.value !== null
+              ? `Mean of ${formatNumber(data.mttr_minutes.sample_size)} resolved`
+              : (data.mttr_minutes.reason ?? 'Not enough data to calculate.'),
         },
       ]
     : LABELS.map((label) => ({ label, value: '', delta: undefined }))
@@ -72,6 +83,7 @@ export function KpiRow() {
             value={t.value}
             loading={data === undefined}
             {...(t.delta ? { delta: t.delta } : {})}
+            {...('note' in t && t.note ? { note: t.note } : {})}
           />
         ))}
       </dl>

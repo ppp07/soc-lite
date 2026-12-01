@@ -4,6 +4,7 @@ import { RouterProvider } from 'react-router/dom'
 
 import { QueryProvider } from './api/QueryProvider'
 import { AuthProvider } from './features/auth/AuthProvider'
+import { LiveUpdates } from './features/live/LiveUpdates'
 import './index.css'
 import { createAppRouter } from './router'
 
@@ -14,6 +15,7 @@ createRoot(container).render(
   <StrictMode>
     <QueryProvider>
       <AuthProvider>
+        <LiveUpdates />
         <RouterProvider router={createAppRouter()} />
       </AuthProvider>
     </QueryProvider>

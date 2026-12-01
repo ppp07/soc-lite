@@ -155,3 +155,20 @@ def test_client_accepts_password_with_url_special_characters() -> None:
     )
     client = create_client(settings)  # an unescaped password inside a URI would raise here
     assert client is not None
+
+
+def test_refresh_cookie_secure_is_automatic_and_forced_in_production() -> None:
+    assert make().refresh_cookie_is_secure is False  # plain-http localhost development
+    assert make(refresh_cookie_secure=True).refresh_cookie_is_secure is True
+    assert make(**PROD_OK).refresh_cookie_is_secure is True
+
+
+def test_production_rejects_insecure_refresh_cookie() -> None:
+    with pytest.raises(ValueError, match="REFRESH_COOKIE_SECURE"):
+        make(**PROD_OK, refresh_cookie_secure=False)
+    assert make(**PROD_OK, refresh_cookie_secure=True).refresh_cookie_is_secure is True
+
+
+def test_refresh_policy_defaults() -> None:
+    s = make()
+    assert (s.refresh_idle_hours, s.refresh_absolute_days) == (8, 30)

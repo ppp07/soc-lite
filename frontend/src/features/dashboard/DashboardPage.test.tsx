@@ -1,13 +1,16 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { formatMinutes, formatNumber, formatPercent, formatUtcDateTime } from '../../lib/format'
 import { buildSampleDataset, createSampleDashboardSource } from '../../sample'
 import { server } from '../../test/server'
 import { renderApp } from '../../test/renderApp'
+import { mockSession, resetSession } from '../../test/workflowFixtures'
 import { asLive, failing, gated, instantSource } from '../../test/sources'
+
+afterEach(resetSession)
 
 const ds = buildSampleDataset()
 const card = (name: string) => screen.getByRole('region', { name })
@@ -18,7 +21,7 @@ const SAMPLE_CARDS = [
   'Recent alerts',
   'Top source IPs',
   'Top users',
-  'Incident activity',
+  'Most recently created',
 ]
 
 async function renderDashboard(options: Parameters<typeof renderApp>[1] = {}) {
@@ -55,7 +58,7 @@ describe('Dashboard: loaded', () => {
       String(s.open_incidents.value),
     )
     expect(kpis.getByText('Time to resolve').closest('div')).toHaveTextContent(
-      formatMinutes(s.mttr_minutes.value),
+      formatMinutes(s.mttr_minutes.value ?? 0),
     )
     expect(kpis.getAllByText(/^(Up|Down|No change) /).length).toBe(5)
   })
@@ -89,7 +92,7 @@ describe('Dashboard: loaded', () => {
 
   it('shows incident activity with status labels and unassigned owners', async () => {
     await renderDashboard()
-    const table = await within(card('Incident activity')).findByRole('table')
+    const table = await within(card('Most recently created')).findByRole('table')
     const rows = within(table).getAllByRole('row').slice(1)
     expect(rows).toHaveLength(5)
     expect(rows[0]).toHaveTextContent('INC-0008')
@@ -114,7 +117,7 @@ describe('Dashboard: loaded', () => {
     const ips = await within(card('Top source IPs')).findByRole('list', { name: /by events/ })
     expect(within(ips).getAllByRole('listitem')).toHaveLength(5)
     expect(within(ips).getAllByRole('listitem')[0]).toHaveTextContent('192.0.2.88')
-    const users = await within(card('Top users')).findByRole('list', { name: /by alerts/ })
+    const users = await within(card('Top users')).findByRole('list', { name: /by events/ })
     expect(within(users).getAllByRole('listitem')).toHaveLength(5)
   })
 
@@ -178,7 +181,14 @@ describe('Dashboard: sample data is never presented as live', () => {
   })
 
   it('drops every sample label when the source is genuinely live', async () => {
-    await renderDashboard({ dashboardSource: asLive(instantSource()) })
+    // Real data needs a signed-in user, so the live dashboard asks for sign-in first.
+    renderApp('/dashboard', { dashboardSource: asLive(instantSource()) })
+    mockSession('analyst')
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText('Username'), 'someone')
+    await user.type(screen.getByLabelText('Password'), 'pw')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    await screen.findByRole('heading', { level: 1, name: 'Dashboard' })
     await within(card('Recent alerts')).findByRole('table')
     expect(screen.queryByRole('note')).not.toBeInTheDocument()
     for (const name of SAMPLE_CARDS) {
@@ -230,9 +240,9 @@ describe('Dashboard: errors and retry', () => {
   it('isolates failures: one broken card leaves the others working', async () => {
     await renderDashboard({ dashboardSource: failing(instantSource(), ['recentAlerts']) })
     expect(await within(card('Recent alerts')).findByRole('alert')).toBeVisible()
-    expect(await within(card('Incident activity')).findByRole('table')).toBeVisible()
+    expect(await within(card('Most recently created')).findByRole('table')).toBeVisible()
     expect(await within(card('Top source IPs')).findByRole('list')).toBeVisible()
-    expect(within(card('Incident activity')).queryByRole('alert')).not.toBeInTheDocument()
+    expect(within(card('Most recently created')).queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('retries in place and recovers without reloading', async () => {
@@ -247,7 +257,7 @@ describe('Dashboard: errors and retry', () => {
   it('stays on the error state, still offering retry, while the outage continues', async () => {
     const user = userEvent.setup()
     await renderDashboard({ dashboardSource: failing(instantSource(), ['recentIncidents']) })
-    const incidents = card('Incident activity')
+    const incidents = card('Most recently created')
     await user.click(await within(incidents).findByRole('button', { name: 'Try again' }))
     expect(await within(incidents).findByRole('alert')).toBeVisible()
     expect(within(incidents).getByRole('button', { name: 'Try again' })).toBeEnabled()
@@ -270,7 +280,7 @@ describe('Dashboard: empty', () => {
     ).toBeVisible()
     expect(await within(card('Recent alerts')).findByText('No alerts in this window')).toBeVisible()
     expect(
-      await within(card('Incident activity')).findByText('No incidents in this window'),
+      await within(card('Most recently created')).findByText('No incidents in this window'),
     ).toBeVisible()
     expect(await within(card('Top users')).findByText('Nothing to rank')).toBeVisible()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()

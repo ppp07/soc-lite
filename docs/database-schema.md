@@ -310,3 +310,11 @@ Indexes: unique `{name, version}`.
 
 Indexes: `ts` desc; `{actor_id, ts}`; `{action, ts}`. The application exposes no update
 or delete operations for this collection.
+
+
+## Added on Day 8
+
+- **`refresh_tokens`** (see [ADR-0011](adr/0011-refresh-token-implementation.md)): `token_hash` (unique), `family_id`, `user_id`, `family_started_at`, `idle_expires_at`, `absolute_expires_at`, `used_at`, `revoked_at`/`revoked_reason`, `purge_at` (TTL).
+- **`sources`**: `name` (unique), `kind`, `description`, `status` (`active|disabled`), `allowed_apps`, `created_by`, `created_at`, `updated_at`, `last_seen_at`, `last_error_at`, `last_error` (code only), `stats` {`batches`, `accepted`, `duplicates`, `rejected`, `failed`, `rate_limited`}. Indexes: `name_unique`, `status_seen`.
+- **`api_keys`**: new optional `source_id` (binds the key to a source) and `expires_at` (set when a key is rotated out); index `source_created`.
+- **`events`**: new internal `source_id` (never returned by the events API).

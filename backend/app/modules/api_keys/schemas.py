@@ -8,6 +8,9 @@ class Scope(StrEnum):
     INGEST_WRITE = "ingest:write"
 
 
+MAX_ROTATION_GRACE_HOURS = 168
+
+
 class ApiKeyCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -25,6 +28,8 @@ class ApiKeyPublic(BaseModel):
     created_at: datetime
     last_used_at: datetime | None = None
     revoked: bool
+    source_id: str | None = None  # the registered source this key belongs to
+    expires_at: datetime | None = None  # set when the key is being rotated out
 
 
 class ApiKeyCreated(ApiKeyPublic):
@@ -47,6 +52,11 @@ class ApiKeyRecord(BaseModel):
     created_at: datetime
     last_used_at: datetime | None = None
     revoked: bool = False
+    source_id: str | None = None
+    expires_at: datetime | None = None
+
+    def is_expired(self, now: datetime) -> bool:
+        return self.expires_at is not None and self.expires_at <= now
 
     def public(self) -> ApiKeyPublic:
         return ApiKeyPublic(
@@ -57,4 +67,6 @@ class ApiKeyRecord(BaseModel):
             created_at=self.created_at,
             last_used_at=self.last_used_at,
             revoked=self.revoked,
+            source_id=self.source_id,
+            expires_at=self.expires_at,
         )
