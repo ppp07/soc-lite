@@ -244,12 +244,20 @@ Incident fields: `id`, `reference` (`INC-0001`), `title`, `description`, `severi
 
 ### Machine learning
 
-| Method | Path | Auth |
-|---|---|---|
-| GET | `/ml/models` | viewer |
-| POST | `/ml/train` | admin (async job) |
-| POST | `/ml/models/{id}/activate` | admin |
-| POST | `/ml/score` | analyst (score a feature vector, for testing) |
+Implemented Day 9. ML is advisory: nothing here blocks or changes users, IPs or ingestion. There is
+deliberately **no** endpoint to upload, train, activate or delete a model (use the operator CLI,
+`python -m app.cli ml-train` / `ml-score`; see [ml-anomaly-detection.md](ml-anomaly-detection.md)).
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/ml/status` | viewer | `{enabled, running, advisory_only, model, last_run, feedback, notice}`. `model` (or `null`) has `version`, `created_at`, `threshold`, `window_seconds`, `training_data_kind` (`synthetic` or `stored_events`), `training_windows` and `evaluation` (the stored report: metrics are `null`/"unavailable" when no labels exist; simulated results carry `notice`). Hashes and file paths are never returned |
+| POST | `/ml/run` | admin | Starts a scoring run in the background and returns `202 {"status":"started"}` immediately. `409` if ML is disabled or a run is in progress. Audited as `ml.run`. The outcome appears in `last_run` of `/ml/status` |
+| PUT | `/alerts/{id}/ml-feedback` | analyst | Body `{verdict: "true_positive" \| "false_positive" \| "unsure", note?}` (unknown fields `422`). One verdict per analyst per alert; resubmitting replaces it. `409` if the alert was not raised by ML, `404` if unknown. Audited as `alert.ml_feedback` (verdict only, never the note). Does not change the alert or the model |
+
+Alert responses gain `source` (`"rule"` or `"ml"`; absent on old alerts means `rule`). `GET /alerts/{id}`
+adds `ml` for ML alerts: `model_version`, `anomaly_score`, `threshold`, `training_data_kind`,
+`window_start`/`window_end`, `contributions[]` (`feature`, `label`, `value`, `baseline`, `z`,
+`direction`), `explanation` and `explanation_note`. Filter ML alerts with `GET /alerts?rule_key=ml.anomaly`.
 
 ### Dashboard
 

@@ -1,16 +1,23 @@
-import type { ReactNode } from 'react'
+import { Navigate, Outlet, useLocation } from 'react-router'
 
 import { ErrorState } from '../../components/ui/ErrorState'
 import { LoadingState } from '../../components/LoadingState'
-import { LoginForm } from './LoginForm'
+import { LOGIN_PATH, toPath, type LoginState } from './returnTo'
 import { useAuth } from './useAuth'
 
-/** Shows the page body for a signed-in user, the sign-in form otherwise. */
-export function RequireAuth({ children }: { children: ReactNode }) {
+/**
+ * Layout-route guard for every protected page: one place, not one sign-in form per page.
+ * While a reload is resolved against the refresh cookie it shows a loading state (never a
+ * flash of the login page); signed-out visitors, including users whose session just ended, are
+ * sent to /login with the page they wanted in router state so login can return them there.
+ * This only shapes the UI: the API enforces authentication and roles on every request.
+ */
+export function RequireAuth() {
   const { user, restoring, restoreFailed, retryRestore } = useAuth()
-  // After a reload, wait for the refresh cookie to be tried before showing the sign-in form.
-  if (restoring && !user) return <LoadingState />
-  if (!user && restoreFailed) {
+  const location = useLocation()
+  if (user) return <Outlet />
+  if (restoring) return <LoadingState />
+  if (restoreFailed) {
     return (
       <ErrorState
         title="Can't reach the server"
@@ -19,5 +26,6 @@ export function RequireAuth({ children }: { children: ReactNode }) {
       />
     )
   }
-  return user ? children : <LoginForm />
+  const state: LoginState = { from: toPath(location) }
+  return <Navigate to={LOGIN_PATH} replace state={state} />
 }

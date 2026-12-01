@@ -210,3 +210,16 @@ Use `.env.example` with placeholders. CI runs gitleaks.
 
 Docs live in `docs/`. Significant decisions get an ADR in `docs/adr/` using the template
 in [adr/README.md](adr/README.md).
+
+## ML anomaly detection (Day 9)
+
+```bash
+cd backend
+uv run pytest tests/unit/ml -q                # features, model, secure loading, evaluation protocol
+uv run pytest tests/integration/test_ml_*.py  # scoring, alerts, API, CLI (needs TEST_MONGODB_URI)
+python -m app.cli ml-train --data synthetic   # demo model on SIMULATED data
+python -m app.cli ml-score                    # one scoring pass
+```
+
+Settings are `SOC_ML_*` (see `app/core/config.py` and `docs/ml-anomaly-detection.md`). ML is off
+until `SOC_ML_ENABLED=true`. Never describe synthetic-data metrics as production accuracy.

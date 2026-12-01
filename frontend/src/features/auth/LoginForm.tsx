@@ -1,5 +1,6 @@
 import { LogIn } from 'lucide-react'
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useLocation } from 'react-router'
 
 import { describeError, isApiError } from '../../api/errors'
 import { Button } from '../../components/ui/Button'
@@ -17,6 +18,12 @@ function loginMessage(error: unknown): string {
 export function LoginForm() {
   const { signIn } = useAuth()
   const id = useId()
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const { key } = useLocation()
+  // After a redirect to /login, start at the heading (the first load is left alone, as elsewhere).
+  useEffect(() => {
+    if (key !== 'default') headingRef.current?.focus()
+  }, [key])
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -37,11 +44,13 @@ export function LoginForm() {
   }
 
   return (
-    <Card className="max-w-md" aria-labelledby={`${id}-title`}>
+    <Card className="w-full max-w-md" aria-labelledby={`${id}-title`}>
       <CardHeader
         title="Sign in"
+        titleAs="h1"
         titleId={`${id}-title`}
-        description="Alerts and incidents are visible to signed-in users only."
+        titleRef={headingRef}
+        description="SOC-Lite is for signed-in analysts. Use the account an administrator created for you."
       />
       <CardBody>
         <form onSubmit={submit} className="space-y-4">

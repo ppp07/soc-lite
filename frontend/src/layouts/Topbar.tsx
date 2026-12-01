@@ -1,8 +1,9 @@
 import { Circle, Clock, LogOut, Menu, Search, UserRound } from 'lucide-react'
 import type { Ref } from 'react'
-import { useLocation } from 'react-router'
+import { Link, useLocation } from 'react-router'
 
 import { Wordmark } from '../components/Wordmark'
+import { LOGIN_PATH } from '../features/auth/returnTo'
 import { useAuth } from '../features/auth/useAuth'
 import { useDashboardSource } from '../features/dashboard/dataSource'
 import { ROUTES } from '../routes'
@@ -98,14 +99,9 @@ export function Topbar({
             </button>
           </>
         ) : (
-          <button
-            type="button"
-            disabled
-            aria-label="Account (not available yet): sign in from the Alerts or Incidents page"
-            className={iconButton}
-          >
-            <UserRound className="size-5 text-text-disabled" aria-hidden="true" />
-          </button>
+          <Link to={LOGIN_PATH} aria-label="Sign in" className={iconButton}>
+            <UserRound className="size-5" aria-hidden="true" />
+          </Link>
         )}
       </div>
     </header>

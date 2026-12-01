@@ -2,6 +2,8 @@ import { Suspense, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router'
 
 import { LoadingState } from '../components/LoadingState'
+import { LOGIN_PATH } from '../features/auth/returnTo'
+import { cx } from '../lib/cx'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { MobileDrawer } from './MobileDrawer'
 import { Sidebar } from './Sidebar'
@@ -43,7 +45,10 @@ export default function AppShell() {
         <main
           id="main"
           tabIndex={-1}
-          className="mx-auto w-full max-w-7xl flex-1 px-gutter py-section outline-none"
+          className={cx(
+            'mx-auto w-full max-w-7xl flex-1 px-gutter py-section outline-none',
+            pathname === LOGIN_PATH && 'flex flex-col',
+          )}
         >
           <Suspense fallback={<LoadingState />}>
             <Outlet />

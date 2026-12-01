@@ -23,6 +23,8 @@ INCIDENT_ALERTS = "incident_alerts"
 COUNTERS = "counters"
 REFRESH_TOKENS = "refresh_tokens"
 SOURCES = "sources"
+ML_MODELS = "ml_models"
+ML_FEEDBACK = "ml_feedback"
 
 _logger = structlog.get_logger(__name__)
 
@@ -111,6 +113,24 @@ def index_definitions(_settings: Settings) -> dict[str, list[IndexModel]]:
             IndexModel([("incident_id", ASCENDING), ("linked_at", ASCENDING)], name="incident"),
         ],
         DETECTION_RULES: [IndexModel([("key", ASCENDING)], name="key_unique", unique=True)],
+        ML_MODELS: [
+            IndexModel([("version", ASCENDING)], name="version_unique", unique=True),
+            # At most one active model, enforced by the database rather than by convention.
+            IndexModel(
+                [("status", ASCENDING)],
+                name="one_active",
+                unique=True,
+                partialFilterExpression={"status": "active"},
+            ),
+        ],
+        ML_FEEDBACK: [
+            IndexModel(
+                [("alert_id", ASCENDING), ("user_id", ASCENDING)],
+                name="alert_user_unique",
+                unique=True,
+            ),
+            IndexModel([("created_at", DESCENDING)], name="created"),
+        ],
         AUDIT_LOGS: [
             IndexModel([("ts", DESCENDING)], name="ts"),
             IndexModel([("actor_id", ASCENDING), ("ts", DESCENDING)], name="actor_ts"),

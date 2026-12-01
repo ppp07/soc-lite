@@ -25,7 +25,7 @@ export interface RouteMeta {
   readonly planned: string
   readonly icon: LucideIcon
   readonly group: NavGroup
-  /** Marks an administrative area. Informational only: no authorization exists yet. */
+  /** Administrative area: the router puts it behind the admin-only guard (the API enforces it too). */
   readonly adminArea?: true
 }
 
@@ -83,7 +83,7 @@ export const ROUTES = {
     path: '/ml',
     title: 'ML',
     summary: 'Anomaly-detection models and their metrics.',
-    planned: 'ML anomaly detection is planned for Days 27–28.',
+    planned: 'ML anomaly detection shipped on Day 9.',
     icon: BrainCircuit,
     group: 'Respond',
   },

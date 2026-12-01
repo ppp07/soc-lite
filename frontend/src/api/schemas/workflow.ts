@@ -37,8 +37,12 @@ export const resolutionTypeSchema = z.enum([
 
 export const userRefSchema = z.object({ id: z.string(), username: z.string() })
 
+export const alertSourceSchema = z.enum(['rule', 'ml'])
+
 export const alertSchema = z.object({
   id: z.string(),
+  /** Who raised it: the rule engine or the (advisory) ML detector. Older alerts default to rule. */
+  source: alertSourceSchema.default('rule'),
   rule_key: z.string(),
   rule_name: z.string(),
   title: z.string(),
@@ -82,7 +86,28 @@ export const evidenceEventSchema = z.object({
   source_app: z.string().nullish(),
 })
 
+export const mlContributionSchema = z.object({
+  feature: z.string(),
+  label: z.string(),
+  value: z.number(),
+  baseline: z.number(),
+  z: z.number(),
+  direction: z.enum(['higher', 'lower']),
+})
+export const mlAlertInfoSchema = z.object({
+  model_version: z.string(),
+  anomaly_score: z.number(),
+  threshold: z.number(),
+  training_data_kind: z.string(),
+  window_start: isoDateTime,
+  window_end: isoDateTime,
+  contributions: z.array(mlContributionSchema),
+  explanation: z.string(),
+  explanation_note: z.string(),
+})
+
 export const alertDetailSchema = alertSchema.extend({
+  ml: mlAlertInfoSchema.nullish(),
   window_seconds: z.number().nullish(),
   rule_params: z.record(z.string(), z.unknown()),
   details: z.record(z.string(), z.unknown()),
@@ -179,3 +204,7 @@ export type Priority = z.infer<typeof prioritySchema>
 export type LiveSeverity = z.infer<typeof liveSeveritySchema>
 export type AlertResolutionReason = z.infer<typeof alertResolutionReasonSchema>
 export type ResolutionType = z.infer<typeof resolutionTypeSchema>
+
+export const mlFeedbackVerdictSchema = z.enum(['true_positive', 'false_positive', 'unsure'])
+export type MlFeedbackVerdict = z.infer<typeof mlFeedbackVerdictSchema>
+export type MlAlertInfo = z.infer<typeof mlAlertInfoSchema>

@@ -33,6 +33,12 @@ WORKDIR /app
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
 COPY --chown=app:app app ./app
 
+# Model artifacts: owner-only, on a named volume in Compose (the container root is read-only).
+# The ML code refuses a directory that group/others can access.
+RUN mkdir -p /var/lib/soc-lite/models \
+ && chown app:app /var/lib/soc-lite/models \
+ && chmod 700 /var/lib/soc-lite/models
+
 USER 10001:10001
 EXPOSE 8000
 

@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
@@ -98,10 +98,34 @@ class AlertEntities(BaseModel):
     users: list[str] = Field(default_factory=list)
 
 
+class MlContribution(BaseModel):
+    feature: str
+    label: str
+    value: float
+    baseline: float
+    z: float
+    direction: Literal["higher", "lower"]
+
+
+class MlAlertInfo(BaseModel):
+    """What an analyst needs to judge a machine-learning alert. Advisory only."""
+
+    model_version: str
+    anomaly_score: float
+    threshold: float
+    training_data_kind: str
+    window_start: datetime
+    window_end: datetime
+    contributions: list[MlContribution]
+    explanation: str
+    explanation_note: str
+
+
 class AlertOut(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str
+    source: Literal["rule", "ml"] = "rule"
     rule_key: str
     rule_name: str
     title: str
@@ -129,6 +153,7 @@ class AlertDetail(AlertOut):
     window_seconds: int
     rule_params: dict[str, Any]  # thresholds in force when the alert fired
     details: dict[str, Any]
+    ml: MlAlertInfo | None = None
     evidence: list[EventOut]  # the linked events that still exist (retention may expire some)
 
 

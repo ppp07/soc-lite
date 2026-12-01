@@ -5,6 +5,7 @@
 | [architecture.md](architecture.md) | System context, containers, event pipeline, modules, diagrams |
 | [database-schema.md](database-schema.md) | MongoDB collections, fields, indexes, ER diagram |
 | [api.md](api.md) | REST and WebSocket API design and conventions |
+| [ml-anomaly-detection.md](ml-anomaly-detection.md) | Isolation Forest design, data provenance, evaluation protocol, limitations |
 | [security.md](security.md) | Security architecture, audit logging, threat model, security testing |
 | [mitre-attack.md](mitre-attack.md) | MITRE ATT&CK mapping for detection rules |
 | [simulation.md](simulation.md) | Simulated datasets and reproducible attack scenarios |

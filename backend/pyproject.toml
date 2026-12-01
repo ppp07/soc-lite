@@ -14,6 +14,9 @@ dependencies = [
     "pwdlib[argon2]>=0.2",
     "pyjwt>=2.9",
     "email-validator>=2.2",
+    "scikit-learn>=1.5",
+    "numpy>=2.0",
+    "joblib>=1.4",
 ]
 
 [dependency-groups]
@@ -75,6 +78,10 @@ python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
 files = ["app", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["sklearn.*", "joblib", "joblib.*"]
+ignore_missing_imports = true  # no type stubs shipped
 
 [tool.pydantic-mypy]
 init_forbid_extra = true

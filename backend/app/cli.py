@@ -3,6 +3,8 @@
     python -m app.cli create-admin --username alice --email alice@example.com
     python -m app.cli reset-admin-password --username alice
     python -m app.cli detect
+    python -m app.cli ml-train --data synthetic|stored [--days N]
+    python -m app.cli ml-score
 
 The password is read from an interactive prompt (never from argv or the environment, so it
 cannot leak via process listings or shell history). The command refuses to run if an active
@@ -26,9 +28,17 @@ from app.core.errors import AppError
 from app.db.client import create_client
 from app.db.indexes import ensure_indexes
 from app.modules.audit.repository import AuditRepository
+from app.modules.audit.schemas import AuditAction, AuditOutcome
 from app.modules.audit.service import AuditService
 from app.modules.auth.refresh_repository import RefreshTokensRepository
+from app.modules.detection.repository import AlertsRepository
 from app.modules.detection.runner import build_detection_service
+from app.modules.events.repository import EventsRepository
+from app.modules.ml import model as ml_model
+from app.modules.ml.artifacts import ModelLoadError, ModelStore
+from app.modules.ml.deps import build_scoring_service
+from app.modules.ml.repository import MlRepository
+from app.modules.ml.training import train_from_stored, train_synthetic
 from app.modules.users.repository import UsersRepository
 from app.modules.users.schemas import Role, UserCreate
 from app.modules.users.service import UsersService
@@ -92,6 +102,55 @@ async def detect() -> str:
         await client.close()
 
 
+async def ml_train(data: str, days: int) -> str:
+    """Train, register and activate a model. The only way a model artifact is ever created."""
+    settings = get_settings()
+    if settings.mongodb_uri is None:
+        msg = "SOC_MONGODB_URI is not configured"
+        raise RuntimeError(msg)
+    client = create_client(settings)
+    try:
+        database = client[settings.mongodb_db]
+        await ensure_indexes(database, settings)
+        repo, store = MlRepository(database), ModelStore(settings.ml_model_dir)
+        if data == "synthetic":
+            manifest = await train_synthetic(settings, repo, store)
+        else:
+            manifest = await train_from_stored(
+                settings, EventsRepository(database), AlertsRepository(database), repo, store,
+                days=days,
+            )  # fmt: skip
+        kind = manifest.training["data_kind"]
+        await AuditService(AuditRepository(database)).record(
+            AuditAction.ML_MODEL_REGISTER,
+            AuditOutcome.SUCCESS,
+            target_type="ml_model",
+            target_id=manifest.version,
+            details={"data_kind": str(kind), "source": "cli"},  # operator action, no secrets
+        )
+        return (
+            f"registered and activated model {manifest.version} (training data: {kind}; "
+            f"sha256 {manifest.sha256[:12]}...)"
+        )
+    finally:
+        await client.close()
+
+
+async def ml_score() -> str:
+    """Run one ML scoring pass. Records advisory alerts only; takes no action."""
+    settings = get_settings()
+    if settings.mongodb_uri is None:
+        msg = "SOC_MONGODB_URI is not configured"
+        raise RuntimeError(msg)
+    client = create_client(settings)
+    try:
+        database = client[settings.mongodb_db]
+        await ensure_indexes(database, settings)
+        return (await build_scoring_service(settings, database).run()).model_dump_json()
+    finally:
+        await client.close()
+
+
 def _database_error() -> int:
     # Driver messages can contain topology/host details; keep the CLI output generic.
     print(
@@ -112,7 +171,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     reset.add_argument("--username", required=True)
     sub.add_parser("detect", help="run all enabled detection rules once and record alerts")
+    train = sub.add_parser("ml-train", help="train, register and activate an anomaly model")
+    train.add_argument("--data", choices=("synthetic", "stored"), required=True)
+    train.add_argument("--days", type=int, default=14, help="history to use with --data stored")
+    sub.add_parser("ml-score", help="run one ML scoring pass and record advisory alerts")
     args = parser.parse_args(argv)
+
+    if args.command in ("ml-train", "ml-score"):
+        try:
+            if args.command == "ml-train":
+                print(asyncio.run(ml_train(args.data, max(1, min(args.days, 90)))))
+            else:
+                print(asyncio.run(ml_score()))
+        except PyMongoError:
+            return _database_error()
+        except (ml_model.ModelError, ModelLoadError, AppError, RuntimeError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        return 0
 
     if args.command == "detect":
         try:

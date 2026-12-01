@@ -12,7 +12,6 @@ import { Table, Td, Th, THead, Tr } from '../../components/ui/Table'
 import { PageHeader } from '../../components/PageHeader'
 import { formatNumber, formatUtcDateTime } from '../../lib/format'
 import { ROUTES } from '../../routes'
-import { RequireAuth } from '../auth/RequireAuth'
 import { useAuth } from '../auth/useAuth'
 import { useCreateIncident } from '../incidents/queries'
 import { FilterBar } from '../workflow/FilterBar'
@@ -30,9 +29,7 @@ export default function AlertsPage() {
         title={ROUTES.alerts.title}
         description="Detections from the rules engine. Open one to see its evidence, then acknowledge, assign, annotate or escalate it."
       />
-      <RequireAuth>
-        <AlertsList />
-      </RequireAuth>
+      <AlertsList />
     </>
   )
 }
@@ -153,6 +150,7 @@ function AlertsList() {
                             {a.title}
                           </Link>
                           <p className="type-data text-xs text-text-subtle">
+                            {a.source === 'ml' ? 'ML · ' : ''}
                             {a.rule_key} · {formatNumber(a.count)}{' '}
                             {a.count === 1 ? 'event' : 'events'}
                           </p>

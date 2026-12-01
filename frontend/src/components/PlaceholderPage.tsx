@@ -11,11 +11,7 @@ export function PlaceholderPage({ routeKey }: { routeKey: RouteKey }) {
       <EmptyState
         icon={route.icon}
         title="Not built yet"
-        note={
-          'adminArea' in route
-            ? 'Access control is not implemented yet: this area is visible to everyone until sign-in and roles arrive.'
-            : undefined
-        }
+        note={'adminArea' in route ? 'Visible to administrators only.' : undefined}
       >
         {route.planned}
       </EmptyState>

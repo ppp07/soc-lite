@@ -67,7 +67,9 @@ def test_severity_policy_validation() -> None:
 def test_every_rule_is_mapped_or_explicitly_unmapped() -> None:
     keys = {r.key for r in ALL_RULES}
     assert len(keys) == len(ALL_RULES)
-    assert set(MAPPINGS) | set(UNMAPPED) == keys
+    # ml.anomaly is raised by the ML scorer, not by an engine rule, but is documented here too.
+    assert (set(MAPPINGS) | set(UNMAPPED)) - {"ml.anomaly"} == keys
+    assert "ml.anomaly" in UNMAPPED
     assert not set(MAPPINGS) & set(UNMAPPED)
     assert all(reason.strip() for reason in UNMAPPED.values())
 

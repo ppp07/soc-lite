@@ -38,10 +38,10 @@ const two = [
 ]
 
 describe('AlertsPage', () => {
-  it('asks for sign-in and shows no data while signed out', async () => {
-    renderApp('/alerts')
-    expect(await screen.findByRole('heading', { level: 1, name: 'Alerts' })).toBeVisible()
+  it('sends a signed-out visitor to the sign-in page and shows no data', async () => {
+    const { router } = renderApp('/alerts')
     expect(await screen.findByLabelText('Username')).toBeVisible()
+    expect(router.state.location.pathname).toBe('/login')
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
   })
 

@@ -8,6 +8,7 @@ const NOW = '2026-11-30T09:00:00Z'
 
 export const makeAlert = (over: Partial<Alert> = {}): Alert => ({
   id: 'a'.repeat(24),
+  source: 'rule',
   rule_key: 'auth.brute_force',
   rule_name: 'Brute-force login attempts',
   title: 'Repeated failed logins from 203.0.113.9',

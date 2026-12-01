@@ -8,7 +8,6 @@ import { Table, Td, Th, THead, Tr } from '../../components/ui/Table'
 import { PageHeader } from '../../components/PageHeader'
 import { formatUtcDateTime } from '../../lib/format'
 import { ROUTES } from '../../routes'
-import { RequireAuth } from '../auth/RequireAuth'
 import { FilterBar } from '../workflow/FilterBar'
 import { ListState } from '../workflow/ListState'
 import { Pager } from '../workflow/Pager'
@@ -23,9 +22,7 @@ export default function IncidentsPage() {
         title={ROUTES.incidents.title}
         description="Investigations that group related alerts, with a timeline, notes and a recorded resolution."
       />
-      <RequireAuth>
-        <IncidentsList />
-      </RequireAuth>
+      <IncidentsList />
     </>
   )
 }

@@ -93,6 +93,11 @@ UNMAPPED: dict[str, str] = {
         "misconfigured collectors produce the same signal. The events carry no information "
         "that selects a technique."
     ),
+    "ml.anomaly": (
+        "A statistical outlier is not a technique. The model only says this activity differs "
+        "from the baseline it was trained on, and not what the actor is doing; its explanation "
+        "lists which measures differ. Mapping it to ATT&CK would be guesswork."
+    ),
     "access.repeated_denied": (
         "Repeated denials show something is being refused but not what the actor is trying "
         "to do; mapping to a discovery or access technique would be guesswork."

@@ -28,6 +28,10 @@ from app.modules.health.router import system_router, v1_router
 from app.modules.health.service import ReadinessCheck
 from app.modules.incidents.router import router as incidents_router
 from app.modules.ingestion.router import router as ingestion_router
+from app.modules.ml.deps import build_scoring_service
+from app.modules.ml.router import router as ml_router
+from app.modules.ml.runner import run_periodically as run_ml_periodically
+from app.modules.ml.service_status import MlRuntimeState
 from app.modules.realtime.hub import RealtimeHub, Topic
 from app.modules.realtime.middleware import PublishOnWriteMiddleware
 from app.modules.realtime.router import router as realtime_router
@@ -100,12 +104,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 )
             )
             logger.info("detection.scheduler_started", interval=settings.detection_interval_seconds)
+        ml_task: asyncio.Task[None] | None = None
+        ml_state: MlRuntimeState = app.state.ml_state
+        ml_state.on_alerts = lambda: app.state.realtime.publish(Topic.ALERTS, Topic.DASHBOARD)
+        if client is not None and settings.ml_enabled and settings.ml_interval_seconds > 0:
+            scorer = build_scoring_service(settings, client[settings.mongodb_db])
+            app.state.ml_scorer = scorer
+            ml_task = asyncio.create_task(
+                run_ml_periodically(scorer, settings.ml_interval_seconds, ml_state)
+            )
+            logger.info("ml.scheduler_started", interval=settings.ml_interval_seconds)
         try:
             yield
         finally:
-            if detection_task is not None:
-                detection_task.cancel()
-                await asyncio.gather(detection_task, return_exceptions=True)
+            for task in (detection_task, ml_task, *ml_state.tasks):
+                if task is not None:
+                    task.cancel()
+            await asyncio.gather(
+                *(t for t in (detection_task, ml_task, *ml_state.tasks) if t is not None),
+                return_exceptions=True,
+            )
             if client is not None:
                 await client.close()
                 app.state.db = None
@@ -129,6 +147,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.admin_lock = asyncio.Lock()
     app.state.realtime = RealtimeHub(settings.sse_max_subscribers, settings.sse_max_per_user)
     app.state.detection_lock = asyncio.Lock()  # one evaluation run at a time per process
+    app.state.ml_state = MlRuntimeState()  # separate from detection: ML can never block rules
     app.state.login_limiter = RateLimiter(settings.login_rate_limit_per_minute)
     app.state.refresh_limiter = RateLimiter(settings.refresh_rate_limit_per_minute)
     app.state.apikey_failure_limiter = RateLimiter(APIKEY_FAILURES_PER_MINUTE)
@@ -170,6 +189,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api_v1.include_router(alerts_router)
     api_v1.include_router(alert_workflow_router)
     api_v1.include_router(run_router)
+    api_v1.include_router(ml_router)
     api_v1.include_router(incidents_router)
     api_v1.include_router(dashboard_router)
     api_v1.include_router(realtime_router)

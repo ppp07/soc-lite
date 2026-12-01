@@ -107,6 +107,25 @@ class AlertsRepository:
             return found
         return await self._collection.find_one(query, sort=newest)
 
+    async def entity_spans(
+        self, *, since: datetime, exclude_rule_key: str
+    ) -> list[tuple[str, datetime, datetime]]:
+        """(ip, first_seen, last_seen) of every alert not raised by ``exclude_rule_key``.
+
+        Used to keep windows already flagged by rules out of model training.
+        """
+        query = {"rule_key": {"$ne": exclude_rule_key}, "last_seen": {"$gte": since}}
+        cursor = self._collection.find(
+            query, {"entities.ips": 1, "first_seen": 1, "last_seen": 1, "_id": 0}
+        )
+        spans: list[tuple[str, datetime, datetime]] = []
+        async for doc in cursor:
+            entities, first, last = doc.get("entities"), doc.get("first_seen"), doc.get("last_seen")
+            ips = entities.get("ips") if isinstance(entities, dict) else None
+            if isinstance(ips, list) and isinstance(first, datetime) and isinstance(last, datetime):
+                spans.extend((ip, first, last) for ip in ips if isinstance(ip, str))
+        return spans
+
     async def update_open(self, alert_id: ObjectId, changes: Document) -> bool:
         """Apply ``changes`` only while the alert is still open (never touches closed ones)."""
         result = await self._collection.update_one(
