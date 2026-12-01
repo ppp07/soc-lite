@@ -83,7 +83,7 @@ export const ROUTES = {
     path: '/ml',
     title: 'ML',
     summary: 'Anomaly-detection models and their metrics.',
-    planned: 'ML anomaly detection is planned for Days 27–28.',
+    planned: 'ML anomaly detection shipped on Day 9.',
     icon: BrainCircuit,
     group: 'Respond',
   },

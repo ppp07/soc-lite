@@ -5,6 +5,7 @@ whole effect: no blocking, no account changes, no outbound calls (ADR-0003).
 """
 
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -363,33 +364,48 @@ class DetectionService:
         )
 
     async def _persist(self, detection: Detection, eff: EffectiveRule, now: datetime) -> str:
-        """Create the alert, or fold the detection into the existing one for this window.
-
-        Returns one of ``created``, ``updated``, ``unchanged`` (already recorded, nothing new)
-        or ``suppressed`` (the matching alert was closed by an analyst: not re-raised).
-        """
-        existing = await self._alerts.find_merge_target(
-            detection.rule_key,
-            detection.entity_key,
-            seen_from=detection.first_seen - detection.window,
-            seen_to=detection.last_seen + detection.window,
+        return await persist_detection(
+            self._alerts,
+            detection,
+            lambda: new_alert_document(detection, eff.rule, eff.params, now=now),
+            now=now,
         )
-        if existing is None:
-            document = new_alert_document(detection, eff.rule, eff.params, now=now)
-            if await self._alerts.insert(document) is not None:
-                return "created"
-            # Lost a race with another run (same fingerprint): fold into that alert instead.
-            existing = await self._alerts.get_by_fingerprint(fingerprint_for(detection))
-            if existing is None:  # pragma: no cover - deleted between the two calls
-                return "unchanged"
-        if not _is_open(existing.get("status")):
-            return "suppressed"
-        changes = merge_changes(existing, detection, now=now)
-        if not changes:
+
+
+async def persist_detection(
+    alerts: AlertsRepository,
+    detection: Detection,
+    make_document: Callable[[], Document],
+    *,
+    now: datetime,
+) -> str:
+    """Create the alert, or fold the detection into the existing one for this window.
+
+    Shared by the rule engine and the ML scorer so both deduplicate, merge and respect closed
+    alerts identically. Returns one of ``created``, ``updated``, ``unchanged`` (already recorded,
+    nothing new) or ``suppressed`` (the matching alert was closed by an analyst: not re-raised).
+    """
+    existing = await alerts.find_merge_target(
+        detection.rule_key,
+        detection.entity_key,
+        seen_from=detection.first_seen - detection.window,
+        seen_to=detection.last_seen + detection.window,
+    )
+    if existing is None:
+        if await alerts.insert(make_document()) is not None:
+            return "created"
+        # Lost a race with another run (same fingerprint): fold into that alert instead.
+        existing = await alerts.get_by_fingerprint(fingerprint_for(detection))
+        if existing is None:  # pragma: no cover - deleted between the two calls
             return "unchanged"
-        oid = existing["_id"]
-        assert isinstance(oid, ObjectId)  # noqa: S101
-        return "updated" if await self._alerts.update_open(oid, changes) else "suppressed"
+    if not _is_open(existing.get("status")):
+        return "suppressed"
+    changes = merge_changes(existing, detection, now=now)
+    if not changes:
+        return "unchanged"
+    oid = existing["_id"]
+    assert isinstance(oid, ObjectId)  # noqa: S101
+    return "updated" if await alerts.update_open(oid, changes) else "suppressed"
 
 
 def _is_open(status: object) -> bool:
@@ -418,6 +434,7 @@ def _public_alert(doc: Document, link: Document | None = None) -> Document:
     return {
         "id": str(doc["_id"]),
         **{f: doc.get(f) for f in fields},
+        "source": doc.get("source") or "rule",
         "evidence_event_ids": [str(i) for i in ids] if isinstance(ids, list) else [],
         "assignee": (
             {"id": assignee_id, "username": assignee_name}
@@ -485,6 +502,7 @@ class AlertsService:
                 "window_seconds": doc.get("window_seconds"),
                 "rule_params": doc.get("rule_params") or {},
                 "details": doc.get("details") or {},
+                "ml": doc.get("ml") if isinstance(doc.get("ml"), dict) else None,
                 "evidence": [e.model_dump() for e in evidence],
             }
         )

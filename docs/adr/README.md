@@ -11,7 +11,7 @@ the old one.
 | [0003](0003-simulated-response-only.md) | Automated response is simulated only | Accepted |
 | [0004](0004-jwt-with-rotating-refresh-tokens.md) | Short-lived JWT + rotating opaque refresh tokens | Accepted |
 | [0005](0005-mongodb-document-store.md) | MongoDB with PyMongo's async API | Accepted |
-| [0006](0006-isolation-forest-anomaly-detection.md) | IsolationForest for anomaly detection | Accepted |
+| [0006](0006-isolation-forest-anomaly-detection.md) | IsolationForest anomaly detection: advisory ML alerts, verified artifacts, synthetic evaluation | Accepted, implemented Day 9 |
 | [0007](0007-mitre-attack-mapping.md) | MITRE ATT&CK mapping as rule metadata | Accepted |
 | [0008](0008-day5-backend-core-decisions.md) | Backend core: scoped decisions for authentication, ingestion and event storage | Accepted |
 | [0009](0009-day6-detection-engine.md) | Detection engine: scoped decisions | Accepted |

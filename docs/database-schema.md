@@ -213,7 +213,8 @@ Indexes: unique `key`.
 | `entities` | object | `ips[]`, `users[]`, `hosts[]` |
 | `mitre` | object[] | copied from rule at creation time |
 | `evidence_event_ids` | ObjectId[] | capped |
-| `ml_score` | float? | for ML alerts |
+| `source` | enum? | `rule` (absent on old alerts) \| `ml` (Day 9) |
+| `ml` | object? | ML alerts only: `model_version`, `anomaly_score`, `threshold`, `training_data_kind`, `window_start`/`window_end`, `contributions[]`, `explanation`, `explanation_note` |
 | `assignee_id` | ObjectId? | |
 | `incident_id` | ObjectId? | |
 | `comments` | object[] | `{author_id, ts, body}` |
@@ -221,6 +222,23 @@ Indexes: unique `key`.
 
 Indexes: `{status, severity, created_at}`; `fingerprint`; `incident_id`;
 `mitre.technique_id`.
+
+### `ml_models` (Day 9)
+
+Trusted manifests for model artifacts (the files are in `SOC_ML_MODEL_DIR`). Fields: `version`
+(unique, `if-<UTC stamp>-<8 hex of sha>`), `artifact` (file name, strict pattern), `sha256`,
+`size_bytes`, `status` (`active` \| `retired`), `created_at`, `feature_schema_version`,
+`feature_names`, `threshold`, `baseline_median`/`baseline_scale`, `window_seconds`, `params`,
+`training` (`data_kind` = `synthetic` \| `stored_events`, window counts, period; no event
+content), `metrics` (evaluation report; unlabelled data has `null` precision/recall),
+`library_versions`. Indexes: unique `version`; unique partial `status` where `active` (at most
+one active model).
+
+### `ml_feedback` (Day 9)
+
+One verdict per analyst per ML alert: `alert_id` (string), `user_id`, `username`, `verdict`
+(`true_positive` \| `false_positive` \| `unsure`), `note?`, `model_version?`, `created_at`,
+`updated_at`. Indexes: unique `{alert_id, user_id}`; `created_at`. Never used for training.
 
 ### `incidents`
 

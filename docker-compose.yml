@@ -60,6 +60,12 @@ services:
       # X-Forwarded-For; trust it only from private address ranges.
       SOC_TRUSTED_PROXIES: ${SOC_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       SOC_DETECTION_INTERVAL_SECONDS: ${SOC_DETECTION_INTERVAL_SECONDS:-60}
+      # ML anomaly detection is advisory and off by default (docs/ml-anomaly-detection.md).
+      SOC_ML_ENABLED: ${SOC_ML_ENABLED:-false}
+      SOC_ML_INTERVAL_SECONDS: ${SOC_ML_INTERVAL_SECONDS:-0}
+      SOC_ML_MODEL_DIR: /var/lib/soc-lite/models
+    volumes:
+      - ml-models:/var/lib/soc-lite/models
     depends_on:
       mongo:
         condition: service_healthy
@@ -93,3 +99,4 @@ networks:
 
 volumes:
   mongo-data:
+  ml-models:

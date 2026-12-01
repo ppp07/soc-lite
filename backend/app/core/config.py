@@ -134,6 +134,26 @@ class Settings(BaseSettings):
     # Hard cap on events loaded per scan (newest kept); a truncated scan is logged and reported.
     detection_max_events_per_scan: int = Field(default=100_000, ge=1_000, le=1_000_000)
 
+    # --- ML anomaly detection (advisory; ADR-0006) ---------------------------------------------
+    # Master switch for scoring. Scoring never runs inside a request: it is a background task,
+    # a CLI command, or an admin-triggered background run. Off by default.
+    ml_enabled: bool = False
+    ml_interval_seconds: int = Field(default=0, ge=0, le=86_400)  # 0 = no automatic runs
+    # Directory holding model artifacts (written by ``python -m app.cli ml-train`` only; there is
+    # no upload path). Must be owner-only (0700) and not writable by group/other.
+    ml_model_dir: str = "var/ml-models"
+    ml_window_seconds: int = Field(default=900, ge=60, le=3_600)  # one feature window per entity
+    ml_lookback_seconds: int = Field(default=3_600, ge=300, le=86_400)  # history scored per run
+    # A window with fewer events than this is not scored: too little evidence to call unusual.
+    ml_min_events_per_window: int = Field(default=5, ge=1, le=10_000)
+    # Hard bounds on one run, so inference time and alert volume stay bounded.
+    ml_max_events_per_scan: int = Field(default=100_000, ge=1_000, le=1_000_000)
+    ml_max_windows_per_run: int = Field(default=5_000, ge=10, le=100_000)
+    ml_max_alerts_per_run: int = Field(default=25, ge=1, le=500)
+    ml_inference_timeout_seconds: int = Field(default=30, ge=1, le=600)
+    # Training refuses to produce a model from fewer feature windows than this.
+    ml_min_training_windows: int = Field(default=300, ge=50, le=1_000_000)
+
     @field_validator("cors_allowed_origins", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:

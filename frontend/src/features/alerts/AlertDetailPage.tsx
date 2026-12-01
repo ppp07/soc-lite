@@ -17,6 +17,7 @@ import { useAuth } from '../auth/useAuth'
 import { HistorySection } from '../workflow/HistorySection'
 import { RESOLUTION_REASON_LABEL } from '../workflow/meta'
 import { AlertActions } from './AlertActions'
+import { MlPanel } from './MlPanel'
 import { useAlert, useAlertHistory } from './queries'
 
 export default function AlertDetailPage() {
@@ -79,6 +80,7 @@ function AlertBody({ alert }: { alert: AlertDetail }) {
             <div className="flex flex-wrap items-center gap-2">
               <SeverityBadge severity={alert.severity} />
               <StatusBadge status={alert.status} />
+              {alert.source === 'ml' ? <Badge tone="accent">ML · advisory</Badge> : null}
               {alert.incident ? (
                 <Link
                   to={`${ROUTES.incidents.path}/${alert.incident.id}`}
@@ -148,6 +150,8 @@ function AlertBody({ alert }: { alert: AlertDetail }) {
             </div>
           </CardBody>
         </Card>
+
+        <MlPanel alert={alert} />
 
         <Card aria-labelledby="evidence-title">
           <CardHeader

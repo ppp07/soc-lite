@@ -45,6 +45,9 @@ export const queryKeys = {
     liveDetail: (id: string) => ['incidents', 'live', 'detail', id] as const,
     liveTimeline: (id: string) => ['incidents', 'live', 'timeline', id] as const,
   },
+  ml: {
+    status: () => ['ml', 'status'] as const,
+  },
   users: {
     assignable: () => ['users', 'assignable'] as const,
   },

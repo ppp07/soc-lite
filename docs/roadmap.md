@@ -43,7 +43,7 @@ Legend: ☐ planned · ◐ in progress (implemented, awaiting merge) · ☑ merg
 | 22 | `feat/realtime` | WebSocket tickets, topic fan-out, `useRealtime` hook | ☐ |
 | 23–24 | `feat/dashboard` | Aggregations + live SOC dashboard replacing Day 3 sample data (KPIs, charts, MITRE heatmap, live feed) | ☐ |
 | 25–26 | `feat/response` | Playbooks, simulated actions, approval/revert, blocklist, safety tests | ☐ |
-| 27–28 | `feat/ml-anomaly` | Features, IsolationForest, registry with SHA-256 verification, ML UI | ☐ |
+| 27–28 (done Day 9) | `feat/day-9-ml-anomaly-detection` | Features, IsolationForest, verified registry, background scoring, `source=ml` alerts, feedback, synthetic evaluation, ML page. Advisory only; synthetic metrics only. Also: centralized `/login` page and route guards. Open: drift monitoring, scheduled retraining, per-user/host entities, audit event for integrity failures | ☑ |
 | 29 | `chore/hardening` | Security headers, audit UI, end-to-end scenario tests, security test pass | ☐ |
 | 30 | `docs/release-v1` | Installation guide, screenshots, demo script, final API docs, `v1.0.0` tag | ☐ |
 

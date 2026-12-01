@@ -150,6 +150,7 @@ function AlertsList() {
                             {a.title}
                           </Link>
                           <p className="type-data text-xs text-text-subtle">
+                            {a.source === 'ml' ? 'ML · ' : ''}
                             {a.rule_key} · {formatNumber(a.count)}{' '}
                             {a.count === 1 ? 'event' : 'events'}
                           </p>

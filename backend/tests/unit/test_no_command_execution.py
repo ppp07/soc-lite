@@ -7,7 +7,13 @@ from pathlib import Path
 import pytest
 
 APP = Path(__file__).resolve().parents[2] / "app"
-PACKAGES = ["modules/ingestion", "modules/events", "modules/api_keys", "modules/detection"]
+PACKAGES = [
+    "modules/ingestion",
+    "modules/events",
+    "modules/api_keys",
+    "modules/detection",
+    "modules/ml",
+]
 FORBIDDEN_MODULES = {
     "subprocess", "socket", "requests", "httpx", "httpx2", "urllib", "http.client",
     "aiohttp", "ftplib", "smtplib", "telnetlib", "pty", "ctypes", "multiprocessing",

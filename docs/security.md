@@ -143,7 +143,7 @@ Audit writes happen in the service layer so they cannot be bypassed by a new rou
 | Alerts | `alert.acknowledge`, `alert.assign`, `alert.unassign`, `alert.status_change`, `alert.reopen`, `alert.note_add` (implemented Day 7); `alert.bulk_update` (planned) |
 | Incidents | `incident.create`, `incident.update`, `incident.assign`, `incident.unassign`, `incident.status_change`, `incident.resolve`, `incident.close`, `incident.reopen`, `incident.note_add`, `incident.alert_link`, `incident.alert_unlink` (all implemented Day 7). An analyst's attempt to reopen a closed incident is recorded as `authz.denied` |
 | Response | `playbook.create`, `playbook.update`, `playbook.delete`, `response.execute`, `response.approve`, `response.reject`, `response.revert`, `blocklist.remove` |
-| ML | `ml.train`, `ml.activate`, `ml.integrity_failure` |
+| ML | `ml.run` (admin-started scoring run), `alert.ml_feedback` (analyst verdict, no free text), `ml.model_register` (operator CLI registered and activated a model; actor `system`), `ml.integrity_failure` (a model artifact or manifest failed a tamper check; outcome `failure`, actor `system`, target the model version, details a reason code only) (all implemented Day 9) |
 | Simulator | `simulator.run`, `simulator.stop` |
 | System | `system.startup`, `system.config_warning` |
 
@@ -156,12 +156,40 @@ Rules for audit records:
 
 ## 8. ML model integrity
 
-`joblib` artifacts are pickle-based and can execute code when loaded. Therefore:
+`joblib` artifacts are pickle-based and can execute code when loaded (implemented Day 9, see
+[ADR-0006](adr/0006-isolation-forest-anomaly-detection.md)). Therefore:
 
-- only models trained by SOC-Lite itself are loaded;
-- artifacts live in a fixed directory outside any user-writable upload path;
-- the SHA-256 recorded in `ml_models` is verified before every load;
-- there is no model upload endpoint.
+- only models trained by SOC-Lite's own operator CLI (`ml-train`) are loaded; there is no model
+  upload, train, activate or delete endpoint, so no HTTP caller can introduce an artifact;
+- artifacts live in one fixed directory (mode 0700, files 0600, created exclusively) that is not
+  under any upload path; a directory open to group/others, an artifact writable by them, or a
+  directory/artifact owned by a different account than the one running SOC-Lite, is refused;
+- `GET /ml/status` (viewer+) never exposes hashes, file names, paths or library versions;
+- the **trusted manifest is a MongoDB record** (`ml_models`), a separate trust domain from the
+  files. Its artifact name must match a strict pattern (no separators or traversal) and the file
+  must be a regular, non-symlink file whose size matches;
+- the SHA-256 of the exact bytes is compared (constant time) with the manifest **before**
+  deserialization, and those verified bytes are what get loaded (no check-then-open race);
+- the loaded object must be an `IsolationForest` whose feature count matches the manifest;
+  models from other scikit-learn/NumPy versions or feature schemas are refused;
+- a failed verification is reported as run status `model_error`, **audited as `ml.integrity_failure`**
+  and logged, and affects nothing else (rule detection continues). Audited reasons are codes only
+  (`hash_mismatch`, `size_mismatch`, `not_regular_file`, `artifact_permissions`,
+  `directory_permissions`, `directory_owner`, `artifact_owner`, `invalid_artifact_name`, `unexpected_object_type`,
+  `feature_count_mismatch`, `manifest_invalid`), never paths, hashes or file content. Operational
+  failures (missing file, library or feature-schema drift, inactive manifest) are `model_error`
+  but **not** tamper events, so the signal stays meaningful. One audit record is written per
+  distinct failure per process (a periodic loop retries every run and must not flood the log); a
+  successful load resets that. Model registration is audited as `ml.model_register`;
+- only one model can be active (unique partial index);
+- ML never acts on its score: the ML package cannot import user, API-key, source, ingestion,
+  session or incident services (enforced by `tests/unit/ml/test_isolation_from_actions.py`);
+- analyst feedback is stored for review and never retrains the model (poisoning).
+
+Residual risk: an attacker who can write both the model directory and the `ml_models`
+collection can execute code; both are already full compromise of the data tier. The
+synthetic-data caveat is a safety property too: figures are labelled simulated everywhere they
+appear so no one over-trusts the detector.
 
 ## 9. Supply chain and CI security
 
