@@ -303,7 +303,11 @@ class MlScoringService:
             document = ml_alert_document(detection, info, manifest, now=now)
             try:
                 outcome = await persist_detection(
-                    self._alerts, detection, _constant(document), now=now
+                    self._alerts,
+                    detection,
+                    _constant(document),
+                    now=now,
+                    refresh={"ml": document["ml"]},
                 )
             except Exception:
                 _logger.error("ml.persist_failed", exc_info=True)
@@ -312,7 +316,7 @@ class MlScoringService:
             counts[outcome] += 1
         _logger.info(
             "ml.run", version=manifest.version, windows=len(scored), anomalies=len(anomalies),
-            created=counts["created"],
+            created=counts["created"], persist_errors=errors,
         )  # fmt: skip
         return self._summary(
             now,

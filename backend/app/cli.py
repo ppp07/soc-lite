@@ -86,8 +86,16 @@ async def reset_admin_password(username: str, password: str) -> str:
         await client.close()
 
 
-async def detect() -> str:
-    """Run every enabled detection rule once. Records alerts only; takes no action."""
+# ``ml-score`` statuses that are not failures: a model that is absent or scoring switched off is
+# a state, not an error. Everything else (error, model_error, timeout) exits non-zero.
+ML_CLEAN_STATUSES = frozenset({"ok", "no_model", "disabled"})
+
+
+async def detect() -> tuple[str, int]:
+    """Run every enabled detection rule once. Records alerts only; takes no action.
+
+    Returns the summary as JSON and the number of rule and detection errors in it.
+    """
     settings = get_settings()
     if settings.mongodb_uri is None:
         msg = "SOC_MONGODB_URI is not configured"
@@ -97,7 +105,7 @@ async def detect() -> str:
         database = client[settings.mongodb_db]
         await ensure_indexes(database, settings)
         summary = await build_detection_service(settings, database).run()
-        return summary.model_dump_json()
+        return summary.model_dump_json(), summary.rule_errors + summary.detection_errors
     finally:
         await client.close()
 
@@ -136,8 +144,12 @@ async def ml_train(data: str, days: int) -> str:
         await client.close()
 
 
-async def ml_score() -> str:
-    """Run one ML scoring pass. Records advisory alerts only; takes no action."""
+async def ml_score() -> tuple[str, bool]:
+    """Run one ML scoring pass. Records advisory alerts only; takes no action.
+
+    Returns the summary as JSON and whether the pass was clean (``ok``, ``no_model`` or
+    ``disabled`` with no persistence errors).
+    """
     settings = get_settings()
     if settings.mongodb_uri is None:
         msg = "SOC_MONGODB_URI is not configured"
@@ -146,7 +158,9 @@ async def ml_score() -> str:
     try:
         database = client[settings.mongodb_db]
         await ensure_indexes(database, settings)
-        return (await build_scoring_service(settings, database).run()).model_dump_json()
+        summary = await build_scoring_service(settings, database).run()
+        clean = summary.status in ML_CLEAN_STATUSES and summary.persist_errors == 0
+        return summary.model_dump_json(), clean
     finally:
         await client.close()
 
@@ -181,22 +195,31 @@ def main(argv: list[str] | None = None) -> int:
         try:
             if args.command == "ml-train":
                 print(asyncio.run(ml_train(args.data, max(1, min(args.days, 90)))))
-            else:
-                print(asyncio.run(ml_score()))
+                return 0
+            score_json, clean = asyncio.run(ml_score())
         except PyMongoError:
             return _database_error()
         except (ml_model.ModelError, ModelLoadError, AppError, RuntimeError, OSError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
+        print(score_json)  # the full summary, whatever the outcome
+        if not clean:
+            print("error: ML scoring did not complete cleanly (see the summary)", file=sys.stderr)
+            return 1
         return 0
 
     if args.command == "detect":
         try:
-            print(asyncio.run(detect()))
+            summary_json, errors = asyncio.run(detect())
         except PyMongoError:
             return _database_error()
         except (AppError, RuntimeError) as exc:
             print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(summary_json)
+        if errors:
+            # Alerts that were created stay created; the exit code says the run was incomplete.
+            print(f"error: detection run had {errors} rule/detection error(s)", file=sys.stderr)
             return 1
         return 0
 

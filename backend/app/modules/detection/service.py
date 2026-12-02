@@ -28,7 +28,12 @@ from app.modules.detection.normalization import (
     normalize_event,
     normalize_events,
 )
-from app.modules.detection.repository import AlertFilter, AlertsRepository, RuleConfigRepository
+from app.modules.detection.repository import (
+    AlertFilter,
+    AlertsRepository,
+    RuleConfigRepository,
+    version_of,
+)
 from app.modules.detection.rules import ALL_RULES, RULES_BY_KEY
 from app.modules.detection.rules.base import (
     MAX_EVIDENCE,
@@ -57,7 +62,16 @@ from app.modules.users.schemas import UserRecord
 
 _logger = structlog.get_logger(__name__)
 
+MAX_MERGE_ATTEMPTS = 3  # compare-and-set tries per merge before giving up loudly
 MAX_LATE_ENTITIES = 500  # distinct IPs / accounts followed up per late-arrival scan
+
+
+class AlertMergeConflict(Exception):
+    """A merge could not be persisted because the alert kept changing underneath it.
+
+    Raised rather than reported as success; callers count it as a failed detection and the next
+    run converges (merges are idempotent).
+    """
 
 
 @dataclass(frozen=True, slots=True)
@@ -412,6 +426,8 @@ class DetectionService:
             events=evaluated,
             detections=summary["detections"],
             created=summary["created"],
+            rule_errors=summary["errors"],
+            detection_errors=summary["failed"],
         )
         return RunSummary(
             rules_evaluated=len(enabled) - summary["errors"] - incomplete - len(skipped_rules),
@@ -515,8 +531,15 @@ async def persist_detection(
     make_document: Callable[[], Document],
     *,
     now: datetime,
+    refresh: Document | None = None,
 ) -> str:
     """Create the alert, or fold the detection into the existing one for this window.
+
+    ``refresh`` (ML alerts only: ``{"ml": {...}}``) is the explanation that belongs to this
+    detection's score. On a merge the explanation (title, description, details, severity reason
+    and the ``ml`` subdocument) moves together and only to a *stronger* score; a weaker or equal
+    rescore still merges its count, evidence and time range but never overwrites the stronger
+    explanation. Rule alerts pass nothing and merge exactly as before.
 
     Shared by the rule engine and the ML scorer so both deduplicate, merge and respect closed
     alerts identically. Returns one of ``created``, ``updated``, ``unchanged`` (already recorded,
@@ -535,14 +558,63 @@ async def persist_detection(
         existing = await alerts.get_by_fingerprint(fingerprint_for(detection))
         if existing is None:  # pragma: no cover - deleted between the two calls
             return "unchanged"
+    for attempt in range(1, MAX_MERGE_ATTEMPTS + 1):
+        if not _is_open(existing.get("status")):
+            return "suppressed"
+        changes = merge_changes(existing, detection, now=now)
+        if refresh is not None:
+            changes = _keep_explanation_consistent(existing, detection, changes, refresh, now=now)
+        if not changes:
+            return "unchanged"
+        oid = existing["_id"]
+        assert isinstance(oid, ObjectId)  # noqa: S101
+        if await alerts.update_open(oid, changes, version_of(existing)):
+            return "updated"
+        # Closed, or merged by another worker since we read it: our changes were computed from
+        # a stale copy and must not be written. Re-read the latest and recompute.
+        _logger.info("detection.merge_conflict", attempt=attempt)
+        latest = await alerts.get(oid)
+        if latest is None:  # pragma: no cover - alerts are never deleted
+            break
+        existing = latest
     if not _is_open(existing.get("status")):
-        return "suppressed"
-    changes = merge_changes(existing, detection, now=now)
-    if not changes:
-        return "unchanged"
-    oid = existing["_id"]
-    assert isinstance(oid, ObjectId)  # noqa: S101
-    return "updated" if await alerts.update_open(oid, changes) else "suppressed"
+        return "suppressed"  # it closed during the final attempt: nothing is owed
+    raise AlertMergeConflict(
+        f"alert merge not persisted after {MAX_MERGE_ATTEMPTS} attempts (concurrent updates)"
+    )
+
+
+_EXPLANATION_FIELDS = ("title", "description", "details", "severity_reason")
+
+
+def _score_of(ml: object) -> float | None:
+    value = ml.get("anomaly_score") if isinstance(ml, dict) else None
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
+
+
+def _keep_explanation_consistent(
+    existing: Document, detection: Detection, changes: Document, refresh: Document, *, now: datetime
+) -> Document:
+    """ML merges: the explanation follows the strongest score seen, as one unit."""
+    kept = {k: v for k, v in changes.items() if k not in _EXPLANATION_FIELDS}
+    new_score = _score_of(refresh.get("ml"))
+    old_score = _score_of(existing.get("ml"))
+    old_rank = existing.get("severity_rank")
+    stronger = new_score is not None and (old_score is None or new_score > old_score)
+    if stronger and isinstance(old_rank, int) and detection.severity.rank < old_rank:
+        stronger = False  # never describe a lower severity than the alert carries
+    if stronger:
+        kept.update(
+            title=detection.title,
+            description=detection.description,
+            details=dict(detection.details),
+            severity_reason=detection.severity_reason,
+            **refresh,
+        )
+    if not set(kept) - {"updated_at"}:
+        return {}  # only the timestamp would change: nothing new to record
+    kept["updated_at"] = now
+    return kept
 
 
 def _is_open(status: object) -> bool:

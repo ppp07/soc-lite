@@ -146,8 +146,16 @@ docker compose exec backend python -m app.cli create-admin --username alice --em
 uv run python -m app.cli reset-admin-password --username alice
 docker compose exec backend python -m app.cli reset-admin-password --username alice
 
-# Run all enabled detection rules once (records alerts only; safe to repeat):
+# Run all enabled detection rules once (records alerts only; safe to repeat). Always prints the
+# full run summary as JSON on stdout. Exit codes: 0 = clean run; 1 = the run had rule or
+# detection errors (alerts that were created are kept; fix the cause and run it again, which
+# creates only what is missing), or the database/configuration was unavailable (no summary).
 uv run python -m app.cli detect
+
+# One ML scoring pass (advisory alerts only). Always prints the run summary as JSON. Exit 0 =
+# status ok / no_model / disabled with no persistence errors; exit 1 = status error, model_error
+# or timeout, or persist_errors > 0, or the database/configuration was unavailable.
+uv run python -m app.cli ml-score
 ```
 
 ## Integration tests (real MongoDB)

@@ -61,6 +61,17 @@ def build_alert_query(flt: AlertFilter) -> dict[str, Any]:
     return query
 
 
+def version_of(alert: Document) -> int:
+    """The alert's write version. Alerts created before versioning have none: that is 0."""
+    value = alert.get("version")
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def _version_filter(expected: int) -> Any:
+    # ``None`` also matches a missing field, so legacy alerts (no version) are version 0.
+    return {"$in": [0, None]} if expected == 0 else expected
+
+
 class AlertsRepository:
     def __init__(self, database: AsyncDatabase[Document]) -> None:
         self._collection = database[ALERTS]
@@ -126,11 +137,20 @@ class AlertsRepository:
                 spans.extend((ip, first, last) for ip in ips if isinstance(ip, str))
         return spans
 
-    async def update_open(self, alert_id: ObjectId, changes: Document) -> bool:
-        """Apply ``changes`` only while the alert is still open (never touches closed ones)."""
+    async def update_open(
+        self, alert_id: ObjectId, changes: Document, expected_version: int
+    ) -> bool:
+        """Compare-and-set merge: applies ``changes`` only if the alert is still open *and*
+        still at ``expected_version`` (the version the changes were computed from), and bumps
+        the version in the same atomic update. False means closed or changed by someone else.
+        """
         result = await self._collection.update_one(
-            {"_id": alert_id, "status": {"$in": [s.value for s in OPEN_STATUSES]}},
-            {"$set": changes},
+            {
+                "_id": alert_id,
+                "status": {"$in": [s.value for s in OPEN_STATUSES]},
+                "version": _version_filter(expected_version),
+            },
+            {"$set": changes, "$inc": {"version": 1}},
         )
         return result.matched_count == 1
 
@@ -139,7 +159,8 @@ class AlertsRepository:
     ) -> bool:
         """Compare-and-set on status: False when someone else moved the alert first."""
         result = await self._collection.update_one(
-            {"_id": alert_id, "status": expected.value}, {"$set": changes}
+            {"_id": alert_id, "status": expected.value},
+            {"$set": changes, "$inc": {"version": 1}},
         )
         return result.matched_count == 1
 
@@ -155,7 +176,7 @@ class AlertsRepository:
                 # None also matches a missing field (alerts from before Day 7).
                 "assignee_id": expected_assignee,
             },
-            {"$set": changes},
+            {"$set": changes, "$inc": {"version": 1}},
         )
         return result.matched_count == 1
 

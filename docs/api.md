@@ -144,7 +144,7 @@ cursor is only valid with the sort order it was issued for. Planned: `user`, fre
 | GET | `/rules` | viewer |
 | GET | `/rules/{key}` | viewer |
 | PATCH | `/rules/{key}` | admin: body `{enabled?, params?}`; `params` is merged into the current values and validated against that rule's bounded model (`422` otherwise; unknown fields rejected). Audited as `rule.enable` / `rule.disable` / `rule.params_update` |
-| POST | `/detection/run` | admin: evaluate all enabled rules now and record alerts; returns counts (`alerts_created`, `alerts_updated`, `alerts_unchanged`, `alerts_suppressed`, `rule_errors`, `detection_errors`, `scans_truncated`, `rules_skipped_incomplete_history`, ...); success and failure are both audited as `detection.run`; `409` if a run is already in progress. Takes no action beyond writing alerts |
+| POST | `/detection/run` | admin: evaluate all enabled rules now and record alerts; returns counts (`alerts_created`, `alerts_updated`, `alerts_unchanged`, `alerts_suppressed`, `rule_errors`, `detection_errors`, `scans_truncated`, `rules_skipped_incomplete_history`, ...); success and failure are both audited as `detection.run`, and a run with `rule_errors` or `detection_errors` is audited as a failure (with those counts in the details); `409` if a run is already in progress (the lock is process-local, see [day11-reliability.md](day11-reliability.md)). Takes no action beyond writing alerts |
 
 A rule is returned with `enabled`, `params`, `default_params`, `lookback_seconds`, its `mitre`
 mapping (tactic, technique, explanation) or `mitre_unmapped_reason`, and `attack_version`.

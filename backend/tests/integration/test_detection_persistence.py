@@ -781,3 +781,24 @@ async def test_late_arriving_slow_attack_events_inside_the_horizon_are_detected(
     await add_events(stack, docs)
     await stack.detection.run(NOW)
     assert await count_alerts(stack, rule_key="auth.slow_brute_force") == 1
+
+
+async def test_unpersistable_merge_is_reported_as_a_detection_error_not_a_success(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await burst(stack, 6, ends_ago=100)
+    await stack.detection.run(NOW - timedelta(seconds=60))
+    await add_events(stack, [event_doc(40 - i) for i in range(8)])
+
+    async def always_conflicts(*_args: object, **_kwargs: object) -> bool:
+        return False  # another worker always wins the compare-and-set
+
+    monkeypatch.setattr(AlertsRepository, "update_open", always_conflicts)
+    summary = await stack.detection.run(NOW)
+
+    assert summary.detection_errors == 1
+    assert summary.alerts_updated == 0
+    [alert] = (
+        await stack.alerts.search(AlertFilter(), limit=10, cursor=None, ascending=False)
+    ).items
+    assert alert.count == 6  # the failed merge wrote nothing

@@ -68,20 +68,41 @@ def summarize_feedback(counts: dict[str, int]) -> FeedbackSummary:
 
 
 class MlRuntimeState:
-    """Per-process state: one scoring run at a time, the last result, and running tasks."""
+    """Per-process state: one scoring run at a time, the last result, and running tasks.
+
+    ``starting`` covers the gap between accepting an admin's start request and the run task
+    taking the lock (the request awaits its audit record in between). It is set synchronously, so
+    a second request in that gap is refused instead of being accepted and then silently skipped.
+    Like the lock it is process-local: it does not coordinate several backend processes.
+    """
 
     def __init__(self) -> None:
         self.lock = asyncio.Lock()
+        self.starting = False
         self.last_run: RunSummaryOut | None = None
         self.tasks: set[asyncio.Task[Any]] = set()
         self.on_alerts: Callable[[], None] | None = None
 
-    async def run_locked(self, scorer: MlScoringService) -> RunSummaryOut | None:
-        if self.lock.locked():
-            return None
-        async with self.lock:
-            summary = await scorer.run()
-            self.last_run = summary
+    @property
+    def busy(self) -> bool:
+        return self.lock.locked() or self.starting
+
+    async def run_locked(
+        self, scorer: MlScoringService, *, started: bool = False
+    ) -> RunSummaryOut | None:
+        """Run once unless a run is in flight. ``started`` marks the run an admin request
+        already reserved (via ``starting``); every other caller yields to a pending start."""
+        try:
+            if self.lock.locked() or (self.starting and not started):
+                return None
+            async with self.lock:
+                if started:
+                    self.starting = False  # the lock is ours: ``busy`` stays true without it
+                summary = await scorer.run()
+                self.last_run = summary
+        finally:
+            if started:
+                self.starting = False
         if self.on_alerts is not None and summary.alerts_created + summary.alerts_updated > 0:
             self.on_alerts()
         return summary
@@ -163,16 +184,33 @@ class MlService:
         """Start a scoring run in the background and return immediately (202 for the caller)."""
         if not self._settings.ml_enabled:
             raise ConflictError("ML scoring is disabled (SOC_ML_ENABLED is off).")
-        if self._state.lock.locked():
+        if self._state.busy:
             raise ConflictError("An ML scoring run is already in progress.")
-        await self._audit.record(
-            AuditAction.ML_RUN,
-            AuditOutcome.SUCCESS,
-            actor_id=ctx.actor.id,
-            actor_role=ctx.actor.role.value,
-            ip=ctx.ip,
-            request_id=ctx.request_id,
-        )
-        task = asyncio.create_task(self._state.run_locked(self._scorer))
+        self._state.starting = True  # synchronously: before any await another request could pass
+        try:
+            await self._audit.record(
+                AuditAction.ML_RUN,
+                AuditOutcome.SUCCESS,
+                actor_id=ctx.actor.id,
+                actor_role=ctx.actor.role.value,
+                ip=ctx.ip,
+                request_id=ctx.request_id,
+            )
+            coro = self._state.run_locked(self._scorer, started=True)
+            try:
+                task = asyncio.create_task(coro)
+            except BaseException:
+                coro.close()  # never started: do not leave an un-awaited coroutine behind
+                raise
+        except BaseException:
+            self._state.starting = False  # startup failed: nothing owns the reservation
+            raise
         self._state.tasks.add(task)  # keep a reference: tasks are only weakly held by the loop
         task.add_done_callback(self._state.tasks.discard)
+        task.add_done_callback(self._release_if_never_started)
+
+    def _release_if_never_started(self, task: asyncio.Task[Any]) -> None:
+        # A task cancelled before its first step never reaches run_locked, so it cannot clear
+        # the reservation itself. (Once the lock was taken ``starting`` is already False.)
+        if task.cancelled() and self._state.starting:
+            self._state.starting = False

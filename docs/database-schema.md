@@ -75,7 +75,10 @@ erDiagram
     `false_positive`), `fingerprint` (unique), `entity_key`, `entities{ips[], users[]}`,
     `first_seen`, `last_seen`, `count`, `window_seconds`, `mitre[]` (snapshot, with
     explanation), `mitre_unmapped_reason`, `evidence_event_ids` (ObjectIds, max 100), `rule_params`
-    (thresholds in force), `details`, `created_at`, `updated_at`. Day 7 adds the workflow
+    (thresholds in force), `details`, `created_at`, `updated_at`. Day 11 adds an integer `version`
+    (optional: a missing value is 0; incremented atomically by every write, and used as the
+    compare-and-set token when merging; never returned by the API; see
+    [day11-reliability.md](day11-reliability.md)). Day 7 adds the workflow
     fields (all optional, so Day 6 documents stay valid): `assignee_id` (string user id) and
     `assignee_username`, `acknowledged_at`, `acknowledged_by`, and `resolution`
     (`{reason, note, resolved_by, resolved_at}`; cleared on reopen). The incident link is **not**
