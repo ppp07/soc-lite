@@ -28,7 +28,12 @@ from app.modules.detection.normalization import (
     normalize_event,
     normalize_events,
 )
-from app.modules.detection.repository import AlertFilter, AlertsRepository, RuleConfigRepository
+from app.modules.detection.repository import (
+    AlertFilter,
+    AlertsRepository,
+    RuleConfigRepository,
+    version_of,
+)
 from app.modules.detection.rules import ALL_RULES, RULES_BY_KEY
 from app.modules.detection.rules.base import (
     MAX_EVIDENCE,
@@ -57,7 +62,16 @@ from app.modules.users.schemas import UserRecord
 
 _logger = structlog.get_logger(__name__)
 
+MAX_MERGE_ATTEMPTS = 3  # compare-and-set tries per merge before giving up loudly
 MAX_LATE_ENTITIES = 500  # distinct IPs / accounts followed up per late-arrival scan
+
+
+class AlertMergeConflict(Exception):
+    """A merge could not be persisted because the alert kept changing underneath it.
+
+    Raised rather than reported as success; callers count it as a failed detection and the next
+    run converges (merges are idempotent).
+    """
 
 
 @dataclass(frozen=True, slots=True)
@@ -535,14 +549,28 @@ async def persist_detection(
         existing = await alerts.get_by_fingerprint(fingerprint_for(detection))
         if existing is None:  # pragma: no cover - deleted between the two calls
             return "unchanged"
+    for attempt in range(1, MAX_MERGE_ATTEMPTS + 1):
+        if not _is_open(existing.get("status")):
+            return "suppressed"
+        changes = merge_changes(existing, detection, now=now)
+        if not changes:
+            return "unchanged"
+        oid = existing["_id"]
+        assert isinstance(oid, ObjectId)  # noqa: S101
+        if await alerts.update_open(oid, changes, version_of(existing)):
+            return "updated"
+        # Closed, or merged by another worker since we read it: our changes were computed from
+        # a stale copy and must not be written. Re-read the latest and recompute.
+        _logger.info("detection.merge_conflict", attempt=attempt)
+        latest = await alerts.get(oid)
+        if latest is None:  # pragma: no cover - alerts are never deleted
+            break
+        existing = latest
     if not _is_open(existing.get("status")):
-        return "suppressed"
-    changes = merge_changes(existing, detection, now=now)
-    if not changes:
-        return "unchanged"
-    oid = existing["_id"]
-    assert isinstance(oid, ObjectId)  # noqa: S101
-    return "updated" if await alerts.update_open(oid, changes) else "suppressed"
+        return "suppressed"  # it closed during the final attempt: nothing is owed
+    raise AlertMergeConflict(
+        f"alert merge not persisted after {MAX_MERGE_ATTEMPTS} attempts (concurrent updates)"
+    )
 
 
 def _is_open(status: object) -> bool:
