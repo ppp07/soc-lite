@@ -133,6 +133,16 @@ class Settings(BaseSettings):
     detection_lookback_slack_seconds: int = Field(default=900, ge=0, le=86_400)
     # Hard cap on events loaded per scan (newest kept); a truncated scan is logged and reported.
     detection_max_events_per_scan: int = Field(default=100_000, ge=1_000, le=1_000_000)
+    # Late arrivals: events stored within the last ``late_ingest_window`` seconds but stamped up
+    # to ``late_max_age`` seconds ago are evaluated even when older than a rule's lookback (a
+    # forwarder catching up). Detection windows still use event time. 0 disables. The ingest
+    # window must be at least the run interval plus slack, or a late batch can fall between runs.
+    # Long-horizon rules (24h up to 7d): hard cap on authentication events loaded for them. A
+    # scan that hits it is NOT evaluated (partial history would distort distinct-entity counts
+    # and ratios); the rules are reported as skipped in the run summary instead.
+    detection_slow_max_events: int = Field(default=200_000, ge=10_000, le=500_000)
+    detection_late_max_age_seconds: int = Field(default=86_400, ge=0, le=604_800)
+    detection_late_ingest_window_seconds: int = Field(default=3_600, ge=60, le=86_400)
 
     # --- ML anomaly detection (advisory; ADR-0006) ---------------------------------------------
     # Master switch for scoring. Scoring never runs inside a request: it is a background task,

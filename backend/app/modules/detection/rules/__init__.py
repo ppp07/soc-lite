@@ -9,6 +9,11 @@ from app.modules.detection.rules.auth_failures import (
 )
 from app.modules.detection.rules.auth_sources import MultipleSourceIps, UnusualSourceIp
 from app.modules.detection.rules.base import Detection, Rule, RuleParams
+from app.modules.detection.rules.slow_auth import (
+    DistributedBruteForce,
+    PasswordSpray,
+    SlowBruteForce,
+)
 from app.modules.detection.rules.volume import HighVolume, RepeatedDenied
 
 ALL_RULES: tuple[Rule[Any], ...] = (
@@ -19,6 +24,9 @@ ALL_RULES: tuple[Rule[Any], ...] = (
     UnusualSourceIp(),
     HighVolume(),
     RepeatedDenied(),
+    SlowBruteForce(),
+    PasswordSpray(),
+    DistributedBruteForce(),
 )
 RULES_BY_KEY: dict[str, Rule[Any]] = {rule.key: rule for rule in ALL_RULES}
 

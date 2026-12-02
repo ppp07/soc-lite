@@ -493,3 +493,291 @@ async def test_severity_reason_tracks_count_growth(stack: Stack) -> None:
     assert alert["severity"] == "medium"
     reason: str = str(alert["severity_reason"])
     assert reason.startswith("30 failed")
+
+
+# --- late-arriving events (Batch 2): ingested_at widens what is loaded, not how windows work ---
+
+
+def late_doc(stamped_ago: float, *, ingested_ago: float = 30, **kw: Any) -> Document:
+    doc = event_doc(stamped_ago, **kw)
+    doc["ingested_at"] = NOW - timedelta(seconds=ingested_ago)
+    return doc
+
+
+async def late_burst(stack: Stack, n: int, *, stamped_ago: float = 3 * 3600, **kw: Any) -> None:
+    await add_events(stack, [late_doc(stamped_ago + i, **kw) for i in range(n)])
+
+
+async def test_late_burst_is_detected_but_not_when_feature_is_off(stack: Stack) -> None:
+    await late_burst(stack, 6)  # stamped 3h ago, received 30s ago
+    off = stack.detection
+    off._settings = off._settings.model_copy(update={"detection_late_max_age_seconds": 0})
+    summary = await off.run(NOW)
+    assert summary.late_events_evaluated == 0  # old behaviour: invisible
+    assert await count_alerts(stack, rule_key="auth.repeated_failed_login") == 0
+    on = DetectionService(
+        off._settings.model_copy(update={"detection_late_max_age_seconds": 86_400}),
+        off._events,
+        off._alerts,
+        off._rules,
+    )
+    summary = await on.run(NOW)
+    assert summary.late_events_evaluated == 6
+    assert await count_alerts(stack, rule_key="auth.repeated_failed_login") == 1
+    alert = await stack.database[ALERTS].find_one({"rule_key": "auth.repeated_failed_login"})
+    assert alert is not None
+    # Event-time semantics: the alert carries the event times, not the ingest time.
+    first_seen = alert["first_seen"]
+    assert isinstance(first_seen, datetime)
+    assert first_seen.replace(tzinfo=UTC) < NOW - timedelta(hours=2, minutes=59)
+
+
+async def test_late_detection_is_idempotent(stack: Stack) -> None:
+    await late_burst(stack, 6)
+    first = await stack.detection.run(NOW)
+    second = await stack.detection.run(NOW + timedelta(minutes=15))
+    assert first.alerts_created == 1
+    assert second.alerts_created == 0
+    assert await count_alerts(stack, rule_key="auth.repeated_failed_login") == 1
+
+
+async def test_late_events_join_earlier_stored_neighbours(stack: Stack) -> None:
+    # 3 events stored hours ago and 3 delivered late: only together do they reach the threshold.
+    ago = 3 * 3600
+    await add_events(stack, [late_doc(ago + i, ingested_ago=ago) for i in range(3)])
+    await add_events(stack, [late_doc(ago + 10 + i, ingested_ago=20) for i in range(3)])
+    await stack.detection.run(NOW)
+    assert await count_alerts(stack, rule_key="auth.repeated_failed_login") == 1
+
+
+async def test_old_events_that_were_not_just_ingested_are_not_reevaluated(stack: Stack) -> None:
+    await late_burst(stack, 6, ingested_ago=5 * 3600)  # arrived long ago: not "late" any more
+    summary = await stack.detection.run(NOW)
+    assert summary.late_events_evaluated == 0
+    assert await count_alerts(stack) == 0
+
+
+async def test_events_older_than_max_age_are_ignored(stack: Stack) -> None:
+    await late_burst(stack, 6, stamped_ago=2 * 86_400)
+    summary = await stack.detection.run(NOW)
+    assert summary.late_events_evaluated == 0
+    assert await count_alerts(stack) == 0
+
+
+async def test_late_scan_only_follows_entities_of_late_events(stack: Stack) -> None:
+    other = "198.51.100.7"
+    await add_events(
+        stack,
+        [
+            late_doc(3 * 3600 + i, ingested_ago=3 * 3600, ip=other, metadata={"username": "alice"})
+            for i in range(2)
+        ],
+    )
+    await late_burst(stack, 6)
+    summary = await stack.detection.run(NOW)
+    assert summary.late_events_evaluated == 6  # the other host's old events are not dragged in
+
+
+async def test_ingested_at_index_exists(stack: Stack) -> None:
+    assert "ingested" in await stack.database[EVENTS].index_information()
+
+
+# --- long-horizon rules (Batch 3): disabled by default, bounded scan, dedup across midnight ---
+
+SLOW_KEYS = ("auth.slow_brute_force", "auth.password_spray", "auth.distributed_brute_force")
+
+
+def auth_doc(at: datetime, *, ip: str, user: str | None, outcome: str = "failure") -> Document:
+    doc = event_doc(0, outcome=outcome, ip=ip, metadata={"username": user} if user else {})
+    doc["timestamp"] = at
+    return doc
+
+
+async def enable(stack: Stack, *keys: str) -> None:
+    for key in keys:
+        await stack.rules.update_rule(
+            key,
+            RuleUpdate(enabled=True),
+            actor=admin_user(),
+            ip=None,
+            request_id=None,
+        )
+
+
+def slow_attack_docs(start: datetime, n: int, *, step_minutes: int = 10) -> list[Document]:
+    return [
+        auth_doc(start + timedelta(minutes=i * step_minutes), ip=ATTACKER, user="root")
+        for i in range(n)
+    ]
+
+
+async def alert_keys(stack: Stack) -> list[str]:
+    return sorted([str(a["rule_key"]) async for a in stack.database[ALERTS].find({})])
+
+
+async def test_long_horizon_rules_are_disabled_until_enabled(stack: Stack) -> None:
+    listed = {r.key: r for r in await stack.rules.list_rules()}
+    assert all(listed[k].enabled is False for k in SLOW_KEYS)
+    await add_events(stack, slow_attack_docs(NOW - timedelta(hours=8), 40))
+    summary = await stack.detection.run(NOW)
+    assert "auth.slow_brute_force" not in await alert_keys(stack)
+    assert summary.rules_evaluated == 7
+    assert summary.rules_skipped == []
+    await enable(stack, "auth.slow_brute_force")
+    assert (await stack.rules.get_rule("auth.slow_brute_force")).enabled is True
+    summary = await stack.detection.run(NOW)
+    assert summary.rules_evaluated == 8
+    assert "auth.slow_brute_force" in await alert_keys(stack)
+
+
+async def test_slow_alert_carries_mitre_evidence_and_explanation(stack: Stack) -> None:
+    await enable(stack, "auth.slow_brute_force")
+    await add_events(stack, slow_attack_docs(NOW - timedelta(hours=8), 40))
+    await stack.detection.run(NOW)
+    doc = await stack.database[ALERTS].find_one({"rule_key": "auth.slow_brute_force"})
+    assert doc is not None
+    assert doc["severity"] == "medium"
+    mitre = doc["mitre"]
+    assert isinstance(mitre, list)
+    assert mitre[0]["technique_id"] == "T1110"
+    assert isinstance(doc["evidence_event_ids"], list)
+    assert len(doc["evidence_event_ids"]) == 40
+    details = doc["details"]
+    assert isinstance(details, dict)
+    assert details["active_hours"] >= 6
+    params = doc["rule_params"]
+    assert isinstance(params, dict)
+    assert params["horizon_seconds"] == 86_400
+    assert "(>= 30)" in str(doc["severity_reason"])
+
+
+async def test_spray_and_distributed_alerts_end_to_end(stack: Stack) -> None:
+    await enable(stack, "auth.password_spray", "auth.distributed_brute_force")
+    spray = [
+        auth_doc(NOW - timedelta(hours=6, minutes=-i * 10), ip="203.0.113.50", user=f"acct{i % 12}")
+        for i in range(24)
+    ]
+    dist = [
+        auth_doc(
+            NOW - timedelta(hours=5, minutes=-i * 7), ip=f"198.51.100.{i % 10 + 1}", user="victim"
+        )
+        for i in range(30)
+    ]
+    await add_events(stack, [*spray, *dist])
+    await stack.detection.run(NOW)
+    spray_alert = await stack.database[ALERTS].find_one({"rule_key": "auth.password_spray"})
+    dist_alert = await stack.database[ALERTS].find_one({"rule_key": "auth.distributed_brute_force"})
+    assert spray_alert is not None
+    assert dist_alert is not None
+    assert isinstance(spray_alert["mitre"], list)
+    assert isinstance(dist_alert["mitre"], list)
+    assert spray_alert["mitre"][0]["technique_id"] == "T1110.003"
+    assert dist_alert["mitre"][0]["technique_id"] == "T1110"
+    assert isinstance(spray_alert["entities"], dict)
+    assert isinstance(dist_alert["entities"], dict)
+    assert spray_alert["entities"]["ips"] == ["203.0.113.50"]
+    assert dist_alert["entities"]["users"] == ["victim"]
+
+
+async def test_long_horizon_run_is_idempotent_and_continuing_attack_merges(stack: Stack) -> None:
+    await enable(stack, "auth.slow_brute_force")
+    await add_events(stack, slow_attack_docs(NOW - timedelta(hours=9), 40))
+    first = await stack.detection.run(NOW)
+    again = await stack.detection.run(NOW)
+    assert first.alerts_created == 1
+    assert again.alerts_created == 0
+    await add_events(stack, slow_attack_docs(NOW - timedelta(hours=2), 12))  # the attack continues
+    later = await stack.detection.run(NOW + timedelta(minutes=30))
+    assert later.alerts_created == 0
+    assert await count_alerts(stack, rule_key="auth.slow_brute_force") == 1
+    doc = await stack.database[ALERTS].find_one({"rule_key": "auth.slow_brute_force"})
+    assert doc is not None
+    assert isinstance(doc["count"], int)
+    assert doc["count"] >= 50
+
+
+async def test_attack_crossing_utc_midnight_is_one_alert(stack: Stack) -> None:
+    await enable(stack, "auth.slow_brute_force")
+    day = datetime(2026, 11, 28, 18, 0, tzinfo=UTC)  # 18:00 UTC, the day before NOW
+    await add_events(stack, slow_attack_docs(day, 36))  # 18:00 .. 23:50 (before midnight)
+    await stack.detection.run(datetime(2026, 11, 28, 23, 55, tzinfo=UTC))
+    assert await count_alerts(stack, rule_key="auth.slow_brute_force") == 1
+    midnight = datetime(2026, 11, 29, 0, 0, tzinfo=UTC)
+    await add_events(stack, slow_attack_docs(midnight, 36))  # 00:00 .. 05:50 (after midnight)
+    await stack.detection.run(datetime(2026, 11, 29, 6, 0, tzinfo=UTC))
+    assert await count_alerts(stack, rule_key="auth.slow_brute_force") == 1  # merged, not doubled
+    doc = await stack.database[ALERTS].find_one({"rule_key": "auth.slow_brute_force"})
+    assert doc is not None
+    assert isinstance(doc["count"], int)
+    assert doc["count"] > 36
+
+
+async def test_closed_long_horizon_alert_is_not_reraised(stack: Stack) -> None:
+    await enable(stack, "auth.slow_brute_force")
+    await add_events(stack, slow_attack_docs(NOW - timedelta(hours=9), 40))
+    await stack.detection.run(NOW)
+    await stack.database[ALERTS].update_many({}, {"$set": {"status": "false_positive"}})
+    await add_events(stack, slow_attack_docs(NOW - timedelta(hours=1), 8))
+    summary = await stack.detection.run(NOW + timedelta(minutes=5))
+    assert summary.alerts_created == 0
+    [doc] = await stack.database[ALERTS].find({"rule_key": "auth.slow_brute_force"}).to_list()
+    assert doc["status"] == "false_positive"
+    assert doc["count"] == 40
+
+
+async def test_truncated_horizon_scan_skips_the_rules_and_says_so(stack: Stack) -> None:
+    await enable(stack, *SLOW_KEYS)
+    capped = stack.detection
+    capped._settings = capped._settings.model_copy(update={"detection_slow_max_events": 50})
+    await add_events(stack, slow_attack_docs(NOW - timedelta(hours=11), 60))  # more than the cap
+    summary = await capped.run(NOW)
+    assert summary.scans_truncated >= 1
+    assert {s.rule_key for s in summary.rules_skipped} == set(SLOW_KEYS)
+    assert all(s.reason == "scan_truncated" and s.event_limit == 50 for s in summary.rules_skipped)
+    assert all(s.span_seconds == 86_400 + 900 for s in summary.rules_skipped)
+    assert not set(SLOW_KEYS) & set(await alert_keys(stack))
+    assert summary.rules_evaluated == 7  # the original rules still ran
+
+
+async def test_entity_cap_overflow_is_reported_not_alerted(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.modules.detection.rules import slow_auth
+
+    monkeypatch.setattr(slow_auth, "MAX_ENTITIES", 3)
+    await enable(stack, "auth.slow_brute_force")
+    await add_events(
+        stack,
+        [
+            auth_doc(NOW - timedelta(hours=3, minutes=i), ip=f"198.51.100.{i + 1}", user="u")
+            for i in range(10)
+        ],
+    )
+    summary = await stack.detection.run(NOW)
+    [skip] = summary.rules_skipped
+    assert (skip.rule_key, skip.reason) == ("auth.slow_brute_force", "entity_cap_exceeded")
+    assert await count_alerts(stack, rule_key="auth.slow_brute_force") == 0
+
+
+async def test_original_rules_are_unaffected_by_enabling_the_new_ones(stack: Stack) -> None:
+    await burst(stack, 25)
+    await stack.detection.run(NOW)
+    before = await alert_keys(stack)
+    await stack.database[ALERTS].delete_many({})
+    await enable(stack, *SLOW_KEYS)
+    await stack.detection.run(NOW)
+    after = [k for k in await alert_keys(stack) if k not in SLOW_KEYS]
+    assert after == before
+    assert before
+
+
+async def test_late_arriving_slow_attack_events_inside_the_horizon_are_detected(
+    stack: Stack,
+) -> None:
+    await enable(stack, "auth.slow_brute_force")
+    docs = slow_attack_docs(NOW - timedelta(hours=8), 40)
+    for d in docs:
+        d["ingested_at"] = NOW - timedelta(seconds=20)  # a forwarder just delivered the backlog
+    await add_events(stack, docs)
+    await stack.detection.run(NOW)
+    assert await count_alerts(stack, rule_key="auth.slow_brute_force") == 1

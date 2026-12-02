@@ -96,6 +96,9 @@ All settings are environment variables prefixed `SOC_` (read from the process en
 | `SOC_DETECTION_INTERVAL_SECONDS` | `0` | Run detection every N seconds inside the API process; `0` = off (Compose sets 60) |
 | `SOC_DETECTION_LOOKBACK_SLACK_SECONDS` | `900` | Extra history re-evaluated beyond each rule's window (tolerates gaps/late events; alerts are deduplicated) |
 | `SOC_DETECTION_MAX_EVENTS_PER_SCAN` | `100000` | Cap on events loaded per scan (newest kept); truncation is logged and reported |
+| `SOC_DETECTION_SLOW_MAX_EVENTS` | `200000` | Cap on authentication events loaded for the long-horizon rules (max 500000). A truncated scan is **not evaluated**: those rules are listed in the run summary as skipped |
+| `SOC_DETECTION_LATE_MAX_AGE_SECONDS` | `86400` | Late arrivals: events stored recently but stamped up to this long ago are still evaluated (event-time windows unchanged); `0` = off |
+| `SOC_DETECTION_LATE_INGEST_WINDOW_SECONDS` | `3600` | How recently an event must have been stored to count as a late arrival; keep it above the run interval plus slack |
 
 Invalid configuration fails fast at startup. Secrets (`SOC_MONGODB_URI`, `SOC_JWT_SECRET`) never have
 committed defaults and are masked in settings output ([security §6](../docs/security.md#6-secrets-management)).
