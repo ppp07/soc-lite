@@ -17,7 +17,7 @@ jobs:
   backend:
     name: Backend (lint, types, tests)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: backend
@@ -52,7 +52,7 @@ jobs:
       - name: Mypy
         run: uv run mypy
       - name: Pytest
-        run: uv run pytest --cov
+        run: uv run pytest --cov --durations=15
       - name: Dependency audit (runtime lockfile)
         run: |
           uv export --frozen --no-dev --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
