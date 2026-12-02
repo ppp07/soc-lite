@@ -9,6 +9,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import StrEnum
 from typing import Annotated, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -27,6 +28,28 @@ class RuleParams(BaseModel):
 
 
 WindowSeconds = Annotated[int, Field(ge=10, le=86_400)]
+# Horizon of the long-window rules (1 hour to 7 days). Deliberately separate from WindowSeconds:
+# the global cap for the original rules is unchanged.
+HorizonSeconds = Annotated[int, Field(ge=3_600, le=604_800)]
+
+
+class ScanProfile(StrEnum):
+    """Which bounded query feeds a rule."""
+
+    STANDARD = "standard"  # per-rule lookback over recent events (all original rules)
+    AUTH_HORIZON = "auth_horizon"  # authentication events over a long horizon, own event cap
+
+
+class RuleSkipped(Exception):
+    """Raised by a rule that cannot give a trustworthy answer (e.g. an entity cap was hit).
+
+    The service reports the rule and reason in the run summary instead of raising alerts from
+    partial data.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +80,9 @@ class Rule[P: RuleParams](ABC):
     # True when a truncated scan (oldest events dropped) would make results wrong, e.g. a
     # baseline of 'known' values. The service skips such a rule instead of guessing.
     requires_complete_history: ClassVar[bool] = False
+    # False = registered but off until an admin enables it (no stored config means disabled).
+    enabled_by_default: ClassVar[bool] = True
+    scan_profile: ClassVar[ScanProfile] = ScanProfile.STANDARD
 
     @abstractmethod
     def default_params(self) -> P: ...

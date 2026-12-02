@@ -112,7 +112,7 @@ def test_rules_listing_exposes_config_and_mitre(
     db_client: TestClient, tokens: dict[str, dict[str, str]]
 ) -> None:
     items = db_client.get(f"{API}/rules", headers=tokens["viewer"]).json()["items"]
-    assert {r["key"] for r in items} == {
+    original = {
         "auth.repeated_failed_login",
         "auth.brute_force",
         "auth.success_after_failures",
@@ -121,6 +121,19 @@ def test_rules_listing_exposes_config_and_mitre(
         "events.high_volume",
         "access.repeated_denied",
     }
+    long_horizon = {
+        "auth.slow_brute_force",
+        "auth.password_spray",
+        "auth.distributed_brute_force",
+    }
+    assert {r["key"] for r in items} == original | long_horizon
+    # The original rules stay enabled; the long-horizon ones ship disabled until an admin opts in.
+    assert all(r["enabled"] for r in items if r["key"] in original)
+    for r in (r for r in items if r["key"] in long_horizon):
+        assert r["enabled"] is False
+        assert r["lookback_seconds"] == 86_400
+        assert r["mitre"]
+        assert r["params"] == r["default_params"]
     brute = next(r for r in items if r["key"] == "auth.brute_force")
     assert brute["enabled"] is True
     assert brute["mitre"][0]["technique_id"] == "T1110"

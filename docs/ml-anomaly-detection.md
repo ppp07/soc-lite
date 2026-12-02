@@ -210,3 +210,18 @@ another feature schema version, is refused rather than loaded.
 * **Training-set poisoning.** Stored-event training learns whatever is common, including
   attacker-shaped noise injected beforehand; training is an operator action for that reason.
 * **Small evaluation sample and optimistic benign traffic** (see the section above).
+
+## Evaluation v2 (synthetic, Day 10)
+
+A broader evaluation of this model (varied attack families and levels, benign look-alikes, stability,
+sensitivity, baseline shifts and an alert-cap simulation) is in
+[`docs/ml-evaluation-v2/report.md`](ml-evaluation-v2/report.md), with every seed's own numbers in
+`results.json` beside it. It reproduces the figures above exactly, leaves the model, features,
+thresholds and services untouched, and fits models in memory only.
+
+Findings worth knowing here: the `high_severity_ratio` feature is constant in benign training data, so
+the model cannot use it; distributed and heavily NAT-diluted attacks are not detected; and a few percent
+of attack windows hidden in the training data disables detection. Drift signals are measured on simulated
+shifts only (see `docs/ml-evaluation-v2/report.md` section 7): their no-drift false-alarm rates exceed
+the nominal levels, so treat them as diagnostics, not triggers. Everything is simulated: none of it is accuracy on real traffic.
+

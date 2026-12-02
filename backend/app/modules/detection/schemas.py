@@ -192,6 +192,15 @@ class RuleUpdate(BaseModel):
     params: dict[str, Any] | None = None
 
 
+class SkippedRule(BaseModel):
+    """A rule that was not evaluated because its input could not be trusted."""
+
+    rule_key: str
+    reason: str  # "scan_truncated" | "entity_cap_exceeded"
+    span_seconds: int | None = None  # history the rule needed
+    event_limit: int | None = None  # the cap that was hit, when the reason is a truncated scan
+
+
 class RunSummary(BaseModel):
     rules_evaluated: int
     rule_errors: int
@@ -205,3 +214,5 @@ class RunSummary(BaseModel):
     alerts_updated: int
     alerts_unchanged: int
     alerts_suppressed: int
+    rules_skipped: list[SkippedRule] = []  # rules not evaluated, each with the reason
+    late_events_evaluated: int = 0  # late arrivals (event time older than the lookback)

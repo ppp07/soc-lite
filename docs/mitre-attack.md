@@ -24,6 +24,9 @@ See [ADR-0007](adr/0007-mitre-attack-mapping.md).
 | Rule key | Tactic | Technique | Note |
 |---|---|---|---|
 | `auth.brute_force` | Credential Access (TA0006) | T1110 Brute Force | Parent technique: the events do not reveal guessing vs spraying vs stuffing |
+| `auth.slow_brute_force` | Credential Access (TA0006) | T1110 Brute Force | Persistent slow failures; sub-technique not evidenced (ships disabled) |
+| `auth.password_spray` | Credential Access (TA0006) | T1110.003 Password Spraying | One IP, many accounts, few attempts each (ships disabled) |
+| `auth.distributed_brute_force` | Credential Access (TA0006) | T1110 Brute Force | Not T1110.004: credential reuse cannot be shown from authentication events (ships disabled) |
 | `auth.success_after_failures` | Credential Access (TA0006); Initial Access (TA0001) | T1110 Brute Force; T1078 Valid Accounts | A success after a failure burst may be a guess that worked |
 | `auth.multiple_source_ips` | Initial Access (TA0001) | T1078 Valid Accounts | Can be benign (VPN, NAT) |
 | `auth.unusual_source_ip` | Initial Access (TA0001) | T1078 Valid Accounts | Can be benign (new device) |

@@ -291,3 +291,6 @@ Thumbs.db
 
 # Third-party Mastercard-derived design reference (provenance/licence unverified; keep local)
 /DESIGN.md
+
+# Day 10: large generated evaluation output (regenerate with report_v2; see docs/day10-observations.md)
+docs/ml-evaluation-v2/results.json

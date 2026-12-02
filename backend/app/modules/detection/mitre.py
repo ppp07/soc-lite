@@ -46,6 +46,36 @@ MAPPINGS: dict[str, tuple[MitreMapping, ...]] = {
             "(guessing, spraying, stuffing) is in use, so the parent technique is used.",
         ),
     ),
+    "auth.slow_brute_force": (
+        _m(
+            _CREDENTIAL_ACCESS,
+            "T1110",
+            "Brute Force",
+            "Persistent failed authentications from one source spread over many hours are "
+            "consistent with deliberately slow credential guessing. The events do not show "
+            "which sub-technique is in use, so the parent technique is used.",
+        ),
+    ),
+    "auth.password_spray": (
+        _m(
+            _CREDENTIAL_ACCESS,
+            "T1110.003",
+            "Password Spraying",
+            "One source failing against many distinct accounts with only a few attempts each "
+            "is the signature of trying a small set of passwords across many accounts.",
+        ),
+    ),
+    "auth.distributed_brute_force": (
+        _m(
+            _CREDENTIAL_ACCESS,
+            "T1110",
+            "Brute Force",
+            "Many sources failing against one account is consistent with distributed guessing. "
+            "Credential stuffing (T1110.004) would need evidence that the credentials are "
+            "reused from elsewhere, which authentication events cannot show, so the parent "
+            "technique is used.",
+        ),
+    ),
     "auth.success_after_failures": (
         _m(
             _CREDENTIAL_ACCESS,

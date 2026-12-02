@@ -4,6 +4,7 @@ Queries are assembled exclusively from typed values (enums, validated IPs, datet
 ObjectIds); no user-supplied dict ever reaches a filter.
 """
 
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -18,6 +19,11 @@ from app.db.indexes import EVENTS
 from app.modules.events.schemas import Category, EventIn, Outcome, Severity
 
 _DUPLICATE_KEY = 11000
+_SCAN_PROJECTION = {
+    "timestamp": 1, "category": 1, "action": 1, "outcome": 1, "severity": 1,
+    "source_ip": 1, "destination_ip": 1, "source_app": 1,
+    "metadata.username": 1, "metadata.status_code": 1,
+}  # fmt: skip
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,15 +160,76 @@ class EventsRepository:
         Newest events win when ``limit`` is hit, so a flood cannot hide the most recent
         activity. Returns (documents, truncated).
         """
-        query: dict[str, Any] = {"timestamp": {"$gte": start, "$lte": end}}
+        return await self._projected({"timestamp": {"$gte": start, "$lte": end}}, categories, limit)
+
+    async def stream_auth_horizon(
+        self, *, start: datetime, end: datetime, limit: int
+    ) -> AsyncIterator[Document]:
+        """Authentication successes and failures in ``[start, end]``, newest first, streamed.
+
+        Yields at most ``limit`` documents (callers pass ``cap + 1`` to detect truncation).
+        Streaming keeps memory at one document at a time; same minimal projection as ``scan``.
+        """
+        query: dict[str, Any] = {
+            "timestamp": {"$gte": start, "$lte": end},
+            "category": Category.AUTHENTICATION.value,
+            "outcome": {"$in": [Outcome.FAILURE.value, Outcome.SUCCESS.value]},
+        }
+        cursor = self._collection.find(query, _SCAN_PROJECTION).sort("timestamp", DESCENDING)
+        async for doc in cursor.limit(limit):
+            yield doc
+
+    async def scan_late(
+        self,
+        *,
+        ingested_since: datetime,
+        oldest: datetime,
+        before: datetime,
+        categories: frozenset[Category] | None,
+        limit: int,
+    ) -> tuple[list[Document], bool]:
+        """Events *stored* since ``ingested_since`` whose event time is in ``[oldest, before)``.
+
+        These are late arrivals: stamped earlier than a normal scan looks back, but only just
+        received (a forwarder catching up after an outage). Same projection as ``scan``.
+        """
+        query: dict[str, Any] = {
+            "ingested_at": {"$gte": ingested_since},
+            "timestamp": {"$gte": oldest, "$lt": before},
+        }
+        return await self._projected(query, categories, limit)
+
+    async def scan_related(
+        self,
+        *,
+        start: datetime,
+        end: datetime,
+        categories: frozenset[Category] | None,
+        source_ips: Sequence[str],
+        usernames: Sequence[str],
+        limit: int,
+    ) -> tuple[list[Document], bool]:
+        """Events in ``[start, end]`` from the given source IPs or accounts only.
+
+        Gives a late event its neighbours (the rest of a burst) without loading every entity's
+        history for the whole period.
+        """
+        clauses: list[dict[str, Any]] = []
+        if source_ips:
+            clauses.append({"source_ip": {"$in": list(source_ips)}})
+        if usernames:
+            clauses.append({"metadata.username": {"$in": list(usernames)}})
+        if not clauses:
+            return [], False
+        query: dict[str, Any] = {"timestamp": {"$gte": start, "$lte": end}, "$or": clauses}
+        return await self._projected(query, categories, limit)
+
+    async def _projected(
+        self, query: dict[str, Any], categories: frozenset[Category] | None, limit: int
+    ) -> tuple[list[Document], bool]:
         if categories is not None:
             query["category"] = {"$in": sorted(c.value for c in categories)}
-        projection = {
-            "timestamp": 1, "category": 1, "action": 1, "outcome": 1, "severity": 1,
-            "source_ip": 1, "destination_ip": 1, "source_app": 1,
-            "metadata.username": 1, "metadata.status_code": 1,
-        }  # fmt: skip
-        cursor = self._collection.find(query, projection).sort("timestamp", DESCENDING)
+        cursor = self._collection.find(query, _SCAN_PROJECTION).sort("timestamp", DESCENDING)
         docs = [doc async for doc in cursor.limit(limit + 1)]
         return docs[:limit], len(docs) > limit
 

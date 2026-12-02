@@ -34,6 +34,8 @@ def index_definitions(_settings: Settings) -> dict[str, list[IndexModel]]:
         IndexModel([("timestamp", DESCENDING), ("_id", DESCENDING)], name="ts_id"),
         IndexModel([("severity_rank", DESCENDING), ("timestamp", DESCENDING)], name="sev_ts"),
         IndexModel([("category", ASCENDING), ("timestamp", DESCENDING)], name="cat_ts"),
+        # Late-arrival detection: events received recently, whatever their event time.
+        IndexModel([("ingested_at", DESCENDING)], name="ingested"),
         IndexModel([("source_ip", ASCENDING), ("timestamp", DESCENDING)], name="srcip_ts"),
         IndexModel([("source_app", ASCENDING), ("timestamp", DESCENDING)], name="app_ts"),
         # Idempotent re-delivery: one event per (credential, client-supplied fingerprint).

@@ -12,6 +12,7 @@ from app.modules.detection.rules.auth_sources import UnusualSourceIpParams
 from app.modules.detection.rules.base import MAX_EVIDENCE, Detection
 from app.modules.events.schemas import Severity
 from tests.unit.detection.helpers import ATTACKER, T0, ev, evs, fails
+from tests.unit.detection.slow_helpers import distributed, spaced, spray
 
 NOW = T0 + timedelta(hours=1)
 
@@ -345,8 +346,17 @@ def test_detections_are_well_formed(key: str) -> None:
         ],
         "events.high_volume": noise(400),
         "access.repeated_denied": denied(15),
+        "auth.slow_brute_force": spaced(40, ip=ATTACKER),
+        "auth.password_spray": spray(12),
+        "auth.distributed_brute_force": distributed(10),
     }
-    [d] = run(key, pools[key])
+    [d] = run(
+        key,
+        pools[key],
+        now=T0 + timedelta(hours=24)
+        if "slow" in key or "spray" in key or "distributed" in key
+        else NOW,
+    )
     assert d.rule_key == key
     assert d.title
     assert d.description

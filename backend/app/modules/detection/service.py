@@ -4,6 +4,7 @@ Nothing here acts on the outside world. A detection becomes an alert document an
 whole effect: no blocking, no account changes, no outbound calls (ADR-0003).
 """
 
+import asyncio
 import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -22,10 +23,21 @@ from app.db.client import Document
 from app.modules.audit.schemas import AuditAction, AuditOutcome
 from app.modules.audit.service import AuditService
 from app.modules.detection.mitre import ATTACK_VERSION, mitre_for, unmapped_reason
-from app.modules.detection.normalization import NormalizedEvent, normalize_events
+from app.modules.detection.normalization import (
+    NormalizedEvent,
+    normalize_event,
+    normalize_events,
+)
 from app.modules.detection.repository import AlertFilter, AlertsRepository, RuleConfigRepository
 from app.modules.detection.rules import ALL_RULES, RULES_BY_KEY
-from app.modules.detection.rules.base import MAX_EVIDENCE, MAX_LISTED_ENTITIES, Detection, Rule
+from app.modules.detection.rules.base import (
+    MAX_EVIDENCE,
+    MAX_LISTED_ENTITIES,
+    Detection,
+    Rule,
+    RuleSkipped,
+    ScanProfile,
+)
 from app.modules.detection.schemas import (
     AlertDetail,
     AlertOut,
@@ -34,6 +46,7 @@ from app.modules.detection.schemas import (
     RuleOut,
     RuleUpdate,
     RunSummary,
+    SkippedRule,
 )
 from app.modules.detection.windows import bucket_start
 from app.modules.events.repository import EventsRepository
@@ -43,6 +56,8 @@ from app.modules.incidents.links import IncidentLinks
 from app.modules.users.schemas import UserRecord
 
 _logger = structlog.get_logger(__name__)
+
+MAX_LATE_ENTITIES = 500  # distinct IPs / accounts followed up per late-arrival scan
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +80,12 @@ def _params_from_doc(rule: Rule[Any], doc: Document | None) -> Any:
     return rule.default_params()
 
 
+def _username_of(doc: Document) -> str | None:
+    meta = doc.get("metadata")
+    name = meta.get("username") if isinstance(meta, dict) else None
+    return name if isinstance(name, str) and name else None
+
+
 def _opt_datetime(value: object) -> datetime | None:
     return value if isinstance(value, datetime) else None
 
@@ -84,7 +105,7 @@ class RulesService:
         updated_by = doc.get("updated_by") if doc is not None else None
         return EffectiveRule(
             rule=rule,
-            enabled=enabled if isinstance(enabled, bool) else True,
+            enabled=enabled if isinstance(enabled, bool) else rule.enabled_by_default,
             params=_params_from_doc(rule, doc),
             updated_at=_opt_datetime(doc.get("updated_at")) if doc else None,
             updated_by=updated_by if isinstance(updated_by, str) else None,
@@ -295,15 +316,27 @@ class DetectionService:
         slack = timedelta(seconds=self._settings.detection_lookback_slack_seconds)
         enabled = [e for e in await self._rules.effective() if e.enabled]
         scans: dict[
-            tuple[frozenset[Category] | None, timedelta], tuple[list[NormalizedEvent], bool]
+            tuple[frozenset[Category] | None, timedelta, ScanProfile],
+            tuple[list[NormalizedEvent], bool],
         ] = {}
+        skipped_rules: list[SkippedRule] = []
         truncated = skipped = evaluated = incomplete = 0
+        late_ids: set[str] = set()  # distinct late arrivals, however many scans reused them
         summary: dict[str, int] = dict.fromkeys(
             ("detections", "created", "updated", "unchanged", "suppressed", "errors", "failed"), 0
         )
         for eff in enabled:
             span = eff.rule.lookback(eff.params) + slack
-            scan_key = (eff.rule.categories, span)
+            profile = eff.rule.scan_profile
+            scan_key = (eff.rule.categories, span, profile)
+            if scan_key not in scans and profile is ScanProfile.AUTH_HORIZON:
+                events, was_truncated, bad = await self._load_auth_horizon(now, span)
+                if was_truncated:
+                    truncated += 1
+                    _logger.warning("detection.horizon_scan_truncated", span=span.total_seconds())
+                scans[scan_key] = (events, was_truncated)
+                skipped += bad
+                evaluated += len(events)
             if scan_key not in scans:
                 docs, was_truncated = await self._events.scan(
                     start=now - span,
@@ -311,6 +344,12 @@ class DetectionService:
                     categories=eff.rule.categories,
                     limit=self._settings.detection_max_events_per_scan,
                 )
+                late_docs, late_truncated = await self._late_context(
+                    now, span, eff.rule.categories, {str(d["_id"]) for d in docs}
+                )
+                docs = [*docs, *late_docs]
+                late_ids.update(str(d["_id"]) for d in late_docs)
+                was_truncated = was_truncated or late_truncated
                 if was_truncated:
                     truncated += 1
                     _logger.warning("detection.scan_truncated", span_seconds=span.total_seconds())
@@ -324,8 +363,34 @@ class DetectionService:
                 _logger.warning("detection.rule_skipped_incomplete_history", rule=eff.rule.key)
                 incomplete += 1
                 continue
+            if scan_truncated and profile is ScanProfile.AUTH_HORIZON:
+                # Partial history distorts distinct-entity counts and ratios: no alerts from it.
+                _logger.warning("detection.rule_skipped_truncated_scan", rule=eff.rule.key)
+                skipped_rules.append(
+                    SkippedRule(
+                        rule_key=eff.rule.key,
+                        reason="scan_truncated",
+                        span_seconds=int(span.total_seconds()),
+                        event_limit=self._settings.detection_slow_max_events,
+                    )
+                )
+                continue
             try:
-                detections = eff.rule.evaluate(events, eff.params, now)
+                if profile is ScanProfile.AUTH_HORIZON:
+                    # Pure CPU over up to the event cap: keep it off the event loop.
+                    detections = await asyncio.to_thread(eff.rule.evaluate, events, eff.params, now)
+                else:
+                    detections = eff.rule.evaluate(events, eff.params, now)
+            except RuleSkipped as exc:
+                _logger.warning("detection.rule_skipped", rule=eff.rule.key, reason=exc.reason)
+                skipped_rules.append(
+                    SkippedRule(
+                        rule_key=eff.rule.key,
+                        reason=exc.reason,
+                        span_seconds=int(span.total_seconds()),
+                    )
+                )
+                continue
             except Exception:
                 # One faulty rule must not stop the others; the failure is logged loudly.
                 _logger.error("detection.rule_failed", rule=eff.rule.key, exc_info=True)
@@ -349,7 +414,7 @@ class DetectionService:
             created=summary["created"],
         )
         return RunSummary(
-            rules_evaluated=len(enabled) - summary["errors"] - incomplete,
+            rules_evaluated=len(enabled) - summary["errors"] - incomplete - len(skipped_rules),
             rule_errors=summary["errors"],
             rules_skipped_incomplete_history=incomplete,
             detection_errors=summary["failed"],
@@ -361,7 +426,79 @@ class DetectionService:
             alerts_updated=summary["updated"],
             alerts_unchanged=summary["unchanged"],
             alerts_suppressed=summary["suppressed"],
+            rules_skipped=skipped_rules,
+            late_events_evaluated=len(late_ids),
         )
+
+    async def _load_auth_horizon(
+        self, now: datetime, span: timedelta
+    ) -> tuple[list[NormalizedEvent], bool, int]:
+        """Authentication events for the long-horizon rules, streamed under their own cap.
+
+        Returns (events, truncated, malformed). Late-event recovery is not used here: the scan
+        already covers the whole horizon by event time, and Batch 2's ``ingested_at`` recovery
+        stays capped at ``detection_late_max_age_seconds`` for the original rules.
+        """
+        limit = self._settings.detection_slow_max_events
+        events: list[NormalizedEvent] = []
+        bad = seen = 0
+        truncated = False
+        async for doc in self._events.stream_auth_horizon(
+            start=now - span, end=now, limit=limit + 1
+        ):
+            if seen >= limit:
+                truncated = True  # one past the cap exists: the history is incomplete
+                break
+            seen += 1
+            event = normalize_event(doc)
+            if event is None:
+                bad += 1
+            else:
+                events.append(event)
+        events.sort(key=lambda e: (e.timestamp, e.id))
+        return events, truncated, bad
+
+    async def _late_context(
+        self,
+        now: datetime,
+        span: timedelta,
+        categories: frozenset[Category] | None,
+        loaded: set[str],
+    ) -> tuple[list[Document], bool]:
+        """Late arrivals older than ``span`` plus the rest of their bursts (same IP / account).
+
+        Rules still window on event time: this only widens *which stored events are loaded*, so
+        a forwarder that delivers an hour-old burst now gets it evaluated, deduplicated and
+        merged like any other. Bounded by max age, a separate event cap and an entity cap.
+        """
+        s = self._settings
+        max_age = timedelta(seconds=s.detection_late_max_age_seconds)
+        if max_age <= timedelta(0) or max_age <= span:
+            return [], False
+        late, truncated = await self._events.scan_late(
+            ingested_since=now - timedelta(seconds=s.detection_late_ingest_window_seconds),
+            oldest=now - max_age,
+            before=now - span,
+            categories=categories,
+            limit=s.detection_max_events_per_scan,
+        )
+        if not late:
+            return [], truncated
+        ips = sorted({str(d["source_ip"]) for d in late if d.get("source_ip")})
+        users = sorted({u for d in late if (u := _username_of(d))})
+        if len(ips) > MAX_LATE_ENTITIES or len(users) > MAX_LATE_ENTITIES:
+            truncated = True  # report it; the busiest-by-recency entities are kept below
+        times = [_aware(d.get("timestamp"), now) for d in late]
+        related, rel_truncated = await self._events.scan_related(
+            start=min(times) - span,
+            end=max(times) + span,
+            categories=categories,
+            source_ips=ips[:MAX_LATE_ENTITIES],
+            usernames=users[:MAX_LATE_ENTITIES],
+            limit=s.detection_max_events_per_scan,
+        )
+        merged = {str(d["_id"]): d for d in [*late, *related] if str(d["_id"]) not in loaded}
+        return list(merged.values()), truncated or rel_truncated
 
     async def _persist(self, detection: Detection, eff: EffectiveRule, now: datetime) -> str:
         return await persist_detection(

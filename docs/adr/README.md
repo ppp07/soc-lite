@@ -18,6 +18,7 @@ the old one.
 | [0010](0010-day7-alert-and-incident-management.md) | Alert investigation and incident management | Accepted |
 | [0011](0011-refresh-token-implementation.md) | Refresh-token implementation (extends 0004) | Accepted |
 | [0012](0012-realtime-sse-invalidation.md) | Realtime via polling plus SSE invalidation | Accepted |
+| [0013](0013-long-horizon-authentication-rules.md) | Long-horizon authentication rules (slow, spray, distributed); ship disabled | Accepted (experimental) |
 
 ## Template
 
