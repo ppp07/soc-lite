@@ -531,8 +531,15 @@ async def persist_detection(
     make_document: Callable[[], Document],
     *,
     now: datetime,
+    refresh: Document | None = None,
 ) -> str:
     """Create the alert, or fold the detection into the existing one for this window.
+
+    ``refresh`` (ML alerts only: ``{"ml": {...}}``) is the explanation that belongs to this
+    detection's score. On a merge the explanation (title, description, details, severity reason
+    and the ``ml`` subdocument) moves together and only to a *stronger* score; a weaker or equal
+    rescore still merges its count, evidence and time range but never overwrites the stronger
+    explanation. Rule alerts pass nothing and merge exactly as before.
 
     Shared by the rule engine and the ML scorer so both deduplicate, merge and respect closed
     alerts identically. Returns one of ``created``, ``updated``, ``unchanged`` (already recorded,
@@ -555,6 +562,8 @@ async def persist_detection(
         if not _is_open(existing.get("status")):
             return "suppressed"
         changes = merge_changes(existing, detection, now=now)
+        if refresh is not None:
+            changes = _keep_explanation_consistent(existing, detection, changes, refresh, now=now)
         if not changes:
             return "unchanged"
         oid = existing["_id"]
@@ -573,6 +582,39 @@ async def persist_detection(
     raise AlertMergeConflict(
         f"alert merge not persisted after {MAX_MERGE_ATTEMPTS} attempts (concurrent updates)"
     )
+
+
+_EXPLANATION_FIELDS = ("title", "description", "details", "severity_reason")
+
+
+def _score_of(ml: object) -> float | None:
+    value = ml.get("anomaly_score") if isinstance(ml, dict) else None
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
+
+
+def _keep_explanation_consistent(
+    existing: Document, detection: Detection, changes: Document, refresh: Document, *, now: datetime
+) -> Document:
+    """ML merges: the explanation follows the strongest score seen, as one unit."""
+    kept = {k: v for k, v in changes.items() if k not in _EXPLANATION_FIELDS}
+    new_score = _score_of(refresh.get("ml"))
+    old_score = _score_of(existing.get("ml"))
+    old_rank = existing.get("severity_rank")
+    stronger = new_score is not None and (old_score is None or new_score > old_score)
+    if stronger and isinstance(old_rank, int) and detection.severity.rank < old_rank:
+        stronger = False  # never describe a lower severity than the alert carries
+    if stronger:
+        kept.update(
+            title=detection.title,
+            description=detection.description,
+            details=dict(detection.details),
+            severity_reason=detection.severity_reason,
+            **refresh,
+        )
+    if not set(kept) - {"updated_at"}:
+        return {}  # only the timestamp would change: nothing new to record
+    kept["updated_at"] = now
+    return kept
 
 
 def _is_open(status: object) -> bool:

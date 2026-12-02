@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,8 @@ from pymongo import MongoClient
 
 from app.cli import main
 from app.core.config import get_settings
+from app.modules.ml.schemas import RunSummaryOut
+from app.modules.ml.service import MlScoringService
 
 pytestmark = pytest.mark.mongo
 
@@ -88,3 +91,60 @@ def test_registering_a_model_is_audited_as_an_operator_action(
     assert record["actor_id"] == "system"
     assert record["target_id"] == version
     assert record["details"] == {"data_kind": "synthetic", "source": "cli"}
+
+
+def _summary(status: str, persist_errors: int = 0) -> RunSummaryOut:
+    now = datetime.now(UTC)
+    return RunSummaryOut(
+        status=status,  # type: ignore[arg-type]
+        started_at=now,
+        finished_at=now,
+        persist_errors=persist_errors,
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "persist_errors", "exit_code"),
+    [
+        ("ok", 0, 0),
+        ("no_model", 0, 0),
+        ("disabled", 0, 0),
+        ("error", 0, 1),
+        ("model_error", 0, 1),
+        ("timeout", 0, 1),
+        ("ok", 1, 1),  # alerts were lost while persisting
+    ],
+)
+def test_score_exit_code_reflects_the_outcome_and_the_summary_always_prints(
+    ml_env: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
+    persist_errors: int,
+    exit_code: int,
+) -> None:
+    _ = ml_env
+
+    async def run(self: MlScoringService, now: datetime | None = None) -> RunSummaryOut:
+        return _summary(status, persist_errors)
+
+    monkeypatch.setattr(MlScoringService, "run", run)
+    assert main(["ml-score"]) == exit_code
+    captured = capsys.readouterr()
+    printed = json.loads(captured.out.strip().splitlines()[-1])  # the full summary, every time
+    assert printed["status"] == status
+    assert printed["persist_errors"] == persist_errors
+    assert ("did not complete cleanly" in captured.err) == bool(exit_code)
+
+
+def test_score_with_a_tampered_model_exits_one_and_prints_model_error(
+    ml_env: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["ml-train", "--data", "synthetic"]) == 0
+    artifact = next(ml_env.glob("*.joblib"))
+    data = bytearray(artifact.read_bytes())
+    data[len(data) // 2] ^= 0xFF
+    artifact.write_bytes(bytes(data))
+    capsys.readouterr()
+    assert main(["ml-score"]) == 1
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["status"] == "model_error"

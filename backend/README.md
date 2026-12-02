@@ -152,6 +152,10 @@ docker compose exec backend python -m app.cli reset-admin-password --username al
 # creates only what is missing), or the database/configuration was unavailable (no summary).
 uv run python -m app.cli detect
 
+# One ML scoring pass (advisory alerts only). Always prints the run summary as JSON. Exit 0 =
+# status ok / no_model / disabled with no persistence errors; exit 1 = status error, model_error
+# or timeout, or persist_errors > 0, or the database/configuration was unavailable.
+uv run python -m app.cli ml-score
 ```
 
 ## Integration tests (real MongoDB)

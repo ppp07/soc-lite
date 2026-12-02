@@ -45,8 +45,17 @@ malicious from unusual-but-legitimate, so every ML alert is a prompt for an anal
 | Trigger | Notes |
 |---|---|
 | Interval task in the API process | `SOC_ML_ENABLED=true` and `SOC_ML_INTERVAL_SECONDS > 0` |
-| `python -m app.cli ml-score` | one pass; prints the run summary as JSON |
-| `POST /ml/run` (admin) | starts a background task and returns `202` immediately; `409` if one is running or ML is off |
+| `python -m app.cli ml-score` | one pass; always prints the run summary as JSON. Exit `0` for status `ok`, `no_model` or `disabled` with no persistence errors; exit `1` for `error`, `model_error`, `timeout` or `persist_errors > 0` (alerts already created are kept; a rerun creates only what is missing). Database or configuration failures also exit `1`, with no summary |
+| `POST /ml/run` (admin) | starts a background task and returns `202` immediately; `409` if a run is starting or running, or ML is off. Two simultaneous requests: one `202`, one `409` |
+
+**Run lifecycle (Day 11).** One scoring run at a time per process: the lock and the `starting`
+reservation behind `POST /ml/run` are process-local, not distributed, and ML shares no lock with
+rule detection. Repeated scoring of the same window never duplicates an alert (unique fingerprint)
+and merges are version-checked (see [day11-reliability.md](day11-reliability.md)). On a merge the
+alert's explanation (title, description, details, severity reason and the `ml` subdocument) moves
+together and only to a *stronger* score; a weaker rescore adds evidence and widens the time range
+but never overwrites the stronger explanation. Persistence errors are counted in `persist_errors`
+(summary, `ml.run` log line and `ml-score` exit code).
 
 Bounds per run: events scanned (`SOC_ML_MAX_EVENTS_PER_SCAN`, newest kept), windows scored
 (`SOC_ML_MAX_WINDOWS_PER_RUN`), alerts created (`SOC_ML_MAX_ALERTS_PER_RUN`) and an inference
