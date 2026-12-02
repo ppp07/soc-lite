@@ -86,8 +86,11 @@ async def reset_admin_password(username: str, password: str) -> str:
         await client.close()
 
 
-async def detect() -> str:
-    """Run every enabled detection rule once. Records alerts only; takes no action."""
+async def detect() -> tuple[str, int]:
+    """Run every enabled detection rule once. Records alerts only; takes no action.
+
+    Returns the summary as JSON and the number of rule and detection errors in it.
+    """
     settings = get_settings()
     if settings.mongodb_uri is None:
         msg = "SOC_MONGODB_URI is not configured"
@@ -97,7 +100,7 @@ async def detect() -> str:
         database = client[settings.mongodb_db]
         await ensure_indexes(database, settings)
         summary = await build_detection_service(settings, database).run()
-        return summary.model_dump_json()
+        return summary.model_dump_json(), summary.rule_errors + summary.detection_errors
     finally:
         await client.close()
 
@@ -192,11 +195,16 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "detect":
         try:
-            print(asyncio.run(detect()))
+            summary_json, errors = asyncio.run(detect())
         except PyMongoError:
             return _database_error()
         except (AppError, RuntimeError) as exc:
             print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(summary_json)
+        if errors:
+            # Alerts that were created stay created; the exit code says the run was incomplete.
+            print(f"error: detection run had {errors} rule/detection error(s)", file=sys.stderr)
             return 1
         return 0
 

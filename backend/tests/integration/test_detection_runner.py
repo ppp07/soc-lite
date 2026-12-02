@@ -9,10 +9,13 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from pymongo import MongoClient
+from pymongo.errors import AutoReconnect
 
 from app.cli import main
 from app.core.config import Environment, Settings, get_settings
 from app.main import create_app
+from app.modules.detection.repository import AlertsRepository
+from app.modules.detection.rules.auth_failures import RepeatedFailedLogin
 
 pytestmark = pytest.mark.mongo
 
@@ -66,6 +69,66 @@ def test_cli_detect_records_alerts_and_is_idempotent(
     assert main(["detect"]) == 0
     assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["alerts_created"] == 0
     assert alert_rules(mongo_uri, db_name) == ["auth.brute_force", "auth.repeated_failed_login"]
+
+
+@pytest.mark.usefixtures("cli_env")
+def test_cli_detect_exits_zero_and_prints_the_summary_when_clean(
+    mongo_uri: str, db_name: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seed_attack(mongo_uri, db_name)
+    assert main(["detect"]) == 0
+    captured = capsys.readouterr()
+    summary = json.loads(captured.out.strip().splitlines()[-1])
+    assert summary["rule_errors"] == summary["detection_errors"] == 0
+    assert captured.err == ""
+
+
+@pytest.mark.usefixtures("cli_env")
+def test_cli_detect_exits_one_on_a_detection_error_but_keeps_the_alerts(
+    mongo_uri: str,
+    db_name: str,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seed_attack(mongo_uri, db_name)
+    real = AlertsRepository.insert
+
+    async def insert(self: AlertsRepository, alert: dict[str, Any]) -> Any:
+        if alert["rule_key"] == "auth.brute_force":
+            raise AutoReconnect("simulated")
+        return await real(self, alert)
+
+    monkeypatch.setattr(AlertsRepository, "insert", insert)
+    assert main(["detect"]) == 1
+    captured = capsys.readouterr()
+    summary = json.loads(captured.out.strip().splitlines()[-1])  # the full summary still prints
+    assert summary["detection_errors"] == 1
+    assert summary["alerts_created"] == 1
+    assert "1 rule/detection error" in captured.err
+    assert alert_rules(mongo_uri, db_name) == ["auth.repeated_failed_login"]  # kept
+
+    monkeypatch.setattr(AlertsRepository, "insert", real)  # recovery: exits 0, completes the set
+    assert main(["detect"]) == 0
+    assert alert_rules(mongo_uri, db_name) == ["auth.brute_force", "auth.repeated_failed_login"]
+
+
+@pytest.mark.usefixtures("cli_env")
+def test_cli_detect_exits_one_on_a_rule_error(
+    mongo_uri: str,
+    db_name: str,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def boom(*_args: Any, **_kwargs: Any) -> None:
+        msg = "simulated rule bug"
+        raise RuntimeError(msg)
+
+    seed_attack(mongo_uri, db_name)
+    monkeypatch.setattr(RepeatedFailedLogin, "evaluate", boom)
+    assert main(["detect"]) == 1
+    summary = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert summary["rule_errors"] == 1
+    assert alert_rules(mongo_uri, db_name) == ["auth.brute_force"]  # the other rules still ran
 
 
 def test_cli_detect_without_database_fails_cleanly(

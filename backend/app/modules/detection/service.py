@@ -426,6 +426,8 @@ class DetectionService:
             events=evaluated,
             detections=summary["detections"],
             created=summary["created"],
+            rule_errors=summary["errors"],
+            detection_errors=summary["failed"],
         )
         return RunSummary(
             rules_evaluated=len(enabled) - summary["errors"] - incomplete - len(skipped_rules),

@@ -168,12 +168,16 @@ async def run_detection(
             # A run that fails part-way may still have written alerts: leave a trail.
             await record(AuditOutcome.FAILURE, {})
             raise
-    await record(
-        AuditOutcome.SUCCESS,
-        {
-            "alerts_created": summary.alerts_created,
-            "alerts_updated": summary.alerts_updated,
-            "detections": summary.detections,
-        },
-    )
+    # A run that lost a detection or a rule is not a clean success; the counts of what *was*
+    # persisted stay in the record so a partial result is visible as such.
+    errors = summary.rule_errors + summary.detection_errors
+    details = {
+        "alerts_created": summary.alerts_created,
+        "alerts_updated": summary.alerts_updated,
+        "detections": summary.detections,
+    }
+    if errors:
+        details["rule_errors"] = summary.rule_errors
+        details["detection_errors"] = summary.detection_errors
+    await record(AuditOutcome.FAILURE if errors else AuditOutcome.SUCCESS, details)
     return summary
