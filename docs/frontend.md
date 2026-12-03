@@ -1,7 +1,8 @@
 # Frontend & SOC Dashboard Design
 
-> Status: **Day 3 implemented** (foundation: shell, routing, design system, API client,
-> sample-data dashboard). Feature pages arrive on Days 8, 14, 19–28. See
+> Status: **implemented through build-log Day 11**: shell, routing, design system, API client,
+> sign-in with silent refresh, live Dashboard, Alerts, Incidents and ML pages, and the SSE hook.
+> Events, Rules, Response, Audit and Administration are placeholders (planned Days 14 and 17). See
 > [Current state and limitations](#current-state-and-limitations).
 
 ## Goals
@@ -20,12 +21,13 @@ Recharts, lucide-react icons. Tests: Vitest, Testing Library, MSW (jsdom).
 |---|---|
 | Application shell, routing, design system, base UI components | Implemented |
 | API client (`request()`, typed errors, Zod validation, React Query) | Implemented |
-| `GET /api/v1/health` | **The only real backend integration**, shown as the dashboard's "System status" card |
+| `GET /api/v1/health` | Real backend call, shown as the dashboard's "System status" card (one of several live integrations: auth, dashboard, alerts, incidents, ML and the SSE stream) |
 | Dashboard analytics (KPIs, charts, top-N, recent alerts/incidents) | **Live** by default: `/dashboard/*` aggregation endpoints plus the alert/incident lists, behind the `DashboardDataSource` seam. Requires sign-in. Simulated data only with `?sample=` in a development build (and in tests); it is always labelled "Sample data" |
 | Dashboard metrics the backend cannot support | Shown as unavailable, never estimated: **MTTR** is "Unavailable" when no incident was resolved in the window; open-alert/open-incident figures carry no "vs prior 24 h" because open-state history is not stored. Alerts rated `info` are not shown in the dashboard's four-severity charts/tables; the UI says so (a note under the severity breakdown with the count, and footnotes on the chart and the alerts table). The recent tables are labelled by what the backend sorts on: creation time ("Most recently created") |
 | **Alerts** (`/alerts`, `/alerts/:id`) and **Incidents** (`/incidents`, `/incidents/:id`) | **Live** (Day 7): real `/alerts`, `/incidents`, workflow, notes and history endpoints; no sample data |
 | Sign-in and session | **One `/login` page** (inside the shell, card centred in the main area, responsive) and **one route guard** (`RequireAuth` layout route) for every application page; no per-page sign-in forms. Signed-out visitors are redirected to `/login`; after sign-in they return to the originally requested path, which travels in router state and is validated (`safeReturnPath`: same-origin paths only, never `/login`), so it cannot become an open redirect. Signed-in users opening `/login` go to the dashboard. `RequireAdmin` guards `/admin` and `/audit` (non-admins see "Access denied"; the API enforces roles regardless). The sidebar lists the admin areas, and the "Govern" group, for admins only; this is convenience, not access control. Not-found stays public. While a reload is resolved against the refresh cookie the guard shows a loading state, never a login flash. Access token in **memory only**; a reload restores the session from the HttpOnly refresh cookie (`POST /auth/refresh`); renewal happens at 80% of the token's life and, once, on a 401 (single-flight, request replayed); sign-out revokes the token family server-side. **Failure handling is bounded and distinguishes causes:** a definite 401/403 from the server ends the session; offline, timeout, 5xx, 429 or repeated cross-tab conflicts are *transient* (3 attempts, growing pauses) and never sign the user out. The scheduled renewal retries after 10, 20, 40, 80 and 160 s and then stops (the next 401 or the browser coming online tries again); a reload that cannot reach the server shows "Can't reach the server" with a retry, not the sign-in form; the live stream gives up after 12 consecutive failures and restarts when the browser is back online. See [ADR-0011](adr/0011-refresh-token-implementation.md) |
-| Events, Rules, Response, ML, Audit, Administration | **Placeholders** with no functionality |
+| **ML** (`/ml`) | **Live** (Day 9): model status, run and feedback controls against the `/ml/*` endpoints (`MlPage`, advisory results only; evaluation figures are synthetic) |
+| Events, Rules, Response, Audit, Administration | **Placeholders** with no functionality (`PlaceholderPage`), although the events, rules, users, API-key and source APIs exist. Audit has no read API yet. Planned: Events, Rules, Audit and Admin on Day 14; Response on Day 17 |
 | Authorization | UI hides controls the role cannot use (viewers read-only; only admins reopen closed incidents); the API is the authority; admin areas are labelled only |
 | Realtime | **Polling + SSE invalidation** ([ADR-0012](adr/0012-realtime-sse-invalidation.md)): the dashboard polls every 30 s and alert/incident lists every 60 s as a floor; the stream pushes invalidation hints (never data) so views refetch at once. No WebSockets |
 | MITRE heatmap, live feed, time-range selection | Not implemented (planned) |
@@ -192,7 +194,7 @@ Only the shell and the dashboard subset listed above exist.
 
 - **Responsive:** 12-column grid on desktop; cards stack on tablets; the sidebar collapses
   into a drawer on mobile (implemented for the shell and dashboard).
-- **Live updates:** WebSocket-driven feed with a pause toggle and a "new items" indicator,
+- **Live updates (live feed panel: planned):** the target is a feed with a pause toggle and a "new items" indicator,
   so content doesn't jump while the analyst is reading.
 - **Interactivity:** clicking a chart segment (severity, IP, technique) navigates to a
   pre-filtered list; time range is shared across the dashboard via URL query params.
@@ -201,13 +203,13 @@ Only the shell and the dashboard subset listed above exist.
 
 | Page | Key elements |
 |---|---|
-| Dashboard | KPI tiles, time series, severity breakdown, MITRE heatmap, top-N, live feed |
-| Alerts | filterable table, detail page with evidence, MITRE badges and history (live, Day 7); bulk actions planned |
+| Dashboard | KPI tiles, time series, severity breakdown, top-N (live); MITRE heatmap and live feed planned |
+| Alerts | filterable table, detail page with evidence, MITRE badges and history (live, Day 7); multi-select to create an incident from several alerts exists; bulk workflow actions (acknowledge, assign, status for many alerts) are planned |
 | Incidents | list + detail with timeline and linked alerts (live, Day 7); response actions and MTTA/MTTR planned |
-| Events | search with filters, raw/normalized toggle |
+| Events | search with filters (planned, Day 14; the events API exists). Raw/normalized toggle depends on collectors |
 | Rules | enable/disable, thresholds, MITRE mapping (admin edit) |
 | Response | playbooks, pending approvals, action history, simulated blocklist (clearly labelled *Simulated*) |
-| ML | model versions, metrics, activate, train |
+| ML | model status, run, feedback (live, Day 9); model versions and train/activate controls not built |
 | Audit | admin-only searchable audit log |
 | Admin | users, roles, API keys |
 

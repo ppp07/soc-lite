@@ -4,53 +4,68 @@
 threat detection and simulated incident response platform built with **Python FastAPI**,
 **React + TypeScript**, **MongoDB** and **Scikit-learn**.
 
-It ingests security logs, normalizes them, detects threats with MITRE ATT&CK-mapped
-rules and machine-learning anomaly detection, manages alerts and incidents, and runs
-**simulated** automated response playbooks. All of this is shown on a SOC
-dashboard with live updates.
+It ingests structured security events through an API-key-protected HTTP endpoint, detects
+threats with MITRE ATT&CK-mapped rules and advisory machine-learning anomaly detection, manages
+alerts and incidents, and shows them on a SOC dashboard that updates live. Simulated automated
+response playbooks are planned.
 
-> ⚠️ **Simulation only.** SOC-Lite is a learning and demonstration platform. It runs on
-> simulated data, and its automated response never executes commands, blocks real IPs or
-> disables real accounts. See [ADR-0003](docs/adr/0003-simulated-response-only.md).
+> ⚠️ **Learning and demonstration platform, not production-ready.** Automated response is
+> **simulated only**: it will never execute commands, block real IPs or disable real accounts
+> ([ADR-0003](docs/adr/0003-simulated-response-only.md)). Machine-learning evaluation figures in
+> this repository come from **synthetic** data only, and ML alerts are advisory. SOC-Lite has no
+> log collectors yet: events must be sent to the ingest API as structured JSON.
 
 ## Project status
 
-🚧 **In development. Through build-log Day 7: architecture, backend core (MongoDB, auth, RBAC, event ingestion and search), the detection engine, and now the alert investigation and incident management workflow with live Alerts and Incidents pages.** The dashboard still shows sample data.
+🚧 **In development. Through build-log Day 11 (merged):** backend core (MongoDB, auth with rotating
+refresh tokens, RBAC, audit, API keys, source registry, event ingestion and search), a 10-rule
+detection engine with MITRE ATT&CK mapping, Isolation Forest anomaly scoring, alert and incident
+management, a live dashboard with Server-Sent Events updates, and Alerts, Incidents, ML and
+Dashboard pages. Events, Rules, Audit, Admin and Response pages are still placeholders.
+
+**Not built yet:** log collectors and parsers (next: Linux authentication logs, then Nginx),
+GeoIP and geographic rules, incident auto-grouping, response playbooks and the attack simulator.
 Track progress in the [roadmap](docs/roadmap.md).
 
-## Features (planned)
+## Features
 
-| # | Feature | Highlights |
-|---|---|---|
-| 1 | Real-time log collection | HTTP ingest (API keys), file tailer, syslog, simulator |
-| 2 | Parsing & normalization | SSH/auth, Nginx, firewall, JSON → common event schema |
-| 3 | Threat detection engine | Sliding-window rules with **MITRE ATT&CK** mapping |
-| 4 | Suspicious login detection | Impossible travel, new country, off-hours, success-after-failures |
-| 5 | Brute-force detection | Classic, password spraying, distributed |
-| 6 | Alert management | Dedup, lifecycle, assignment, comments, evidence |
-| 7 | SOC dashboard | Light editorial theme, Recharts, severity indicators, MITRE heatmap, live feed |
-| 8 | Incident tracking | Alert grouping, timeline, MTTA/MTTR |
-| 9 | Automated response (simulated) | Playbooks, approval, dry-run, revert, simulated blocklist |
-| 10 | ML anomaly detection | Scikit-learn IsolationForest, versioned model registry |
-| + | Audit logging | Append-only log of all security-relevant actions |
+Status: ✅ built · 🟡 partly built · ⏳ planned.
+
+| # | Feature | Status | Highlights |
+|---|---|---|---|
+| 1 | Log collection | 🟡 | HTTP ingest with API keys and per-source keys is built; file tailer and syslog collectors are planned (Days 12–13) |
+| 2 | Parsing & normalization | 🟡 | Structured JSON is validated into a common event schema; parsing raw SSH/auth and Nginx lines is planned (collector side) |
+| 3 | Threat detection engine | ✅ | 10 rules with **MITRE ATT&CK** mapping, scan-based with fingerprint de-duplication |
+| 4 | Suspicious login detection | 🟡 | Success-after-failures and unusual source IP are built; impossible travel, new country and off-hours need GeoIP (planned) |
+| 5 | Brute-force detection | ✅ | Classic, slow, password spraying and distributed (the three long-horizon rules are off by default) |
+| 6 | Alert management | ✅ | Dedup, lifecycle, assignment, notes, evidence |
+| 7 | SOC dashboard | 🟡 | Live KPIs, time series and top-N over real data via SSE; MITRE heatmap and live feed panel are planned |
+| 8 | Incident tracking | 🟡 | Manual alert linking, timeline and MTTR; automatic grouping and MTTA are planned |
+| 9 | Automated response (simulated) | ⏳ | Playbooks, approval, dry-run, revert, simulated blocklist |
+| 10 | ML anomaly detection | ✅ | Isolation Forest, verified model registry, advisory `source=ml` alerts, feedback; evaluated on synthetic data only |
+| + | Audit logging | 🟡 | Security-relevant actions are written to an append-only collection; a read API and Audit page are planned |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    SIM[Simulated log sources] --> ING[Ingestion]
-    ING --> PARSE[Parsing & normalization]
-    PARSE --> BUS{{Event bus}}
-    BUS --> DET[Detection rules<br/>MITRE ATT&CK]
-    BUS --> ML[ML anomaly detection]
+    SRC[Event sources<br/>any application or script<br/>collectors are planned] -->|"POST /ingest/events<br/>(API key, JSON)"| ING[Ingestion & validation]
+    ING --> DB[(MongoDB)]
+    DB -->|scan| DET[Detection rules<br/>MITRE ATT&CK]
+    DB -->|scan| ML[ML anomaly detection<br/>advisory]
     DET --> ALR[Alerts]
     ML --> ALR
-    ALR --> INC[Incidents]
-    ALR --> RSP[Simulated response]
-    BUS & ALR & INC --> WS[WebSocket]
-    WS --> UI[React SOC dashboard]
-    ING & ALR & INC & RSP --> DB[(MongoDB)]
+    ALR -->|manual linking by analysts| INC[Incidents]
+    ALR & INC --> DB
+    API[REST API] <--> DB
+    UI[React SOC dashboard] <-->|REST| API
+    ING & ALR & INC -.->|invalidation hints| SSE[SSE stream]
+    SSE -.-> UI
 ```
+
+Detection is **store-then-scan** (interval loop, API or CLI), and the live stream only tells the
+dashboard what to refetch. Log collectors, GeoIP enrichment, incident auto-grouping and simulated
+response are planned and not in the diagram because they do not exist yet.
 
 Full details: [docs/architecture.md](docs/architecture.md).
 
@@ -74,7 +89,7 @@ Full details: [docs/architecture.md](docs/architecture.md).
 | API design | [docs/api.md](docs/api.md) |
 | Security architecture & audit logging | [docs/security.md](docs/security.md) |
 | MITRE ATT&CK mapping | [docs/mitre-attack.md](docs/mitre-attack.md) |
-| Simulated data & attack scenarios | [docs/simulation.md](docs/simulation.md) |
+| Simulated data & attack scenarios (partly planned) | [docs/simulation.md](docs/simulation.md) |
 | Dashboard design | [docs/frontend.md](docs/frontend.md) |
 | Developer guide | [docs/development.md](docs/development.md) |
 | Roadmap | [docs/roadmap.md](docs/roadmap.md) |

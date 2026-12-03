@@ -1,6 +1,6 @@
 # API Design
 
-> Status: **Approved design (Day 1); auth, users, API keys, ingestion and events implemented on Day 5** (deviations in [ADR-0008](adr/0008-day5-backend-core-decisions.md)). Once implemented, the live OpenAPI spec is served at
+> Status: **Approved design (Day 1), partly implemented.** Implemented through Day 11: auth, users, API keys, sources, ingestion, events, detection, alerts, incidents, dashboard, SSE stream and ML. Not built: `/audit`, `/ingest/logs`, the response endpoints and the simulator endpoints. Day 5 deviations are in [ADR-0008](adr/0008-day5-backend-core-decisions.md) (deviations in [ADR-0008](adr/0008-day5-backend-core-decisions.md)). Once implemented, the live OpenAPI spec is served at
 > `/docs` (Swagger UI) and `/openapi.json`. This document describes intent and conventions;
 > the OpenAPI spec is the source of truth for exact schemas.
 
@@ -85,7 +85,7 @@ common, not containing the username.
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | POST | `/ingest/events` | `X-API-Key` (`ingest:write`) | **Day 5.** Batch of structured JSON events. A key bound to a source stamps events with it, enforces its `allowed_apps`, and is refused while the source is disabled or the key is past its rotation deadline |
-| POST | `/ingest/logs` | API key | planned: raw lines (parsing milestone) |
+| POST | `/ingest/logs` | API key | **not built.** Raw-line parsing is planned on the collector side (Days 12–13), which will send structured events to `/ingest/events` |
 | GET | `/ingest/sources`, `/ingest/stats` | analyst | planned |
 
 Request: `{"events": [ {event}, ... ]}`. Each event (unknown fields rejected):
@@ -229,7 +229,7 @@ Incident fields: `id`, `reference` (`INC-0001`), `title`, `description`, `severi
 |---|---|---|---|
 | GET | `/users/assignable` | analyst | Active analysts and admins as `{id, username, role}` only (no email or login state) |
 
-### Response (simulated)
+### Response (simulated) — planned, not built
 
 | Method | Path | Auth |
 |---|---|---|
@@ -268,7 +268,7 @@ adds `ml` for ML alerts: `model_version`, `anomaly_score`, `threshold`, `trainin
 | GET | `/dashboard/top` | viewer | `field` ∈ {source_ip, user, rule, technique}, `limit` |
 | GET | `/dashboard/mitre` | viewer | alert counts per tactic/technique (heatmap) |
 
-### Simulator (development only)
+### Simulator (development only) — planned, not built
 
 Disabled unless `SOC_ENV=development` **and** the user is admin.
 
@@ -282,27 +282,14 @@ Disabled unless `SOC_ENV=development` **and** the user is admin.
 
 | Method | Path | Auth |
 |---|---|---|
-| GET | `/audit` | admin (filters: actor, action, outcome, time) |
+| GET | `/audit` | admin (filters: actor, action, outcome, time). **Not built** (planned, Day 14): audit records are written but there is no read API |
 
 ### Realtime
 
-| Method | Path | Auth | Description |
-|---|---|---|---|
-| POST | `/realtime/ticket` | viewer | short-lived, single-use WebSocket ticket |
-
-## Realtime: `WS /ws/stream`
-
-1. Client obtains a short-lived (60 s), single-use WebSocket ticket from
-   `POST /api/v1/realtime/ticket` (authenticated).
-2. Client connects to `/ws/stream?ticket=…&topics=alerts,events,incidents,response`.
-3. Server messages:
-
-```json
-{"topic": "alerts", "type": "alert.created", "ts": "…", "data": { "id": "…", "severity": "high", "…": "…" }}
-```
-
-Tickets are used instead of putting the JWT in the URL, so the token doesn't end up in proxy or server access logs.
-
+Realtime is implemented as **Server-Sent Events**, not WebSocket. See `GET /stream` under
+"Dashboard and realtime" below and [ADR-0012](adr/0012-realtime-sse-invalidation.md). The earlier
+design (`POST /realtime/ticket` and `WS /ws/stream`) was **not built and is not planned**; the stream
+carries invalidation hints only, and the browser refetches over REST.
 
 ## Dashboard and realtime
 

@@ -1,8 +1,8 @@
 # Database Schema (MongoDB)
 
-> Status: **Approved design (Day 1)**. Collections are created incrementally; indexes are
+> Status: **design plus implementation notes through build-log Day 11.** Collections are created incrementally; indexes are
 > bootstrapped idempotently at startup by `backend/app/db/indexes.py`. Implemented on Day 5:
-> `users`, `api_keys`, `events`, `audit_logs`; Day 6: `alerts`, `detection_rules`; Day 7: `incidents`, `incident_alerts`, `activity`, `counters`. **Where the implementation differs from the
+> `users`, `api_keys`, `events`, `audit_logs`; Day 6: `alerts`, `detection_rules`; Day 7: `incidents`, `incident_alerts`, `activity`, `counters`; Day 8: `refresh_tokens`, `sources`; Day 9: `ml_models`, `ml_feedback`. **Where the implementation differs from the
 > tables below, see the "Implemented on Day 5" section and [ADR-0008](adr/0008-day5-backend-core-decisions.md).**
 
 ## Conventions
@@ -83,7 +83,7 @@ erDiagram
     `assignee_username`, `acknowledged_at`, `acknowledged_by`, and `resolution`
     (`{reason, note, resolved_by, resolved_at}`; cleared on reopen). The incident link is **not**
     stored on the alert (see `incident_alerts`) and comments live in `activity`, so the
-    design table's `incident_id` and `comments` fields do not exist. Not yet: `ml_score`.
+    design table's `incident_id` and `comments` fields do not exist. ML alerts use `source=ml` and an `ml` subdocument (Day 9) instead of a design-table `ml_score` field.
   - Alert indexes: unique `fingerprint_unique`; `created_id`; `status_sev_created`;
     `rule_entity_seen` (dedup merge lookup); `technique`; `ip_created`;
     `assignee_status_created` (Day 7). The API never returns
@@ -104,8 +104,7 @@ erDiagram
     `text` (notes, reasons), `data` (small structured detail), `ts`. Index `target_ts`.
     The repository exposes insert and read only.
   - `counters`: `{_id: "incident", seq}` for atomic reference numbers.
-- Not yet created: `refresh_tokens`, `raw_logs`,
-  `playbooks`, `response_actions`, `blocklist`, `ml_models`.
+- Not created (as of Day 11): `raw_logs` (no raw-line store is planned), `playbooks`, `response_actions`, `blocklist` (response is planned, Day 17). `refresh_tokens` and `sources` arrived on Day 8, `ml_models` and `ml_feedback` on Day 9.
 
 ## Collections
 
