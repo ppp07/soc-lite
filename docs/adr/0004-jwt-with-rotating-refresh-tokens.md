@@ -18,7 +18,8 @@ concern for a UI that renders attacker-controlled log content.
 - **Rotation:** every refresh issues a new refresh token; presenting an already-rotated
   token revokes its whole family (theft detection) and is audited.
 - **WebSockets:** authenticated using short-lived, single-use tickets rather than JWTs in
-  the URL.
+  the URL. *(Superseded: no WebSocket was built. Realtime uses Server-Sent Events with the bearer
+  header; see [ADR-0012](0012-realtime-sse-invalidation.md).)*
 
 ## Consequences
 

@@ -1,51 +1,129 @@
-# 30-Day Roadmap
+# Roadmap
 
-Each row is one branch and one pull request into `main`. Nothing is merged without
-the project owner's approval. Every milestone ships with tests and docs updates.
+> Status: **reconciled with the repository at `89ca759` (Day 11 merged, 2026-12-03).** The original
+> 30-day plan numbered work differently from how it was built, so this document uses the **build-log
+> day numbers** (one day = one branch = one pull request into `main`) and records what actually
+> exists. Where the old plan and the code disagreed, the code won. Nothing is merged without the
+> project owner's approval, and every milestone ships with tests and documentation.
 
-Legend: ☐ planned · ◐ in progress (implemented, awaiting merge) · ☑ merged
+Legend: ☑ merged · ◐ partly built · ☐ not started
 
-## Week 1: Foundation
+## Vision
 
-| Day | Branch | Deliverable | Status |
+SOC-Lite stays **application-independent**: it ingests structured security events from any source
+through one contract (`POST /api/v1/ingest/events`, API-key authenticated).
+
+1. **Make the core platform able to collect and monitor genuine system logs**, starting with Linux
+   authentication logs, then Nginx (Days 12–13), and give operators the screens they need to run it
+   (Day 14).
+2. **Strengthen the core** with richer detection, incident auto-grouping, simulated response,
+   hardening and an end-to-end checkpoint on real logs (Days 15–19).
+3. **Build a separate e-commerce website as the first dedicated application integration**, tracking
+   registration, login, product browsing, cart changes, checkout, orders and sandbox payment events,
+   then simulate controlled attacks against our own sandbox and validate the whole
+   event → alert → incident workflow (Days 20–27).
+4. **Release** (Days 28–30).
+
+Automated response remains **simulated only** ([ADR-0003](adr/0003-simulated-response-only.md)); ML
+remains advisory and its evaluation figures come from synthetic data only. Attack simulation is
+only ever pointed at systems we own and run in a sandbox.
+
+## What is built (Days 1–11)
+
+| Day | Branch (PR) | What shipped | Status |
 |---|---|---|---|
-| 1 | `docs/architecture` | Architecture, schema, API, security, MITRE, simulation, frontend docs; ADRs; README; PR template; `.gitignore` hardening; repo description | ◐ |
-| 2 | `chore/backend-scaffold` | FastAPI app factory, settings, structured logging, problem+json errors, `/health`, pytest, ruff, mypy, uv | ◐ |
-| 3 | `feat/frontend-foundation` | Vite + React + TS + Tailwind design tokens (light editorial theme), routing, layout shell, base UI, API client (React Query + Zod), sample-data dashboard, ESLint/Prettier, Vitest | ◐ |
-| 4 | `chore/docker-ci` | docker-compose (Mongo with auth), GitHub Actions CI, gitleaks, pip-audit, npm audit, Dependabot; **enable branch protection once CI passes** | ◐ |
-| 5 | `feat/backend-core` | Mongo client (PyMongo async), index bootstrap, test fixtures, users, Argon2id, JWT, RBAC, basic audit, API-key ingestion, event storage and search (see [ADR-0008](adr/0008-day5-backend-core-decisions.md)) | ◐ |
-| 6–7 | `feat/auth` | Rotating refresh tokens, logout, audit read API (the rest of the original scope shipped on Day 5) | ☐ |
+| 1 | `docs/architecture` (#1) | Architecture, schema, API, security, MITRE and frontend design docs; ADRs; PR template | ☑ |
+| 2 | `chore/backend-scaffold` (#2) | FastAPI app factory, settings, structured logging, problem+json errors, health probes, pytest/ruff/mypy/uv | ☑ |
+| 3 | `feat/frontend-foundation` (#3) | React + TypeScript + Vite + Tailwind shell, routing, design system, API client | ☑ |
+| 4 | `chore/docker-ci` (#4) | Docker Compose (MongoDB with auth, internal network), GitHub Actions CI (backend, frontend, Docker, gitleaks), Dependabot | ☑ (branch protection on `main` was **never enabled**; see Housekeeping) |
+| 5 | `feat/backend-core` (#11) | MongoDB client and index bootstrap, users, Argon2id, JWT, RBAC, audit, API keys, event ingestion and search ([ADR-0008](adr/0008-day5-backend-core-decisions.md)) | ☑ |
+| 6 | `feat/detection-engine` (#12) | Rule interface, seven rules, per-rule configuration, MITRE mapping, alert persistence and deduplication ([ADR-0009](adr/0009-day6-detection-engine.md)) | ☑ |
+| 7 | `feat/incident-management` (#13), `feat/user-email-update` (#26), `feat/cli-admin-password-reset` (#27) | Alert lifecycle, assignment, notes and history; incidents with timeline and manual alert linking; Alerts and Incidents pages; audited email change; admin password recovery CLI ([ADR-0010](adr/0010-day7-alert-and-incident-management.md)) | ☑ |
+| 8 | `feat/realtime-dashboard` (#28) | Live dashboard (KPIs, time series, top-N), persistent sign-in with silent refresh, rotating refresh tokens ([ADR-0011](adr/0011-refresh-token-implementation.md)), **Server-Sent Events** invalidation ([ADR-0012](adr/0012-realtime-sse-invalidation.md)), source registry with per-source keys | ☑ |
+| 9 | `feat/day-9-ml-anomaly-detection` (#29) | Isolation Forest scoring with a verified model registry, `source=ml` alerts, analyst feedback, synthetic evaluation, ML page; single `/login` page and route guard ([ADR-0006](adr/0006-isolation-forest-anomaly-detection.md)) | ☑ |
+| 10 | `feat/day-10-detection-intelligence` (#30) | Long-horizon authentication rules (slow brute force, password spray, distributed brute force; off by default; [ADR-0013](adr/0013-long-horizon-authentication-rules.md)), ATT&CK evaluation, ML evaluation v2 with drift and stability analysis (synthetic) | ☑ |
+| 11 | `feat/day-11-detection-reliability` (#31) | Version-based compare-and-set alert merging, honest failure reporting (audit, logs, CLI exit codes), overlap validation, ML explanation consistency and atomic run startup. See [day11-reliability.md](day11-reliability.md) | ☑ |
 
-## Week 2: Data pipeline
+### Old plan items that are already covered
 
-| Day | Branch | Deliverable | Status |
-|---|---|---|---|
-| 8 | `feat/frontend-auth` | Login page, in-memory token, silent refresh, protected routes | ◐ (sign-in form and in-memory token delivered with Day 7 for the Alerts/Incidents pages; silent refresh needs the backend refresh endpoint, and the other routes are not gated yet) |
-| 9–10 | `feat/simulator` | Seeded baseline + attack scenarios, datasets, CLI | ☐ |
-| 11 | `feat/ingestion` | HTTP ingest (API keys), event bus, file + syslog collectors | ☐ |
-| 12–13 | `feat/parsing` | Parsers, normalizer, geo enrichment, parse-failure handling | ☐ |
-| 14 | `feat/events-api` | Event search API + Events page | ☐ |
+| Old plan item | Reality |
+|---|---|
+| Rotating refresh tokens, silent refresh, protected routes | Done (Days 8–9) |
+| Alert dedup, lifecycle, API and UI | Done (Days 6–7). Multi-selecting alerts to create an incident exists in the UI; bulk workflow actions (acknowledge, assign or change status for many alerts at once) have no API or UI and are not built |
+| Brute force: classic, spraying, distributed | Done (Days 6 and 10) |
+| Success-after-failures, unusual source IP | Done (Day 6) |
+| Realtime | Done as **SSE**, not WebSocket (Day 8) |
+| Live dashboard | Done (Day 8); the MITRE heatmap and live feed panels are not |
+| ML anomaly detection | Done (Day 9); drift analysis is evaluation-only, and scheduled retraining and per-user/host entities are not built |
 
-## Week 3: Detection, alerts and incidents
+## What is not built (verified against the code)
 
-| Day | Branch | Deliverable | Status |
-|---|---|---|---|
-| 15–16 | `feat/detection-engine` | Rule interface, sliding windows, rule config, **MITRE mapping module** | ✔ (built as Day 6 of the build log, with seven rules and alert persistence; [ADR-0009](adr/0009-day6-detection-engine.md)) |
-| 17 | `feat/brute-force-rules` | Classic, spraying, distributed (T1110.x) | ☐ |
-| 18 | `feat/suspicious-login-rules` | Impossible travel, new country, off-hours, success-after-failures (T1078) | ☐ |
-| 19–20 | `feat/alerts` | Dedup, lifecycle, API, Alerts UI with severity + MITRE badges | ✔ (dedup Day 6; lifecycle, API and Alerts UI built as Day 7 of the build log; bulk actions not done; [ADR-0010](adr/0010-day7-alert-and-incident-management.md)) |
-| 21 | `feat/incidents` | Incident API, auto-grouping, timeline, Incidents UI | ◐ (API, timeline and UI built as Day 7 of the build log; **auto-grouping not done**) |
+| Area | State |
+|---|---|
+| **Log collectors and parsers** | None. Ingestion accepts only structured JSON events. The `syslog_forwarder` source kind is a label; nothing ships a syslog listener, file tailer or parser |
+| **Raw-line parsing / normalization** | None. The rule-facing normaliser reads already-structured events. Parsing Linux auth lines, Nginx logs, etc. is future collector work |
+| **Geo enrichment and geographic rules** | None. Impossible travel, new country and off-hours rules do not exist. Provider decision deferred to Day 15 |
+| **Incident auto-grouping** | Not built. Grouping is manual; MTTA is not computed (MTTR appears on the dashboard when data exists) |
+| **Response playbooks** | Not built. The Response page is a placeholder |
+| **Attack simulator** | Not built as designed in [simulation.md](simulation.md). Only the ML synthetic generators and a detection benchmark corpus exist |
+| **Operator UI** | Events, Rules, Audit and Admin pages are placeholders although the events, rules, users, API-key and source APIs exist; there is no audit read API |
+| **Hardening** | nginx security headers, rate limits and a route-security test exist; no HSTS/TLS guidance, no security test pass, no branch protection |
+| **End-to-end tests** | A backend end-to-end test, a curl smoke script and Vitest/MSW frontend tests exist; no browser end-to-end tests |
+| **Installation / deployment docs** | The README quick start and the developer guide only; no deployment, backup or upgrade guide |
+| **ML run outcome in the audit trail** | The `ml.run` audit record is written when a run is accepted and never updated with the outcome |
 
-## Week 4: Dashboard, response, ML, finish
+## Housekeeping (owner decisions, none done yet)
 
-| Day | Branch | Deliverable | Status |
-|---|---|---|---|
-| 22 | `feat/realtime` | WebSocket tickets, topic fan-out, `useRealtime` hook | ☐ |
-| 23–24 | `feat/dashboard` | Aggregations + live SOC dashboard replacing Day 3 sample data (KPIs, charts, MITRE heatmap, live feed) | ☐ |
-| 25–26 | `feat/response` | Playbooks, simulated actions, approval/revert, blocklist, safety tests | ☐ |
-| 27–28 (done Day 9) | `feat/day-9-ml-anomaly-detection` | Features, IsolationForest, verified registry, background scoring, `source=ml` alerts, feedback, synthetic evaluation, ML page. Advisory only; synthetic metrics only. Also: centralized `/login` page and route guards. Open: drift monitoring, scheduled retraining, per-user/host entities, audit event for integrity failures | ☑ |
-| 29 | `chore/hardening` | Security headers, audit UI, end-to-end scenario tests, security test pass | ☐ |
-| 30 | `docs/release-v1` | Installation guide, screenshots, demo script, final API docs, `v1.0.0` tag | ☐ |
+- Enable branch protection on `main` (the Day 4 plan said to, once CI passed).
+- Triage the open Dependabot PRs (#5–#10: Python 3.15 base image, Node 26, TypeScript 7, ESLint 10 and
+  related types). Several are major versions and need testing, not blind merging.
+- Delete local branches whose remote has been merged and removed.
+- Backend CI is slowing down. GitHub Actions job durations for the backend job were 4 to 7 minutes on the Day 8 and Day 9 runs and 13, 14 and 15 minutes on the three latest successful runs (Day 10 and Day 11 branches and `main`), against a 20-minute limit (historical observations, not a guarantee). Speed up the slowest tests before adding many more.
+
+## Plan: Days 12–30
+
+Days after 12 are provisional and will be re-checked against the code and reviewed at each milestone.
+
+### Phase A: collect and operate on genuine logs
+
+| Day | Milestone | Notes |
+|---|---|---|
+| 12 | **Collection foundation and Linux authentication logs** | A separate collector package in this repository, run as an independent process and decoupled from FastAPI. Parses sshd, sudo and PAM lines into the existing event contract, tails files with rotation handling and checkpoints, sends batches with fingerprints, counts parse failures. Validated against real sshd output from a throwaway container. Includes the event-schema conventions below |
+| 13 | **Nginx collection** | Access and error log parser and tailer on the same framework; a few web rules (status-code bursts, path probing, scanner signatures) |
+| 14 | **Operator visibility** | A real Events page; Sources, Rules and Admin UI on the existing APIs; audit read API and Audit page |
+
+### Phase B: strengthen the core
+
+| Day | Milestone | Notes |
+|---|---|---|
+| 15 | **Suspicious-login detection** | GeoIP enrichment (provider decided on this day), impossible travel, new country, off-hours |
+| 16 | **Incident auto-grouping** | Explainable grouping by entity and time window, analyst override, UI |
+| 17 | **Simulated response** | Playbooks, approval, dry-run, revert, simulated blocklist, UI. Advisory only |
+| 18 | **Hardening and quality** | Security test pass, TLS/HSTS guidance, Dependabot triage, browser end-to-end tests, ML run outcome audit record, CI speed-up |
+| 19 | **Core checkpoint** | Real sshd and nginx containers to collectors to alerts to an incident, with controlled attacks against our own sandbox targets only; installation and deployment documentation |
+
+### Phase C: first dedicated application integration
+
+| Day | Milestone | Notes |
+|---|---|---|
+| 20 | **E-commerce contract and decisions** | An ADR for the application event contract (registration, login, browsing, cart, checkout, orders, sandbox payment) and the integration shape. Repository and technology stack are decided here, not before. The shop must remain a separate application |
+| 21–24 | **E-commerce site** | A separate application with sandbox payments, instrumented with the contract |
+| 25–26 | **Application-level detection and scenarios** | Credential stuffing, account takeover, card testing, coupon abuse, scraping; a controlled attack simulator |
+| 27 | **Full validation** | Event to alert to incident across the shop, shown on the dashboard |
+
+### Phase D: release
+
+| Day | Milestone | Notes |
+|---|---|---|
+| 28–30 | **Release** | Documentation, screenshots, demo script, final API docs, `v1.0.0` tag |
+
+## Event schema and the Day 12 conventions (backward compatible)
+
+The event contract today: `category` is one of `authentication`, `network`, `web`, `process`, `file`,
+`system`, `other`; `outcome` is `success`, `failure` or `unknown`; `action` and `source_app` are
+lowercase identifiers; `source_ip` and `severity` are required; there are no first-class user or host
+fields. Rules read `metadata.username` and `metadata.status_code` by documented convention. Day 12
+proposes conventions first and schema changes only if they prove necessary (see the Day 12 proposal).
 
 ## Cross-cutting (every PR)
 

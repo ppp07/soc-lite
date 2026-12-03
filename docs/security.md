@@ -1,6 +1,6 @@
 # Security Architecture
 
-> Status: **Approved design (Day 1)**. Day 5 implemented the authentication, RBAC, ingestion-hardening and audit controls marked below; deviations are recorded in [ADR-0008](adr/0008-day5-backend-core-decisions.md). This is not a statement of production readiness.
+> Status: **design plus implementation status through build-log Day 11.** The table below is the authority on what is implemented; sections that describe planned controls say so. Deviations are recorded in the ADRs. **This is not a statement of production readiness**: there is no TLS/HSTS configuration, no distributed locking, no external security review and no security test pass yet (planned, Day 18).
 
 SOC-Lite is a security tool, so it holds itself to the controls it would expect of the
 systems it monitors.
@@ -23,13 +23,13 @@ Response actions only write records to SOC-Lite's own collections (`response_act
 
 See [ADR-0003](adr/0003-simulated-response-only.md).
 
-## Implementation status (Day 7)
+## Implementation status (through Day 11)
 
 | Control | Status |
 |---|---|
 | Argon2id hashing (`pwdlib`), 12-char policy + common-password list, constant-work login | implemented |
 | Access JWT: 15 min, `sub/role/exp/iat/jti/iss/aud`, HS256 pinned, secret required (≥ 32 chars) and validated at startup in production | implemented |
-| Refresh-token rotation and reuse detection, logout | implemented, backend ([ADR-0011](adr/0011-refresh-token-implementation.md)); frontend silent refresh pending |
+| Refresh-token rotation and reuse detection, logout | implemented, backend and frontend (Day 8): `HttpOnly` cookie, silent refresh in `AuthProvider` ([ADR-0011](adr/0011-refresh-token-implementation.md)) |
 | Login throttling per IP (in-memory) + account lockout (5 failures, 15 min) | implemented (`slowapi` not used) |
 | RBAC `viewer` < `analyst` < `admin` via `require_role`; role/active re-read from the DB per request | implemented |
 | Route scan: anonymous requests to every non-public route get `401` | implemented (behavioural test) |
@@ -41,8 +41,14 @@ See [ADR-0003](adr/0003-simulated-response-only.md).
 | MongoDB: auth enabled, internal network only, app user with `readWrite` on one database | implemented |
 | Detection engine: pure rules over normalized events, bounded configurable params, admin-only rule changes (audited), alerts read-only over the API, no remediation (package covered by the no-process/no-network static test) | implemented (Day 6, [ADR-0009](adr/0009-day6-detection-engine.md)) |
 | Alert workflow and incident management: every route needs a role (viewers read only, analysts change workflow fields, closed incidents reopen by admins only); status machines validated in the service layer and applied with compare-and-set; assignees must be active analysts/admins; allow-listed filters; notes stored as text and rendered as text; audit for every change (no note text); a spec-driven test fails if any alert/incident route lets a viewer write | implemented (Day 7, [ADR-0010](adr/0010-day7-alert-and-incident-management.md)) |
-| Frontend sign-in: access token in memory only (no web storage), cleared with the query cache on sign-out or `401`; no refresh yet, so a reload signs out | implemented (Day 7); silent refresh deferred |
-| Security headers (nginx CSP/X-Frame-Options), audit read API, ML integrity | headers present on the nginx image; audit read API and ML integrity not yet |
+| Frontend sign-in: access token in memory only (no web storage), cleared with the query cache on sign-out or `401`; a reload restores the session from the refresh cookie | implemented (Day 7, silent refresh Day 8) |
+| Security headers on the nginx image: `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Permissions-Policy` | implemented (`frontend/nginx/security-headers.conf`); **no HSTS and no TLS** (local HTTP on `127.0.0.1` only) |
+| ML model integrity: SHA-256 manifest verified before unpickling, failures audited as `ml.integrity_failure` | implemented (Day 9). ML is advisory and cannot block users, IPs or ingestion |
+| Realtime: SSE stream with bearer-header auth, ends when the access token expires; carries invalidation hints only, never data | implemented (Day 8, [ADR-0012](adr/0012-realtime-sse-invalidation.md)) |
+| Alert merging: version compare-and-set, bounded retries; process-local locks only | implemented (Day 11, [day11-reliability.md](day11-reliability.md)); **not a distributed lock** |
+| Audit read API | **not built** (planned, Day 14); records are written but cannot be read through the API |
+| Security test pass, TLS/HSTS guidance, branch protection on `main` | **not done** (planned, Day 18; branch protection is an owner decision) |
+| Collector credentials and the collector trust boundary (planned collectors will hold an ingest API key) | not built; to be designed with Day 12 |
 
 ### Known limitations and mitigations (Day 5)
 
@@ -107,10 +113,13 @@ See [ADR-0004](adr/0004-jwt-with-rotating-refresh-tokens.md).
 
 - CORS restricted to the configured frontend origin, credentials allowed only for it.
 - Security headers: `Content-Security-Policy`, `Strict-Transport-Security` (when TLS),
-  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
-  `frame-ancestors 'none'`.
-- WebSocket authentication via short-lived single-use tickets (no JWT in URLs).
-- TLS is terminated by a reverse proxy in any non-local deployment.
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `frame-ancestors 'none'`.
+  *Implemented today (nginx):* CSP, nosniff, `Referrer-Policy: strict-origin-when-cross-origin`,
+  `X-Frame-Options: DENY` and `Permissions-Policy`. *Not implemented:* `Strict-Transport-Security`
+  (there is no TLS yet).
+- The live stream is Server-Sent Events authenticated by the bearer header (never a URL token);
+  the earlier WebSocket-ticket design was not built ([ADR-0012](adr/0012-realtime-sse-invalidation.md)).
+- TLS is terminated by a reverse proxy in any non-local deployment (guidance planned, Day 18).
 
 ## 6. Secrets management
 

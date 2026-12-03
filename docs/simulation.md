@@ -1,9 +1,25 @@
 # Simulated Data and Attack Scenarios
 
-> Status: **Approved design (Day 1)**. Implementation planned for Days 9–10.
+> Status: **mostly planned; only a small part is built.** The attack simulator and baseline-traffic
+> generator described below do **not exist** (there is no `backend/app/simulator`, no
+> `/simulator/*` API and no scenario runner). Do not read the scenario sections as implemented.
 
-SOC-Lite is developed and demonstrated **only** with simulated data. Nothing in this
-project collects logs from, or acts on, real third-party systems.
+## What exists today
+
+| Item | Where | Notes |
+|---|---|---|
+| ML synthetic data generators (v1 and v2, seeded) | `backend/app/modules/ml/synthetic.py`, `synthetic_v2.py` | Used to train and evaluate the Isolation Forest. All resulting metrics are **synthetic** and say nothing about real traffic |
+| Detection benchmark and ATT&CK evaluation corpus | `backend/app/modules/detection/benchmark.py`, `attack_eval.py` | Labelled scenarios used by tests to check rule behaviour |
+| Integration examples | [integrations.md](integrations.md) | Sending hand-built events to `/ingest/events` |
+
+## Direction
+
+Simulated data was the original sole source. The roadmap now adds **genuine system logs** (Linux
+authentication logs, then Nginx, collected by a separate collector package; Days 12–13) and later an
+e-commerce application as a first dedicated integration. Controlled attack simulation is planned
+against **systems we own and run in a sandbox only** (Days 19 and 25–26); it is never pointed at
+third-party systems. Synthetic data stays the basis for ML evaluation and reproducible tests. See
+[roadmap.md](roadmap.md).
 
 ## Principles
 
@@ -20,7 +36,7 @@ project collects logs from, or acts on, real third-party systems.
 - **Geo enrichment:** a static lookup table maps simulated IP ranges to fictitious
   locations with real-world coordinates, enabling impossible-travel detection.
 
-## Baseline traffic
+## Baseline traffic (design, not built)
 
 A population of simulated users (configurable, default 50) with:
 
@@ -30,7 +46,7 @@ A population of simulated users (configurable, default 50) with:
 - normal web browsing and API traffic,
 - background firewall allow/deny noise.
 
-## Attack scenarios
+## Attack scenarios (design, not built)
 
 | Scenario ID | Description | Expected detections |
 |---|---|---|
@@ -54,7 +70,7 @@ Planned under `backend/app/simulator/datasets/`:
 - `samples/`: small static log files for parser unit tests and the file-tailer demo.
 - Generated larger datasets are written to a git-ignored directory on demand.
 
-## Running scenarios (planned)
+## Running scenarios (planned, not built)
 
 - API: `POST /api/v1/simulator/run {"scenario": "full_kill_chain", "seed": 42, "speed": 10}`
 - CLI: `uv run python -m app.simulator run full_kill_chain --seed 42`

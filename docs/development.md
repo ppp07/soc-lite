@@ -1,6 +1,6 @@
 # Developer Guide
 
-> Status: **Day 5**. Backend core (MongoDB, auth, RBAC, ingestion, events), frontend, Docker Compose and CI are available.
+> Status: **through build-log Day 11.** Backend (MongoDB, auth, RBAC, ingestion, detection, alerts, incidents, ML, SSE), frontend, Docker Compose and CI are available. Collectors, GeoIP, response and the simulator are not built (see [roadmap.md](roadmap.md)).
 
 ## Prerequisites
 
