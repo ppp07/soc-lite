@@ -48,7 +48,7 @@ See [ADR-0003](adr/0003-simulated-response-only.md).
 | Alert merging: version compare-and-set, bounded retries; process-local locks only | implemented (Day 11, [day11-reliability.md](day11-reliability.md)); **not a distributed lock** |
 | Audit read API | **not built** (planned, Day 14); records are written but cannot be read through the API |
 | Security test pass, TLS/HSTS guidance, branch protection on `main` | **not done** (planned, Day 18; branch protection is an owner decision) |
-| Collector credentials and the collector trust boundary (planned collectors will hold an ingest API key) | not built; to be designed with Day 12 |
+| Collector credentials and the collector trust boundary (planned collectors will hold an ingest API key) | designed and lab-verified in Day 12 (not yet merged): [ADR-0014](adr/0014-linux-collector.md), [lab report](day12-collector-lab.md): 0600 key file, never an argument or in config, verified TLS with no HTTP fallback, unprivileged user, no capabilities |
 
 ### Known limitations and mitigations (Day 5)
 
