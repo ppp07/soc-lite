@@ -58,6 +58,59 @@ jobs:
           uv export --frozen --no-dev --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
           uvx pip-audit --requirement "$RUNNER_TEMP/requirements.txt" --disable-pip
 
+  collector:
+    name: Collector (lint, types, tests, backend contract)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: collector
+    # The contract tests prove the collector's events and retries against the REAL backend code
+    # and a real MongoDB unique index (ADR-0014). Throwaway, no auth, reachable only from this job.
+    services:
+      mongo:
+        image: mongo:8
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand(\"ping\").ok'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            collector/uv.lock
+            backend/uv.lock
+      - name: Install dependencies
+        run: |
+          uv sync --frozen
+          uv sync --frozen --project ../backend
+      - name: Ruff lint
+        run: uv run ruff check .
+      - name: Ruff format
+        run: uv run ruff format --check .
+      - name: Mypy
+        run: uv run mypy
+      # Standard library only, no backend and no database: the collector's own environment.
+      - name: Unit and process tests
+        run: uv run pytest tests/unit tests/process --cov=soc_collector --cov-report=term-missing
+      # The collector environment cannot import the backend, so this runs in the backend's.
+      # SOC_CONTRACT_REQUIRED turns a missing backend or database into a failure, not a skip.
+      - name: Contract tests (real backend code and MongoDB)
+        env:
+          SOC_CONTRACT_REQUIRED: "1"
+          TEST_MONGODB_URI: mongodb://localhost:27017
+          PYTHONPATH: src:../backend
+        run: uv run --frozen --project ../backend pytest tests/contract -p no:cacheprovider
+      # The Docker lab (tests/lab) builds four images and takes about 15 minutes; it is opt-in and
+      # run by hand (collector/README.md), not on every push.
+
   frontend:
     name: Frontend (lint, types, tests, build)
     runs-on: ubuntu-latest

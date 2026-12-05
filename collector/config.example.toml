@@ -1,0 +1,42 @@
+# SOC-Lite collector example configuration. Contains no secrets.
+#
+# The API key is NOT configured here. Provide it through ONE of:
+#   - environment variable SOC_COLLECTOR_API_KEY
+#   - a key file (mode 0600, owned by the collector user) named by the environment variable
+#     SOC_COLLECTOR_API_KEY_FILE, or by api_key_file below
+# An `api_key` entry in this file is rejected.
+
+[server]
+url = "https://soc.example.org"
+# api_key_file = "/etc/soc-collector/api.key"
+# allow_insecure_http = false     # plain http is accepted only for loopback unless true
+# timeout_seconds = 10
+
+[collector]
+state_dir = "/var/lib/soc-collector"
+# Address attributed to local events (sudo, local PAM). There is no automatic fallback: with no
+# host_ip those events are counted as unpublishable and are not sent.
+# host_ip = "203.0.113.10"
+
+[options]
+# sudo_log_args = false           # keep false unless you need command arguments
+# include_raw = false             # keep false unless you need the original line
+# batch_size = 100                # at most the server's SOC_INGEST_MAX_BATCH_SIZE (500)
+# flush_interval_seconds = 2.0     # idle poll interval of `run`
+# from_start = false              # true = backfill existing content on first run (opt-in)
+# emit_preauth_close = false      # true = also send 'connection closed before auth' events
+
+# Delivery retries. Transient failures (network, timeout, 429, 5xx) retry with exponential backoff
+# and jitter and never drop events; permanent ones (bad key, rejected events) halt delivery.
+[retry]
+# max_attempts = 6               # consecutive failures before "stalled" (or, if uncertain, halt)
+# base_delay_seconds = 1
+# max_delay_seconds = 60
+# jitter = 0.5                   # 0 = none, 1 = full
+# max_retry_after_seconds = 300  # upper bound on honouring a server Retry-After
+
+[[sources]]
+path = "/var/log/auth.log"        # Debian/Ubuntu; use /var/log/secure on RHEL family
+# Required, no default: how to interpret legacy syslog timestamps that carry no zone.
+# An IANA zone name, or the literal "UTC" if (and only if) the host logs in UTC.
+timestamp_timezone = "Europe/Berlin"

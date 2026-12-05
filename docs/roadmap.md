@@ -43,6 +43,7 @@ only ever pointed at systems we own and run in a sandbox.
 | 9 | `feat/day-9-ml-anomaly-detection` (#29) | Isolation Forest scoring with a verified model registry, `source=ml` alerts, analyst feedback, synthetic evaluation, ML page; single `/login` page and route guard ([ADR-0006](adr/0006-isolation-forest-anomaly-detection.md)) | ☑ |
 | 10 | `feat/day-10-detection-intelligence` (#30) | Long-horizon authentication rules (slow brute force, password spray, distributed brute force; off by default; [ADR-0013](adr/0013-long-horizon-authentication-rules.md)), ATT&CK evaluation, ML evaluation v2 with drift and stability analysis (synthetic) | ☑ |
 | 11 | `feat/day-11-detection-reliability` (#31) | Version-based compare-and-set alert merging, honest failure reporting (audit, logs, CLI exit codes), overlap validation, ML explanation consistency and atomic run startup. See [day11-reliability.md](day11-reliability.md) | ☑ |
+| 12 | `feat/day-12-linux-collector` (not yet merged) | Separate `collector/` package: sshd, sudo and PAM parsers, event mapping, tailer with rotation and crash-safe checkpoints, HTTPS sender with retries, `run`/`status` commands, CI job, and a Docker lab validated on Ubuntu 24.04 and Rocky Linux 9 and 8 ([ADR-0014](adr/0014-linux-collector.md), [lab report](day12-collector-lab.md)). Known gaps: su on RHEL, aborted sudo prompts | ◐ |
 
 ### Old plan items that are already covered
 
@@ -60,8 +61,8 @@ only ever pointed at systems we own and run in a sandbox.
 
 | Area | State |
 |---|---|
-| **Log collectors and parsers** | None. Ingestion accepts only structured JSON events. The `syslog_forwarder` source kind is a label; nothing ships a syslog listener, file tailer or parser |
-| **Raw-line parsing / normalization** | None. The rule-facing normaliser reads already-structured events. Parsing Linux auth lines, Nginx logs, etc. is future collector work |
+| **Log collectors and parsers** | Day 12 (not yet merged) adds a Linux authentication file collector (`collector/`). Nothing yet reads Nginx logs, journald or syslog over the network; the `syslog_forwarder` source kind is still a label |
+| **Raw-line parsing / normalization** | Linux auth lines are parsed by the Day 12 collector, outside the backend. The rule-facing normaliser still reads only structured events; Nginx parsing is Day 13 |
 | **Geo enrichment and geographic rules** | None. Impossible travel, new country and off-hours rules do not exist. Provider decision deferred to Day 15 |
 | **Incident auto-grouping** | Not built. Grouping is manual; MTTA is not computed (MTTR appears on the dashboard when data exists) |
 | **Response playbooks** | Not built. The Response page is a placeholder |

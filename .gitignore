@@ -294,3 +294,6 @@ Thumbs.db
 
 # Day 10: large generated evaluation output (regenerate with report_v2; see docs/day10-observations.md)
 docs/ml-evaluation-v2/results.json
+
+# Local MCP client configuration (may hold tokens); never committed
+.mcp.json

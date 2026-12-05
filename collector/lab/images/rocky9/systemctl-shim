@@ -1,0 +1,14 @@
+#!/bin/sh
+# Lab stand-in for the one systemctl call the stock RHEL logrotate config makes:
+#   /usr/bin/systemctl -s HUP kill rsyslog.service
+# A container has no systemd, so rsyslogd is signalled directly. Anything else fails loudly.
+case "$*" in
+*HUP*kill*rsyslog.service* | *kill*HUP*rsyslog.service*)
+    pid=$(cat /var/run/rsyslogd.pid 2>/dev/null) || exit 1
+    exec kill -HUP "$pid"
+    ;;
+*)
+    echo "systemctl shim: unsupported: $*" >&2
+    exit 1
+    ;;
+esac

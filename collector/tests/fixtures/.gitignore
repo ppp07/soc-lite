@@ -1,0 +1,2 @@
+# The repo-wide *.log rule must not hide the authentic parser fixtures (see README.md here).
+!*.log

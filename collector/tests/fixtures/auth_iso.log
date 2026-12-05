@@ -1,0 +1,63 @@
+2026-12-03T19:38:58.379012+01:00 lab-host sshd[51]: Server listening on 0.0.0.0 port 22.
+2026-12-03T19:38:58.379112+01:00 lab-host sshd[51]: Server listening on :: port 22.
+2026-12-03T19:39:00.190707+01:00 lab-host sshd[58]: Accepted password for alice from 192.0.2.10 port 56790 ssh2
+2026-12-03T19:39:00.199618+01:00 lab-host sshd[58]: pam_unix(sshd:session): session opened for user alice(uid=1001) by alice(uid=0)
+2026-12-03T19:39:00.253121+01:00 lab-host sshd[69]: Received disconnect from 192.0.2.10 port 56790:11: disconnected by user
+2026-12-03T19:39:00.253237+01:00 lab-host sshd[69]: Disconnected from user alice 192.0.2.10 port 56790
+2026-12-03T19:39:00.253512+01:00 lab-host sshd[58]: pam_unix(sshd:session): session closed for user alice
+2026-12-03T19:39:00.443572+01:00 lab-host sshd[71]: Accepted publickey for alice from 192.0.2.10 port 56796 ssh2: ED25519 SHA256:DCeNvZIumGm19qyax3hpJtu8qlB+HSffBpA685pL4r4
+2026-12-03T19:39:00.444947+01:00 lab-host sshd[71]: pam_unix(sshd:session): session opened for user alice(uid=1001) by alice(uid=0)
+2026-12-03T19:39:00.494861+01:00 lab-host sshd[82]: Received disconnect from 192.0.2.10 port 56796:11: disconnected by user
+2026-12-03T19:39:00.495014+01:00 lab-host sshd[82]: Disconnected from user alice 192.0.2.10 port 56796
+2026-12-03T19:39:00.495292+01:00 lab-host sshd[71]: pam_unix(sshd:session): session closed for user alice
+2026-12-03T19:39:00.700623+01:00 lab-host sshd[84]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.10  user=alice
+2026-12-03T19:39:01.850640+01:00 lab-host sshd[84]: Failed password for alice from 192.0.2.10 port 56798 ssh2
+2026-12-03T19:39:02.701748+01:00 lab-host sshd[84]: Connection closed by authenticating user alice 192.0.2.10 port 56798 [preauth]
+2026-12-03T19:39:02.912716+01:00 lab-host sshd[86]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.10  user=alice
+2026-12-03T19:39:05.342845+01:00 lab-host sshd[86]: Failed password for alice from 192.0.2.10 port 49156 ssh2
+2026-12-03T19:39:06.938143+01:00 lab-host sshd[86]: Connection closed by authenticating user alice 192.0.2.10 port 49156 [preauth]
+2026-12-03T19:39:07.202816+01:00 lab-host sshd[88]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.10  user=alice
+2026-12-03T19:39:08.654165+01:00 lab-host sshd[88]: Failed password for alice from 192.0.2.10 port 49164 ssh2
+2026-12-03T19:39:09.206791+01:00 lab-host sshd[88]: Connection closed by authenticating user alice 192.0.2.10 port 49164 [preauth]
+2026-12-03T19:39:09.435445+01:00 lab-host sshd[90]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=2001:db8::4  user=bob
+2026-12-03T19:39:11.492667+01:00 lab-host sshd[90]: Failed password for bob from 2001:db8::4 port 49284 ssh2
+2026-12-03T19:39:13.301676+01:00 lab-host sshd[90]: Connection closed by authenticating user bob 2001:db8::4 port 49284 [preauth]
+2026-12-03T19:39:13.501042+01:00 lab-host sshd[92]: Invalid user admin from 192.0.2.10 port 59052
+2026-12-03T19:39:13.502890+01:00 lab-host sshd[92]: pam_unix(sshd:auth): check pass; user unknown
+2026-12-03T19:39:13.502916+01:00 lab-host sshd[92]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.10 
+2026-12-03T19:39:15.104387+01:00 lab-host sshd[92]: Failed password for invalid user admin from 192.0.2.10 port 59052 ssh2
+2026-12-03T19:39:15.218901+01:00 lab-host sshd[92]: Connection closed by invalid user admin 192.0.2.10 port 59052 [preauth]
+2026-12-03T19:39:15.461255+01:00 lab-host sshd[94]: Invalid user nosuchuser from 192.0.2.10 port 59060
+2026-12-03T19:39:15.462989+01:00 lab-host sshd[94]: pam_unix(sshd:auth): check pass; user unknown
+2026-12-03T19:39:15.463007+01:00 lab-host sshd[94]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.10 
+2026-12-03T19:39:17.671076+01:00 lab-host sshd[94]: Failed password for invalid user nosuchuser from 192.0.2.10 port 59060 ssh2
+2026-12-03T19:39:18.356112+01:00 lab-host sshd[94]: Connection closed by invalid user nosuchuser 192.0.2.10 port 59060 [preauth]
+2026-12-03T19:39:18.625200+01:00 lab-host sshd[96]: Invalid user root from 203.0.113.9 port 1 ssh2 from 192.0.2.10 port 59066
+2026-12-03T19:39:18.627148+01:00 lab-host sshd[96]: pam_unix(sshd:auth): check pass; user unknown
+2026-12-03T19:39:18.627167+01:00 lab-host sshd[96]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.10 
+2026-12-03T19:39:20.253987+01:00 lab-host sshd[96]: Failed password for invalid user root from 203.0.113.9 port 1 ssh2 from 192.0.2.10 port 59066 ssh2
+2026-12-03T19:39:21.833719+01:00 lab-host sshd[96]: Connection closed by invalid user root from 203.0.113.9 port 1 ssh2 192.0.2.10 port 59066 [preauth]
+2026-12-03T19:39:22.080478+01:00 lab-host sshd[98]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=192.0.2.10  user=root
+2026-12-03T19:39:23.918310+01:00 lab-host sshd[98]: Failed password for root from 192.0.2.10 port 55904 ssh2
+2026-12-03T19:39:24.005725+01:00 lab-host sshd[98]: Connection closed by authenticating user root 192.0.2.10 port 55904 [preauth]
+2026-12-03T19:39:24.194291+01:00 lab-host sshd[100]: Connection closed by authenticating user bob 2001:db8::4 port 40802 [preauth]
+2026-12-03T19:39:24.406531+01:00 lab-host sshd[102]: Accepted password for bob from 2001:db8::4 port 40808 ssh2
+2026-12-03T19:39:24.407597+01:00 lab-host sshd[102]: pam_unix(sshd:session): session opened for user bob(uid=1002) by bob(uid=0)
+2026-12-03T19:39:24.455980+01:00 lab-host sshd[113]: Received disconnect from 2001:db8::4 port 40808:11: disconnected by user
+2026-12-03T19:39:24.456109+01:00 lab-host sshd[113]: Disconnected from user bob 2001:db8::4 port 40808
+2026-12-03T19:39:24.456336+01:00 lab-host sshd[102]: pam_unix(sshd:session): session closed for user bob
+2026-12-03T19:39:24.567706+01:00 lab-host sudo:    alice : PWD=/ ; USER=root ; COMMAND=/usr/bin/ls /root
+2026-12-03T19:39:24.567978+01:00 lab-host sudo: pam_unix(sudo:session): session opened for user root(uid=0) by (uid=1001)
+2026-12-03T19:39:24.569228+01:00 lab-host sudo: pam_unix(sudo:session): session closed for user root
+2026-12-03T19:39:24.593904+01:00 lab-host sudo:    alice : PWD=/ ; USER=bob ; COMMAND=/usr/bin/id
+2026-12-03T19:39:24.594164+01:00 lab-host sudo: pam_unix(sudo:session): session opened for user bob(uid=1002) by (uid=1001)
+2026-12-03T19:39:24.595136+01:00 lab-host sudo: pam_unix(sudo:session): session closed for user bob
+2026-12-03T19:39:24.698581+01:00 lab-host sudo: pam_unix(sudo:auth): authentication failure; logname= uid=1001 euid=0 tty= ruser=alice rhost=  user=alice
+2026-12-03T19:39:26.147978+01:00 lab-host sudo: pam_unix(sudo:auth): conversation failed
+2026-12-03T19:39:26.148033+01:00 lab-host sudo: pam_unix(sudo:auth): auth could not identify password for [alice]
+2026-12-03T19:39:26.148336+01:00 lab-host sudo:    alice : 1 incorrect password attempt ; PWD=/ ; USER=root ; COMMAND=/usr/bin/true
+2026-12-03T19:39:26.303158+01:00 lab-host sudo:      bob : user NOT in sudoers ; PWD=/ ; USER=root ; COMMAND=/usr/bin/true
+2026-12-03T19:39:26.628603+01:00 lab-host su: pam_unix(su:auth): auth could not identify password for [alice]
+2026-12-03T19:39:26.629071+01:00 lab-host su[153]: FAILED SU (to alice) bob on pts/0
+2026-12-03T19:39:28.040271+01:00 lab-host su: pam_unix(su:auth): auth could not identify password for [alice]
+2026-12-03T19:39:28.040463+01:00 lab-host su[164]: FAILED SU (to alice) bob on pts/0
