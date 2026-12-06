@@ -1,0 +1,273 @@
+{
+  "GET /api-keys": {
+    "items": [
+      {
+        "created_at": "datetime",
+        "expires_at": "datetime|null",
+        "id": "string",
+        "key_prefix": "string",
+        "last_used_at": "datetime|null",
+        "name": "string",
+        "revoked": "boolean",
+        "scopes": [
+          "string"
+        ],
+        "source_id": "null|string"
+      }
+    ]
+  },
+  "GET /audit": {
+    "items": [
+      {
+        "action": "string",
+        "actor_id": "string",
+        "actor_role": "string",
+        "details": "object",
+        "id": "string",
+        "ip": "string",
+        "outcome": "string",
+        "request_id": "string",
+        "target_id": "null|string",
+        "target_type": "null|string",
+        "ts": "datetime"
+      }
+    ],
+    "next_cursor": "null"
+  },
+  "GET /events": {
+    "items": [
+      {
+        "action": "string",
+        "category": "string",
+        "description": "string",
+        "destination_ip": "null|string",
+        "id": "string",
+        "ingested_at": "datetime",
+        "metadata": "object",
+        "outcome": "string",
+        "severity": "string",
+        "source_app": "string",
+        "source_ip": "string",
+        "timestamp": "datetime"
+      }
+    ],
+    "next_cursor": "null"
+  },
+  "GET /events/{id}": {
+    "action": "string",
+    "category": "string",
+    "description": "string",
+    "destination_ip": "null",
+    "id": "string",
+    "ingested_at": "datetime",
+    "metadata": "object",
+    "outcome": "string",
+    "raw": "null",
+    "severity": "string",
+    "source_app": "string",
+    "source_ip": "string",
+    "timestamp": "datetime"
+  },
+  "GET /rules": {
+    "items": [
+      {
+        "attack_version": "string",
+        "default_params": "object",
+        "description": "string",
+        "enabled": "boolean",
+        "key": "string",
+        "lookback_seconds": "integer",
+        "mitre": [
+          "(empty)"
+        ],
+        "mitre_unmapped_reason": "null|string",
+        "name": "string",
+        "params": "object",
+        "params_schema": "object",
+        "updated_at": "null",
+        "updated_by": "null"
+      }
+    ]
+  },
+  "GET /rules/{key}": {
+    "attack_version": "string",
+    "default_params": "object",
+    "description": "string",
+    "enabled": "boolean",
+    "key": "string",
+    "lookback_seconds": "integer",
+    "mitre": [
+      {
+        "explanation": "string",
+        "tactic": "string",
+        "tactic_id": "string",
+        "technique": "string",
+        "technique_id": "string"
+      }
+    ],
+    "mitre_unmapped_reason": "null",
+    "name": "string",
+    "params": "object",
+    "params_schema": "object",
+    "updated_at": "null",
+    "updated_by": "null"
+  },
+  "GET /sources": {
+    "items": [
+      {
+        "active_keys": "integer",
+        "allowed_apps": [
+          "string"
+        ],
+        "created_at": "datetime",
+        "created_by": "string",
+        "description": "string",
+        "id": "string",
+        "kind": "string",
+        "last_error": "null",
+        "last_error_at": "null",
+        "last_seen_at": "null",
+        "name": "string",
+        "stats": {
+          "accepted": "integer",
+          "batches": "integer",
+          "duplicates": "integer",
+          "failed": "integer",
+          "rate_limited": "integer",
+          "rejected": "integer"
+        },
+        "status": "string",
+        "updated_at": "datetime"
+      }
+    ]
+  },
+  "GET /sources/{id}": {
+    "active_keys": "integer",
+    "allowed_apps": [
+      "string"
+    ],
+    "created_at": "datetime",
+    "created_by": "string",
+    "description": "string",
+    "id": "string",
+    "keys": [
+      {
+        "created_at": "datetime",
+        "expires_at": "datetime|null",
+        "id": "string",
+        "key_prefix": "string",
+        "last_used_at": "null",
+        "name": "string",
+        "revoked": "boolean",
+        "scopes": [
+          "string"
+        ],
+        "source_id": "string"
+      }
+    ],
+    "kind": "string",
+    "last_error": "null",
+    "last_error_at": "null",
+    "last_seen_at": "null",
+    "name": "string",
+    "stats": {
+      "accepted": "integer",
+      "batches": "integer",
+      "duplicates": "integer",
+      "failed": "integer",
+      "rate_limited": "integer",
+      "rejected": "integer"
+    },
+    "status": "string",
+    "updated_at": "datetime"
+  },
+  "GET /users": {
+    "items": [
+      {
+        "created_at": "datetime",
+        "email": "string",
+        "id": "string",
+        "is_active": "boolean",
+        "last_login_at": "datetime",
+        "role": "string",
+        "username": "string"
+      }
+    ]
+  },
+  "GET /users/assignable": {
+    "items": [
+      {
+        "id": "string",
+        "role": "string",
+        "username": "string"
+      }
+    ]
+  },
+  "POST /api-keys": {
+    "api_key": "string",
+    "created_at": "datetime",
+    "expires_at": "null",
+    "id": "string",
+    "key_prefix": "string",
+    "last_used_at": "null",
+    "name": "string",
+    "revoked": "boolean",
+    "scopes": [
+      "string"
+    ],
+    "source_id": "null"
+  },
+  "POST /sources": {
+    "active_keys": "integer",
+    "allowed_apps": [
+      "string"
+    ],
+    "created_at": "datetime",
+    "created_by": "string",
+    "description": "string",
+    "id": "string",
+    "kind": "string",
+    "last_error": "null",
+    "last_error_at": "null",
+    "last_seen_at": "null",
+    "name": "string",
+    "stats": {
+      "accepted": "integer",
+      "batches": "integer",
+      "duplicates": "integer",
+      "failed": "integer",
+      "rate_limited": "integer",
+      "rejected": "integer"
+    },
+    "status": "string",
+    "updated_at": "datetime"
+  },
+  "POST /sources/{id}/keys": {
+    "api_key": "string",
+    "created_at": "datetime",
+    "expires_at": "null",
+    "id": "string",
+    "key_prefix": "string",
+    "last_used_at": "null",
+    "name": "string",
+    "revoked": "boolean",
+    "scopes": [
+      "string"
+    ],
+    "source_id": "string"
+  },
+  "POST /sources/{id}/keys/{key_id}/rotate": {
+    "api_key": "string",
+    "created_at": "datetime",
+    "expires_at": "null",
+    "id": "string",
+    "key_prefix": "string",
+    "last_used_at": "null",
+    "name": "string",
+    "revoked": "boolean",
+    "scopes": [
+      "string"
+    ],
+    "source_id": "string"
+  }
+}

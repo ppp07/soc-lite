@@ -18,6 +18,7 @@ from app.core.request_id import REQUEST_ID_HEADER, RequestContextMiddleware
 from app.db.client import create_client, ping
 from app.db.indexes import ensure_indexes
 from app.modules.api_keys.router import router as api_keys_router
+from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
 from app.modules.dashboard.router import router as dashboard_router
 from app.modules.detection.router import alerts_router, rules_router, run_router
@@ -185,6 +186,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api_v1.include_router(sources_router)
     api_v1.include_router(ingestion_router)
     api_v1.include_router(events_router)
+    api_v1.include_router(audit_router)
     api_v1.include_router(rules_router)
     api_v1.include_router(alerts_router)
     api_v1.include_router(alert_workflow_router)

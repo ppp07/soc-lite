@@ -74,7 +74,7 @@ common, not containing the username.
 | DELETE | `/users/{id}` | admin | planned (deactivate instead) |
 | GET, POST | `/api-keys` | admin | **Day 5** (key value returned **once** on create, `Cache-Control: no-store`) |
 | DELETE | `/api-keys/{id}` | admin | **Day 5** (revokes; `204`) |
-| GET, POST | `/sources` | analyst+ read / admin create | external log-source registry: identity, status, `allowed_apps`, health metrics. See [integrations](integrations.md) |
+| GET, POST | `/sources` | analyst+ read / admin create | external log-source registry: identity, status, `allowed_apps` (stored lower-case and de-duplicated, matching the event `source_app` pattern; Day 14), health metrics. See [integrations](integrations.md) |
 | GET | `/sources/{id}` | analyst+ | one source, its metrics and key prefixes (never key values) |
 | PATCH | `/sources/{id}` | admin | edit description / allow-list, enable or disable (a disabled source's keys are rejected like bad keys) |
 | POST | `/sources/{id}/keys` | admin | issue an API key bound to the source (value returned once, `no-store`) |
@@ -131,7 +131,15 @@ All other request bodies are capped at 64 KiB (`413`).
 `destination_ip`, `source_app`, `from` (inclusive), `to` (exclusive; both ISO-8601 with timezone,
 `from < to`), `sort` (`-timestamp` default, or `timestamp`), `limit` (1-200, default 50) and
 `cursor`. The response is `{items, next_cursor}`; `next_cursor` is `null` on the last page and a
-cursor is only valid with the sort order it was issued for. Planned: `user`, free-text `q`.
+cursor is only valid with the sort order it was issued for.
+
+**Day 14 filters** (all optional; ADR-0016 section 4): `method` (case-insensitive HTTP method),
+`status_code` (100-599), `status_class` (1-5, `4` = 400-499; not with `status_code`), `path` (exact),
+`path_prefix` (starts-with, an anchored range, never a pattern; not with `path`), `host`
+(case-insensitive) and `username` (exact). Rules: any of these requires `from` and a window of at most
+**7 days** (`to` defaults to now), otherwise `422`; all but `username` imply `category=web` (a different
+`category` is `422`); values are matched literally, so `.`, `*`, `$` and `|` carry no meaning; strings
+containing control characters are `422`. There is no free-text search and no total count. Planned: `user`.
 
 ### Detection rules
 
@@ -148,6 +156,8 @@ see [ADR-0015](adr/0015-nginx-collector.md).
 | GET | `/rules` | viewer |
 | GET | `/rules/{key}` | viewer |
 | PATCH | `/rules/{key}` | admin: body `{enabled?, params?}`; `params` is merged into the current values and validated against that rule's bounded model (`422` otherwise; unknown fields rejected). Audited as `rule.enable` / `rule.disable` / `rule.params_update` |
+
+Every rule in `GET /rules` and `GET /rules/{key}` also carries `params_schema` (Day 14): the JSON Schema of `params`, generated from the rule's own validated model, so a form can show the real bounds. It is informational: cross-field rules (for example that severity tiers must increase) and unknown-field rejection remain server-side, and `PATCH` still validates everything.
 | POST | `/detection/run` | admin: evaluate all enabled rules now and record alerts; returns counts (`alerts_created`, `alerts_updated`, `alerts_unchanged`, `alerts_suppressed`, `rule_errors`, `detection_errors`, `scans_truncated`, `rules_skipped_incomplete_history`, ...); success and failure are both audited as `detection.run`, and a run with `rule_errors` or `detection_errors` is audited as a failure (with those counts in the details); `409` if a run is already in progress (the lock is process-local, see [day11-reliability.md](day11-reliability.md)). Takes no action beyond writing alerts |
 
 A rule is returned with `enabled`, `params`, `default_params`, `lookback_seconds`, its `mitre`
@@ -287,7 +297,7 @@ Disabled unless `SOC_ENV=development` **and** the user is admin.
 
 | Method | Path | Auth |
 |---|---|---|
-| GET | `/audit` | admin (filters: actor, action, outcome, time). **Not built** (planned, Day 14): audit records are written but there is no read API |
+| GET | `/audit` | admin only (`403` for everyone else, itself audited as `authz.denied`). **Day 14**, read-only: no other method exists. Filters (all optional, unknown parameters `422`): `actor_id` (24-hex id or `system`), `action`, `outcome` (`success`, `failure`, `denied`), `target_type`, `target_id`, `ip`, `request_id`, `from` (inclusive) and `to` (exclusive, ISO-8601 with timezone), `sort` (`-ts` default, or `ts`), `limit` (1-200, default 50), `cursor`. Matched by equality only: no free text, no patterns. Response `{items, next_cursor}`; each item has exactly `id`, `ts`, `actor_id`, `actor_role`, `action`, `outcome`, `target_type`, `target_id`, `ip`, `request_id`, `details`. `details` is sanitized again on read (sensitive-looking keys removed at every depth, strings and nesting bounded). A query without a `cursor` is recorded as `audit.read` (filters used and the number of rows returned, never the rows); later pages of it are not. See [ADR-0016](adr/0016-operator-visibility.md) |
 
 ### Realtime
 

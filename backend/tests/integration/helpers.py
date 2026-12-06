@@ -39,6 +39,11 @@ class Seeder:
         with MongoClient[dict[str, Any]](self._uri) as client:
             return list(client[self._db].audit_logs.find(query))
 
+    def insert_audit(self, records: list[dict[str, Any]]) -> None:
+        """Insert audit records exactly as given (explicit ``ts``): legacy, odd or bulk data."""
+        with MongoClient[dict[str, Any]](self._uri) as client:
+            client[self._db].audit_logs.insert_many(records)
+
     def raw_alert(self, alert_id: str) -> dict[str, Any]:
         from bson import ObjectId
 

@@ -62,7 +62,11 @@ erDiagram
 | `source_key_id` | ObjectId | API key that submitted it (server-set) |
 | `fingerprint` | string? | optional idempotency key |
 
-  Indexes: `ts_id` (`timestamp` ↓, `_id` ↓), `sev_ts`, `cat_ts`, `srcip_ts`, `app_ts`, unique
+  Indexes: `ts_id` (`timestamp` ↓, `_id` ↓), `sev_ts`, `cat_ts`, `srcip_ts`, `app_ts`; Day 14 (operator filters,
+  measured in [day14-operator-visibility.md](day14-operator-visibility.md)): `web_status_ts_id`
+  (`metadata.status_code`, `timestamp` ↓, `_id` ↓) and `web_path_ts_id` (`metadata.path`, ...), both
+  partial on `category: "web"`, and `username_ts_id` (`metadata.username`, ...) partial on the field
+  existing; unique
   partial `dedupe` (`source_key_id`, `fingerprint`), TTL `ttl_ingested_at` (created, retuned with `collMod` or dropped at startup to match `SOC_EVENT_RETENTION_DAYS`). The events API never
   returns `_id`, `severity_rank`, `source_key_id` or `fingerprint`.
 - Implemented on Day 6 (differs from the design tables below; see
@@ -328,8 +332,11 @@ Indexes: unique `{name, version}`.
 | `ip`, `user_agent`, `request_id` | string | |
 | `details` | object | sanitized; never contains secrets |
 
-Indexes: `ts` desc; `{actor_id, ts}`; `{action, ts}`. The application exposes no update
-or delete operations for this collection.
+Indexes: `ts` desc; `{actor_id, ts}`; `{action, ts}`; Day 14 (keyset pagination over `(ts, _id)` and
+the lookups that would otherwise scan the whole collection): `ts_id`, `actor_ts_id`, `action_ts_id`,
+`target_ts_id` (`target_id`, `ts`, `_id`), `ip_ts_id`, `request_id`. The first three older indexes are
+now redundant with the `_id` versions and can be dropped in a later cleanup. The application exposes
+no update or delete operations for this collection; the only read path is `GET /audit` (admin). Every query started without a cursor adds one `audit.read` record (filters and row count only), so the collection grows with use and still has no retention or TTL (an owner decision, see ADR-0016).
 
 
 ## Added on Day 8

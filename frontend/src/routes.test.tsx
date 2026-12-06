@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
+import { serveEvents } from './test/eventFixtures'
 import { renderSignedIn as renderApp } from './test/renderApp'
 import { NAV_ITEMS, ROUTES, formatDocumentTitle } from './routes'
 
@@ -49,6 +50,20 @@ describe('routes', () => {
     })
   })
 
+  it('keeps focus where it is when only the query string changes', async () => {
+    serveEvents()
+    const { router } = renderApp('/events')
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Events' })
+    const field = await screen.findByLabelText('Path')
+    field.focus()
+    await router.navigate('/events?class=4')
+    await waitFor(() => {
+      expect(router.state.location.search).toBe('?class=4')
+    })
+    expect(heading).not.toHaveFocus()
+    expect(field).toHaveFocus()
+  })
+
   it('keeps browser history working (back and forward)', async () => {
     const user = userEvent.setup()
     const { router } = renderApp('/dashboard')
@@ -67,7 +82,7 @@ describe('routes', () => {
   it('every nav item has a unique path and a planned-day note', () => {
     const paths = NAV_ITEMS.map((i) => i.path)
     expect(new Set(paths).size).toBe(paths.length)
-    expect(Object.keys(ROUTES)).toHaveLength(9)
+    expect(Object.keys(ROUTES)).toHaveLength(10)
     for (const item of NAV_ITEMS) expect(item.planned).toMatch(/Day/)
   })
 })

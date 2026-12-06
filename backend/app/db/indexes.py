@@ -45,6 +45,25 @@ def index_definitions(_settings: Settings) -> dict[str, list[IndexModel]]:
             unique=True,
             partialFilterExpression={"fingerprint": {"$type": "string"}},
         ),
+        # Day 14 (ADR-0016): the operator Events filters. Each ends in (timestamp, _id) so the
+        # keyset sort is served by the index. The web ones are partial on category=web, which the
+        # API always adds when it filters on status or path, so the planner can always use them
+        # and authentication events pay nothing. Measured on 300k events (docs/day14-...md).
+        IndexModel(
+            [("metadata.status_code", ASCENDING), ("timestamp", DESCENDING), ("_id", DESCENDING)],
+            name="web_status_ts_id",
+            partialFilterExpression={"category": "web"},
+        ),
+        IndexModel(
+            [("metadata.path", ASCENDING), ("timestamp", DESCENDING), ("_id", DESCENDING)],
+            name="web_path_ts_id",
+            partialFilterExpression={"category": "web"},
+        ),
+        IndexModel(
+            [("metadata.username", ASCENDING), ("timestamp", DESCENDING), ("_id", DESCENDING)],
+            name="username_ts_id",
+            partialFilterExpression={"metadata.username": {"$exists": True}},
+        ),
     ]
     return {
         USERS: [
@@ -137,6 +156,27 @@ def index_definitions(_settings: Settings) -> dict[str, list[IndexModel]]:
             IndexModel([("ts", DESCENDING)], name="ts"),
             IndexModel([("actor_id", ASCENDING), ("ts", DESCENDING)], name="actor_ts"),
             IndexModel([("action", ASCENDING), ("ts", DESCENDING)], name="action_ts"),
+            # Keyset pagination over (ts, _id) (Day 14, ADR-0016): the sort of every audit query.
+            # The three above do not end in _id, so a filtered page would sort in memory.
+            IndexModel([("ts", DESCENDING), ("_id", DESCENDING)], name="ts_id"),
+            IndexModel(
+                [("actor_id", ASCENDING), ("ts", DESCENDING), ("_id", DESCENDING)],
+                name="actor_ts_id",
+            ),
+            IndexModel(
+                [("action", ASCENDING), ("ts", DESCENDING), ("_id", DESCENDING)],
+                name="action_ts_id",
+            ),
+            # Lookups that otherwise scan the whole (unbounded, append-only) collection: follow
+            # one request id, one target's history, one client address. Measured, Day 14.
+            IndexModel(
+                [("target_id", ASCENDING), ("ts", DESCENDING), ("_id", DESCENDING)],
+                name="target_ts_id",
+            ),
+            IndexModel(
+                [("ip", ASCENDING), ("ts", DESCENDING), ("_id", DESCENDING)], name="ip_ts_id"
+            ),
+            IndexModel([("request_id", ASCENDING)], name="request_id"),
         ],
     }
 

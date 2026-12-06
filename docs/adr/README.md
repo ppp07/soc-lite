@@ -20,7 +20,8 @@ the old one.
 | [0012](0012-realtime-sse-invalidation.md) | Realtime via polling plus SSE invalidation | Accepted |
 | [0013](0013-long-horizon-authentication-rules.md) | Long-horizon authentication rules (slow, spray, distributed); ship disabled | Accepted (experimental) |
 | [0014](0014-linux-collector.md) | Linux authentication log collector | Accepted, implemented Day 12 |
-| [0015](0015-nginx-collector.md) | Nginx access and error log collection | Accepted (Day 13, in progress) |
+| [0015](0015-nginx-collector.md) | Nginx access and error log collection | Accepted, implemented Day 13 |
+| [0016](0016-operator-visibility.md) | Operator visibility: audit read API, event filters, operator UI and secret handling | Accepted (Day 14) |
 
 ## Template
 

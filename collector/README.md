@@ -4,7 +4,7 @@ Log collector for SOC-Lite. A separate process that reads Linux authentication l
 (`/var/log/auth.log` or `/var/log/secure`: sshd, sudo and PAM records) and, from Day 13, Nginx access
 and error logs, and sends normalized events to `POST /api/v1/ingest/events`. Standard library only. Design: `docs/adr/0014-linux-collector.md` (authentication) and `docs/adr/0015-nginx-collector.md` (Nginx).
 
-**Status: Day 12 (merged) and Day 13 (Nginx, Stages 0-6) complete; the Day 13 PR is open.** Configuration, credentials, timestamps, parsers,
+**Status: Day 12 (merged) and Day 13 (Nginx, Stages 0-6) complete and merged (#40).** Configuration, credentials, timestamps, parsers,
 event mapping, the tailer with crash-safe checkpoints, the HTTP sender with retries and metrics, the
 `run`, `status` and `check-config --check-sources` commands, a Docker lab that validated it against
 real sshd/sudo/su/PAM on Ubuntu 24.04, Rocky Linux 9 and 8, and a CI job. Results and known gaps:

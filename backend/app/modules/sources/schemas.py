@@ -9,15 +9,37 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+)
 
 from app.modules.api_keys.schemas import MAX_ROTATION_GRACE_HOURS, ApiKeyPublic
 
 SourceName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9._-]{1,62}$")]
 Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+
+
+def _lower(value: object) -> object:
+    return value.strip().lower() if isinstance(value, str) else value
+
+
+def _unique(values: list[str]) -> list[str]:
+    return list(dict.fromkeys(values))
+
+
+# The same lower-case pattern as ``EventIn.source_app``, which is lower-cased on ingest. A looser
+# pattern let an operator store "Nginx", which no event could ever match (Day 14, Stage 1).
 AppName = Annotated[
-    str, StringConstraints(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+    str,
+    BeforeValidator(_lower),
+    StringConstraints(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$"),
 ]
+AllowedApps = Annotated[list[AppName], AfterValidator(_unique), Field(max_length=50)]
 
 
 class SourceKind(StrEnum):
@@ -40,7 +62,7 @@ class SourceCreate(BaseModel):
     kind: SourceKind = SourceKind.GENERIC_HTTP
     description: Description = ""
     # When set, events whose source_app is not listed are rejected for this source.
-    allowed_apps: list[AppName] = Field(default_factory=list, max_length=50)
+    allowed_apps: AllowedApps = Field(default_factory=list)
 
 
 class SourceUpdate(BaseModel):
@@ -48,7 +70,7 @@ class SourceUpdate(BaseModel):
 
     description: Description | None = None
     status: SourceStatus | None = None
-    allowed_apps: list[AppName] | None = Field(default=None, max_length=50)
+    allowed_apps: AllowedApps | None = None
 
 
 class SourceStats(BaseModel):
