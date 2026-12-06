@@ -20,8 +20,10 @@ const linkActive =
  * still puts them behind RequireAdmin and the API enforces roles on every request.
  */
 export function SidebarNav({ onNavigate }: SidebarNavProps) {
-  const { isAdmin } = useAuth()
-  const items = NAV_ITEMS.filter((item) => isAdmin || !('adminArea' in item))
+  const { isAdmin, canWrite } = useAuth()
+  const items = NAV_ITEMS.filter(
+    (item) => (isAdmin || !('adminArea' in item)) && (canWrite || !('analystArea' in item)),
+  )
   return (
     <nav aria-label="Primary" className="flex flex-col gap-6">
       {NAV_GROUPS.filter((group) => items.some((item) => item.group === group)).map((group) => (
@@ -47,9 +49,9 @@ export function SidebarNav({ onNavigate }: SidebarNavProps) {
                   >
                     <item.icon className="size-[1.125rem] shrink-0" aria-hidden="true" />
                     <span>{item.title}</span>
-                    {'adminArea' in item ? (
+                    {'adminArea' in item || 'analystArea' in item ? (
                       <span className="ml-auto rounded-sm border border-border-strong px-1.5 py-0.5 type-overline text-text-subtle">
-                        Admin
+                        {'adminArea' in item ? 'Admin' : 'Analyst'}
                       </span>
                     ) : null}
                   </NavLink>

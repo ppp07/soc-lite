@@ -45,10 +45,32 @@ export const queryKeys = {
     liveDetail: (id: string) => ['incidents', 'live', 'detail', id] as const,
     liveTimeline: (id: string) => ['incidents', 'live', 'timeline', id] as const,
   },
+  events: {
+    all: () => ['events'] as const,
+    list: (params: object) => ['events', 'list', params] as const,
+    detail: (id: string) => ['events', 'detail', id] as const,
+  },
+  rules: {
+    all: () => ['rules'] as const,
+    list: () => ['rules', 'list'] as const,
+  },
+  audit: {
+    list: (params: object) => ['audit', 'list', params] as const,
+  },
   ml: {
     status: () => ['ml', 'status'] as const,
   },
+  sources: {
+    all: () => ['sources'] as const,
+    list: () => ['sources', 'list'] as const,
+    detail: (id: string) => ['sources', 'detail', id] as const,
+  },
+  apiKeys: {
+    list: () => ['api-keys', 'list'] as const,
+  },
   users: {
+    all: () => ['users'] as const,
+    list: () => ['users', 'list'] as const,
     assignable: () => ['users', 'assignable'] as const,
   },
 } as const

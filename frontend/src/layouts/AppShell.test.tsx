@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import RootErrorPage from '../pages/RootErrorPage'
 import RouteErrorPage from '../pages/RouteErrorPage'
 import { NAV_GROUPS, NAV_ITEMS } from '../routes'
+import { serveAudit } from '../test/auditFixtures'
 import { DESKTOP, MOBILE, renderSignedIn as renderApp } from '../test/renderApp'
 import { setViewportWidth } from '../test/shims'
 import AppShell from './AppShell'
@@ -65,6 +66,7 @@ describe('AppShell: desktop', () => {
   })
 
   it('labels Audit and Administration as admin areas', async () => {
+    serveAudit()
     renderApp('/audit', { width: DESKTOP })
     await screen.findByRole('heading', { level: 1, name: 'Audit' })
     const nav = screen.getByRole('navigation', { name: 'Primary' })
@@ -72,7 +74,6 @@ describe('AppShell: desktop', () => {
       expect(within(nav).getByRole('link', { name })).toHaveTextContent('Admin')
     }
     expect(within(nav).getByRole('link', { name: /^Alerts/ })).not.toHaveTextContent('Admin')
-    expect(screen.getByText('Visible to administrators only.')).toBeVisible()
   })
 
   it('has no menu button or dialog on desktop', async () => {

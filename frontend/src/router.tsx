@@ -3,6 +3,7 @@ import { Navigate, createBrowserRouter, type RouteObject } from 'react-router'
 
 import AppShell from './layouts/AppShell'
 import { RequireAdmin } from './features/auth/RequireAdmin'
+import { RequireAnalyst } from './features/auth/RequireAnalyst'
 import { RequireAuth } from './features/auth/RequireAuth'
 import NotFoundPage from './pages/NotFoundPage'
 import RootErrorPage from './pages/RootErrorPage'
@@ -24,14 +25,17 @@ const pages: Record<RouteKey, ReturnType<typeof lazy>> = {
   rules: lazy(() => import('./features/rules/RulesPage')),
   response: lazy(() => import('./features/response/ResponsePage')),
   ml: lazy(() => import('./features/ml/MlPage')),
+  sources: lazy(() => import('./features/sources/SourcesPage')),
   audit: lazy(() => import('./features/audit/AuditPage')),
   admin: lazy(() => import('./features/admin/AdminPage')),
 }
 
 const allKeys = Object.keys(ROUTES) as RouteKey[]
 const isAdminArea = (key: RouteKey): boolean => 'adminArea' in ROUTES[key]
+const isAnalystArea = (key: RouteKey): boolean => 'analystArea' in ROUTES[key]
 const adminKeys = allKeys.filter(isAdminArea)
-const protectedKeys = allKeys.filter((key) => !isAdminArea(key))
+const analystKeys = allKeys.filter(isAnalystArea)
+const protectedKeys = allKeys.filter((key) => !isAdminArea(key) && !isAnalystArea(key))
 
 export const appRoutes: RouteObject[] = [
   {
@@ -58,6 +62,13 @@ export const appRoutes: RouteObject[] = [
               // Detail pages hang off their list page; nav highlighting follows the prefix.
               { path: 'alerts/:alertId', element: <detailPages.alert /> },
               { path: 'incidents/:incidentId', element: <detailPages.incident /> },
+              {
+                element: <RequireAnalyst />,
+                children: analystKeys.map((key) => {
+                  const Page = pages[key]
+                  return { path: ROUTES[key].path.slice(1), element: <Page /> }
+                }),
+              },
               {
                 element: <RequireAdmin />,
                 children: adminKeys.map((key) => {

@@ -3,15 +3,17 @@ import { z } from 'zod'
 /**
  * PROVISIONAL CONTRACTS
  *
- * The backend does not implement alerts, incidents or dashboard endpoints yet. The schemas in
- * this folder are the frontend's proposal, derived from docs/api.md and docs/database-schema.md,
- * and will be reconciled with the real OpenAPI spec when those endpoints land (Days 19-24).
+ * Some schemas in this folder (dashboard) are still the frontend's proposal, derived from
+ * docs/api.md and docs/database-schema.md; events and rules follow the implemented API.
  * Field names are snake_case and timestamps are ISO-8601 UTC, per docs/api.md.
  */
 
 export const isoDateTime = z.iso.datetime()
 
-/** Alert severities as stored (docs/database-schema.md). `info` exists only in the UI vocabulary. */
+/**
+ * Alert severities (four values; alerts are never `info`). Events have a separate five-value
+ * schema that includes `info` (`events.ts`), so this one is deliberately not shared with them.
+ */
 export const severitySchema = z.enum(['critical', 'high', 'medium', 'low'])
 export type AlertSeverity = z.infer<typeof severitySchema>
 

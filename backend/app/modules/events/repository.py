@@ -38,8 +38,37 @@ class EventFilter:
     source_ip: str | None = None
     destination_ip: str | None = None
     source_app: str | None = None
+    # metadata filters: exact values, or an anchored prefix; never a pattern
+    method: str | None = None
+    status_code: int | None = None
+    status_class: int | None = None  # 1..5: [class*100, class*100+100)
+    path: str | None = None
+    path_prefix: str | None = None
+    host: str | None = None
+    username: str | None = None
     start: datetime | None = None  # inclusive
     end: datetime | None = None  # exclusive
+
+
+def prefix_upper_bound(prefix: str) -> str:
+    """Smallest string greater than every string that starts with ``prefix``.
+
+    ``[prefix, bound)`` is then exactly "starts with prefix" as a range, so a prefix search
+    needs no ``$regex``. Raises ``ValueError`` when no bound exists (a prefix made only of the
+    highest code point, which no stored path contains).
+    """
+    chars = list(prefix)
+    while chars:
+        code = ord(chars[-1])
+        if code < 0x10FFFF:
+            nxt = code + 1
+            if 0xD800 <= nxt <= 0xDFFF:  # surrogates are not encodable; skip past them
+                nxt = 0xE000
+            chars[-1] = chr(nxt)
+            return "".join(chars)
+        chars.pop()
+    msg = "prefix has no upper bound"
+    raise ValueError(msg)
 
 
 def build_query(flt: EventFilter) -> dict[str, Any]:
@@ -65,6 +94,25 @@ def build_query(flt: EventFilter) -> dict[str, Any]:
     ):
         if plain is not None:
             query[field] = plain
+    for field, exact in (
+        ("metadata.method", flt.method),
+        ("metadata.status_code", flt.status_code),
+        ("metadata.path", flt.path),
+        ("metadata.host", flt.host),
+        ("metadata.username", flt.username),
+    ):
+        if exact is not None:
+            query[field] = exact
+    if flt.status_class is not None:
+        query["metadata.status_code"] = {
+            "$gte": flt.status_class * 100,
+            "$lt": flt.status_class * 100 + 100,
+        }
+    if flt.path_prefix is not None:
+        query["metadata.path"] = {
+            "$gte": flt.path_prefix,
+            "$lt": prefix_upper_bound(flt.path_prefix),
+        }
     window: dict[str, datetime] = {}
     if flt.start is not None:
         window["$gte"] = flt.start

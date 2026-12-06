@@ -12,17 +12,22 @@ interface PageHeaderProps {
 /**
  * Page heading. Also owns two route-level accessibility behaviours:
  *  - the document title follows the heading;
- *  - after a client-side navigation, focus moves to the <h1> so keyboard and screen-reader
- *    users start at the new page. The first load is left alone (location key "default").
+ *  - after a client-side navigation to another page, focus moves to the <h1> so keyboard and
+ *    screen-reader users start at the new page. The first load is left alone (location key
+ *    "default"), and so are changes of the query string alone (filters, pagination, an open
+ *    drawer): those happen under the user's own hands and must not pull focus away.
  */
 export function PageHeader({ title, description, eyebrow }: PageHeaderProps) {
   useDocumentTitle(title)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const { key } = useLocation()
 
+  // On mount only: every page mounts its own header, so this runs when the page changes, not when
+  // the query string does.
   useEffect(() => {
     if (key !== 'default') headingRef.current?.focus()
-  }, [key])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberately not re-run on `key`
+  }, [])
 
   return (
     <div className="mb-section">

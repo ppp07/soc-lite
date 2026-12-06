@@ -13,6 +13,7 @@ import { PageHeader } from '../../components/PageHeader'
 import { formatNumber, formatUtcDateTime } from '../../lib/format'
 import { ROUTES } from '../../routes'
 import { useAuth } from '../auth/useAuth'
+import { IpEventsLink } from '../events/EventLinks'
 import { useCreateIncident } from '../incidents/queries'
 import { FilterBar } from '../workflow/FilterBar'
 import { ListState } from '../workflow/ListState'
@@ -156,7 +157,14 @@ function AlertsList() {
                           </p>
                         </Td>
                         <Td mono className="whitespace-nowrap">
-                          {a.entities.ips[0] ?? a.entities.users[0] ?? '—'}
+                          {a.entities.ips[0] ? (
+                            <IpEventsLink
+                              ip={a.entities.ips[0]}
+                              window={{ from: a.first_seen, to: a.last_seen }}
+                            />
+                          ) : (
+                            (a.entities.users[0] ?? '—')
+                          )}
                         </Td>
                         <Td>
                           <StatusBadge status={a.status} />

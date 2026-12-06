@@ -14,6 +14,7 @@ import { PageHeader } from '../../components/PageHeader'
 import { formatNumber, formatUtcLongDateTime } from '../../lib/format'
 import { ROUTES } from '../../routes'
 import { useAuth } from '../auth/useAuth'
+import { EventLink, IpEventsLink } from '../events/EventLinks'
 import { HistorySection } from '../workflow/HistorySection'
 import { RESOLUTION_REASON_LABEL } from '../workflow/meta'
 import { AlertActions } from './AlertActions'
@@ -109,7 +110,21 @@ function AlertBody({ alert }: { alert: AlertDetail }) {
                   : 'Not yet'}
               </Item>
               <Item label="Source addresses">
-                <span className="type-data">{alert.entities.ips.join(', ') || '—'}</span>
+                {alert.entities.ips.length === 0 ? (
+                  '—'
+                ) : (
+                  <span className="type-data">
+                    {alert.entities.ips.map((ip, i) => (
+                      <span key={ip}>
+                        {i > 0 ? ', ' : ''}
+                        <IpEventsLink
+                          ip={ip}
+                          window={{ from: alert.first_seen, to: alert.last_seen }}
+                        />
+                      </span>
+                    ))}
+                  </span>
+                )}
               </Item>
               <Item label="Users">
                 <span className="type-data">{alert.entities.users.join(', ') || '—'}</span>
@@ -184,9 +199,20 @@ function AlertBody({ alert }: { alert: AlertDetail }) {
                       <Td className="whitespace-nowrap">
                         {e.action} <span className="text-text-subtle">({e.outcome})</span>
                       </Td>
-                      <Td mono>{e.source_ip ?? '—'}</Td>
+                      <Td mono>
+                        {e.source_ip ? (
+                          <IpEventsLink
+                            ip={e.source_ip}
+                            window={{ from: alert.first_seen, to: alert.last_seen }}
+                          />
+                        ) : (
+                          '—'
+                        )}
+                      </Td>
                       <Td>{e.source_app ?? '—'}</Td>
-                      <Td className="min-w-56">{e.description}</Td>
+                      <Td className="min-w-56">
+                        <EventLink id={e.id}>{e.description}</EventLink>
+                      </Td>
                     </Tr>
                   ))}
                 </tbody>

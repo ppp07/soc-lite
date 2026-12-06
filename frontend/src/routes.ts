@@ -4,6 +4,7 @@ import {
   BrainCircuit,
   ClipboardList,
   LayoutDashboard,
+  Server,
   ShieldAlert,
   SlidersHorizontal,
   UsersRound,
@@ -27,6 +28,8 @@ export interface RouteMeta {
   readonly group: NavGroup
   /** Administrative area: the router puts it behind the admin-only guard (the API enforces it too). */
   readonly adminArea?: true
+  /** Analyst-and-above area (the API refuses viewers): behind the analyst guard, hidden from viewers. */
+  readonly analystArea?: true
 }
 
 /** Single source of truth for navigation, placeholder pages and the router. */
@@ -59,7 +62,7 @@ export const ROUTES = {
     path: '/events',
     title: 'Events',
     summary: 'Search normalized security events.',
-    planned: 'Event search is planned for Day 14.',
+    planned: 'Event search shipped on Day 14.',
     icon: Activity,
     group: 'Monitor',
   },
@@ -67,7 +70,7 @@ export const ROUTES = {
     path: '/rules',
     title: 'Rules',
     summary: 'Detection rules and their MITRE ATT&CK mapping.',
-    planned: 'Detection rules arrive with the detection engine (Days 15–18).',
+    planned: 'Rule management shipped on Day 14.',
     icon: SlidersHorizontal,
     group: 'Respond',
   },
@@ -87,11 +90,20 @@ export const ROUTES = {
     icon: BrainCircuit,
     group: 'Respond',
   },
+  sources: {
+    path: '/sources',
+    title: 'Sources',
+    summary: 'Log sources, their allowed applications, health and API keys.',
+    planned: 'Source management shipped on Day 14.',
+    icon: Server,
+    group: 'Govern',
+    analystArea: true,
+  },
   audit: {
     path: '/audit',
     title: 'Audit',
     summary: 'Append-only record of security-relevant actions.',
-    planned: 'The audit log view is planned for Day 29.',
+    planned: 'The audit log view shipped on Day 14.',
     icon: ClipboardList,
     group: 'Govern',
     adminArea: true,
