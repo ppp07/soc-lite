@@ -171,6 +171,10 @@ class RuleOut(BaseModel):
     enabled: bool
     params: dict[str, Any]
     default_params: dict[str, Any]
+    # JSON Schema of ``params`` generated from the rule's own pydantic model, so a form can show
+    # the real bounds without copying them. Informational: the server still validates every
+    # update (Day 14, ADR-0016 section 5).
+    params_schema: dict[str, Any] = Field(default_factory=dict)
     lookback_seconds: int
     mitre: list[MitreMapping]
     mitre_unmapped_reason: str | None = None

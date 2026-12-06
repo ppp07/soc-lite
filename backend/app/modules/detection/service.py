@@ -135,6 +135,7 @@ class RulesService:
             enabled=eff.enabled,
             params=eff.params.model_dump(mode="json"),
             default_params=rule.default_params().model_dump(mode="json"),
+            params_schema=rule.params_model.model_json_schema(),
             lookback_seconds=int(rule.lookback(eff.params).total_seconds()),
             mitre=list(mitre_for(rule.key)),
             mitre_unmapped_reason=unmapped_reason(rule.key),

@@ -1,0 +1,1566 @@
+{
+  "items": [
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 5,
+              "severity": "low"
+            },
+            {
+              "min_count": 10,
+              "severity": "medium"
+            }
+          ]
+        },
+        "window_seconds": 300
+      },
+      "description": "Several failed authentication events from one source IP within a short window. Low-volume signal that is often a mistyped password; sustained volume escalates to auth.brute_force.",
+      "enabled": true,
+      "key": "auth.repeated_failed_login",
+      "lookback_seconds": 300,
+      "mitre": [],
+      "mitre_unmapped_reason": "A handful of failures is usually a mistyped password; on its own it does not evidence a technique. Sustained volume is covered by auth.brute_force (T1110).",
+      "name": "Repeated failed logins",
+      "params": {
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 5,
+              "severity": "low"
+            },
+            {
+              "min_count": 10,
+              "severity": "medium"
+            }
+          ]
+        },
+        "window_seconds": 300
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          },
+          "SeverityPolicy": {
+            "additionalProperties": false,
+            "description": "Tiers must be strictly increasing in both ``min_count`` and severity.",
+            "properties": {
+              "tiers": {
+                "items": {
+                  "$ref": "#/$defs/SeverityTier"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "title": "Tiers",
+                "type": "array"
+              }
+            },
+            "required": ["tiers"],
+            "title": "SeverityPolicy",
+            "type": "object"
+          },
+          "SeverityTier": {
+            "additionalProperties": false,
+            "properties": {
+              "min_count": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "title": "Min Count",
+                "type": "integer"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              }
+            },
+            "required": ["min_count", "severity"],
+            "title": "SeverityTier",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "severity": {
+            "$ref": "#/$defs/SeverityPolicy"
+          },
+          "window_seconds": {
+            "default": 300,
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Window Seconds",
+            "type": "integer"
+          }
+        },
+        "required": ["severity"],
+        "title": "FailedAuthParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 20,
+              "severity": "high"
+            },
+            {
+              "min_count": 100,
+              "severity": "critical"
+            }
+          ]
+        },
+        "window_seconds": 300
+      },
+      "description": "A high volume of failed authentication events from one source IP within a short window, consistent with automated credential guessing.",
+      "enabled": true,
+      "key": "auth.brute_force",
+      "lookback_seconds": 300,
+      "mitre": [
+        {
+          "explanation": "A high rate of failed authentications from one source is consistent with systematic guessing of credentials. The events do not show which sub-technique (guessing, spraying, stuffing) is in use, so the parent technique is used.",
+          "tactic": "Credential Access",
+          "tactic_id": "TA0006",
+          "technique": "Brute Force",
+          "technique_id": "T1110"
+        }
+      ],
+      "mitre_unmapped_reason": null,
+      "name": "Potential brute-force attack",
+      "params": {
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 20,
+              "severity": "high"
+            },
+            {
+              "min_count": 100,
+              "severity": "critical"
+            }
+          ]
+        },
+        "window_seconds": 300
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          },
+          "SeverityPolicy": {
+            "additionalProperties": false,
+            "description": "Tiers must be strictly increasing in both ``min_count`` and severity.",
+            "properties": {
+              "tiers": {
+                "items": {
+                  "$ref": "#/$defs/SeverityTier"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "title": "Tiers",
+                "type": "array"
+              }
+            },
+            "required": ["tiers"],
+            "title": "SeverityPolicy",
+            "type": "object"
+          },
+          "SeverityTier": {
+            "additionalProperties": false,
+            "properties": {
+              "min_count": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "title": "Min Count",
+                "type": "integer"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              }
+            },
+            "required": ["min_count", "severity"],
+            "title": "SeverityTier",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "severity": {
+            "$ref": "#/$defs/SeverityPolicy"
+          },
+          "window_seconds": {
+            "default": 300,
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Window Seconds",
+            "type": "integer"
+          }
+        },
+        "required": ["severity"],
+        "title": "FailedAuthParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "require_same_username": false,
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 10,
+              "severity": "high"
+            },
+            {
+              "min_count": 30,
+              "severity": "critical"
+            }
+          ]
+        },
+        "window_seconds": 600
+      },
+      "description": "A successful authentication from a source IP shortly after a burst of failures from the same IP: the pattern of a guessing attempt that succeeded.",
+      "enabled": true,
+      "key": "auth.success_after_failures",
+      "lookback_seconds": 1200,
+      "mitre": [
+        {
+          "explanation": "A burst of failures from a source followed by a success may be a guessing attempt that worked.",
+          "tactic": "Credential Access",
+          "tactic_id": "TA0006",
+          "technique": "Brute Force",
+          "technique_id": "T1110"
+        },
+        {
+          "explanation": "If the success was an attacker, the credentials are now being used as a valid account.",
+          "tactic": "Initial Access",
+          "tactic_id": "TA0001",
+          "technique": "Valid Accounts",
+          "technique_id": "T1078"
+        }
+      ],
+      "mitre_unmapped_reason": null,
+      "name": "Successful login after repeated failures",
+      "params": {
+        "require_same_username": false,
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 10,
+              "severity": "high"
+            },
+            {
+              "min_count": 30,
+              "severity": "critical"
+            }
+          ]
+        },
+        "window_seconds": 600
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          },
+          "SeverityPolicy": {
+            "additionalProperties": false,
+            "description": "Tiers must be strictly increasing in both ``min_count`` and severity.",
+            "properties": {
+              "tiers": {
+                "items": {
+                  "$ref": "#/$defs/SeverityTier"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "title": "Tiers",
+                "type": "array"
+              }
+            },
+            "required": ["tiers"],
+            "title": "SeverityPolicy",
+            "type": "object"
+          },
+          "SeverityTier": {
+            "additionalProperties": false,
+            "properties": {
+              "min_count": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "title": "Min Count",
+                "type": "integer"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              }
+            },
+            "required": ["min_count", "severity"],
+            "title": "SeverityTier",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "require_same_username": {
+            "default": false,
+            "description": "Only alert when the success uses a username that also failed (needs metadata.username; events without one never satisfy this).",
+            "title": "Require Same Username",
+            "type": "boolean"
+          },
+          "severity": {
+            "$ref": "#/$defs/SeverityPolicy"
+          },
+          "window_seconds": {
+            "default": 600,
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Window Seconds",
+            "type": "integer"
+          }
+        },
+        "required": ["severity"],
+        "title": "SuccessAfterFailuresParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 3,
+              "severity": "medium"
+            },
+            {
+              "min_count": 6,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 3600
+      },
+      "description": "One account authenticated successfully from several distinct source IPs within a window. Can be benign (VPN, mobile network, NAT pools): tune the thresholds.",
+      "enabled": true,
+      "key": "auth.multiple_source_ips",
+      "lookback_seconds": 3600,
+      "mitre": [
+        {
+          "explanation": "One account authenticating from many sources at once can indicate shared or stolen credentials being used. It can also be benign (VPN, mobile, NAT).",
+          "tactic": "Initial Access",
+          "tactic_id": "TA0001",
+          "technique": "Valid Accounts",
+          "technique_id": "T1078"
+        }
+      ],
+      "mitre_unmapped_reason": null,
+      "name": "Logins from multiple source IPs",
+      "params": {
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 3,
+              "severity": "medium"
+            },
+            {
+              "min_count": 6,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 3600
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          },
+          "SeverityPolicy": {
+            "additionalProperties": false,
+            "description": "Tiers must be strictly increasing in both ``min_count`` and severity.",
+            "properties": {
+              "tiers": {
+                "items": {
+                  "$ref": "#/$defs/SeverityTier"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "title": "Tiers",
+                "type": "array"
+              }
+            },
+            "required": ["tiers"],
+            "title": "SeverityPolicy",
+            "type": "object"
+          },
+          "SeverityTier": {
+            "additionalProperties": false,
+            "properties": {
+              "min_count": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "title": "Min Count",
+                "type": "integer"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              }
+            },
+            "required": ["min_count", "severity"],
+            "title": "SeverityTier",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "severity": {
+            "$ref": "#/$defs/SeverityPolicy"
+          },
+          "window_seconds": {
+            "default": 3600,
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Window Seconds",
+            "type": "integer"
+          }
+        },
+        "required": ["severity"],
+        "title": "MultipleSourceIpsParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "baseline_days": 7,
+        "min_baseline_logins": 5,
+        "severity": "low",
+        "window_seconds": 3600
+      },
+      "description": "A successful login for an established account (enough prior logins in the baseline period) from a source IP never seen for that account in the baseline period. Baselines come from stored events only; no GeoIP or reputation data is used.",
+      "enabled": true,
+      "key": "auth.unusual_source_ip",
+      "lookback_seconds": 608400,
+      "mitre": [
+        {
+          "explanation": "A login from a source never seen for an established account can indicate use of stolen credentials. It can also be benign (new device or network).",
+          "tactic": "Initial Access",
+          "tactic_id": "TA0001",
+          "technique": "Valid Accounts",
+          "technique_id": "T1078"
+        }
+      ],
+      "mitre_unmapped_reason": null,
+      "name": "Login from a new source IP",
+      "params": {
+        "baseline_days": 7,
+        "min_baseline_logins": 5,
+        "severity": "low",
+        "window_seconds": 3600
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "baseline_days": {
+            "default": 7,
+            "maximum": 90,
+            "minimum": 1,
+            "title": "Baseline Days",
+            "type": "integer"
+          },
+          "min_baseline_logins": {
+            "default": 5,
+            "maximum": 10000,
+            "minimum": 1,
+            "title": "Min Baseline Logins",
+            "type": "integer"
+          },
+          "severity": {
+            "$ref": "#/$defs/Severity",
+            "default": "low"
+          },
+          "window_seconds": {
+            "default": 3600,
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Window Seconds",
+            "type": "integer"
+          }
+        },
+        "title": "UnusualSourceIpParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "min_event_severity": "info",
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 300,
+              "severity": "info"
+            },
+            {
+              "min_count": 1000,
+              "severity": "low"
+            },
+            {
+              "min_count": 5000,
+              "severity": "medium"
+            }
+          ]
+        },
+        "window_seconds": 60
+      },
+      "description": "An unusually large number of events from one source IP within a short window. Noisy hosts and chatty collectors trigger this too: raise min_event_severity or the thresholds to suit the environment.",
+      "enabled": true,
+      "key": "events.high_volume",
+      "lookback_seconds": 60,
+      "mitre": [],
+      "mitre_unmapped_reason": "Event volume alone is not adversary behaviour: noisy hosts, scanners and misconfigured collectors produce the same signal. The events carry no information that selects a technique.",
+      "name": "High-volume security events",
+      "params": {
+        "min_event_severity": "info",
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 300,
+              "severity": "info"
+            },
+            {
+              "min_count": 1000,
+              "severity": "low"
+            },
+            {
+              "min_count": 5000,
+              "severity": "medium"
+            }
+          ]
+        },
+        "window_seconds": 60
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          },
+          "SeverityPolicy": {
+            "additionalProperties": false,
+            "description": "Tiers must be strictly increasing in both ``min_count`` and severity.",
+            "properties": {
+              "tiers": {
+                "items": {
+                  "$ref": "#/$defs/SeverityTier"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "title": "Tiers",
+                "type": "array"
+              }
+            },
+            "required": ["tiers"],
+            "title": "SeverityPolicy",
+            "type": "object"
+          },
+          "SeverityTier": {
+            "additionalProperties": false,
+            "properties": {
+              "min_count": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "title": "Min Count",
+                "type": "integer"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              }
+            },
+            "required": ["min_count", "severity"],
+            "title": "SeverityTier",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "min_event_severity": {
+            "$ref": "#/$defs/Severity",
+            "default": "info"
+          },
+          "severity": {
+            "$ref": "#/$defs/SeverityPolicy"
+          },
+          "window_seconds": {
+            "default": 60,
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Window Seconds",
+            "type": "integer"
+          }
+        },
+        "required": ["severity"],
+        "title": "VolumeParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "min_event_severity": "info",
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 10,
+              "severity": "low"
+            },
+            {
+              "min_count": 30,
+              "severity": "medium"
+            },
+            {
+              "min_count": 100,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 300
+      },
+      "description": "Repeated non-authentication events marked as denied, either by HTTP status (metadata.status_code 401/403) or by an action name containing a denial marker. Failed logins are covered by the authentication rules and are excluded here.",
+      "enabled": true,
+      "key": "access.repeated_denied",
+      "lookback_seconds": 300,
+      "mitre": [],
+      "mitre_unmapped_reason": "Repeated denials show something is being refused but not what the actor is trying to do; mapping to a discovery or access technique would be guesswork.",
+      "name": "Repeated denied or unauthorized access",
+      "params": {
+        "min_event_severity": "info",
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 10,
+              "severity": "low"
+            },
+            {
+              "min_count": 30,
+              "severity": "medium"
+            },
+            {
+              "min_count": 100,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 300
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          },
+          "SeverityPolicy": {
+            "additionalProperties": false,
+            "description": "Tiers must be strictly increasing in both ``min_count`` and severity.",
+            "properties": {
+              "tiers": {
+                "items": {
+                  "$ref": "#/$defs/SeverityTier"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "title": "Tiers",
+                "type": "array"
+              }
+            },
+            "required": ["tiers"],
+            "title": "SeverityPolicy",
+            "type": "object"
+          },
+          "SeverityTier": {
+            "additionalProperties": false,
+            "properties": {
+              "min_count": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "title": "Min Count",
+                "type": "integer"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              }
+            },
+            "required": ["min_count", "severity"],
+            "title": "SeverityTier",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "min_event_severity": {
+            "$ref": "#/$defs/Severity",
+            "default": "info"
+          },
+          "severity": {
+            "$ref": "#/$defs/SeverityPolicy"
+          },
+          "window_seconds": {
+            "default": 60,
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Window Seconds",
+            "type": "integer"
+          }
+        },
+        "required": ["severity"],
+        "title": "VolumeParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "horizon_seconds": 86400,
+        "max_burst_share": 0.5,
+        "min_active_hours": 6,
+        "min_failure_share": 0.2,
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 30,
+              "severity": "medium"
+            },
+            {
+              "min_count": 100,
+              "severity": "high"
+            }
+          ]
+        }
+      },
+      "description": "Sustained failed authentications from one source IP spread across many hours of the horizon (24h by default): too slow for the burst rules, but persistent. Skipped for IPs whose failures are a small share of their authentications (busy gateways) and for IPs whose failures are mostly one burst. Experimental thresholds; ships disabled.",
+      "enabled": false,
+      "key": "auth.slow_brute_force",
+      "lookback_seconds": 86400,
+      "mitre": [
+        {
+          "explanation": "Persistent failed authentications from one source spread over many hours are consistent with deliberately slow credential guessing. The events do not show which sub-technique is in use, so the parent technique is used.",
+          "tactic": "Credential Access",
+          "tactic_id": "TA0006",
+          "technique": "Brute Force",
+          "technique_id": "T1110"
+        }
+      ],
+      "mitre_unmapped_reason": null,
+      "name": "Low-and-slow brute force",
+      "params": {
+        "horizon_seconds": 86400,
+        "max_burst_share": 0.5,
+        "min_active_hours": 6,
+        "min_failure_share": 0.2,
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 30,
+              "severity": "medium"
+            },
+            {
+              "min_count": 100,
+              "severity": "high"
+            }
+          ]
+        }
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          },
+          "SeverityPolicy": {
+            "additionalProperties": false,
+            "description": "Tiers must be strictly increasing in both ``min_count`` and severity.",
+            "properties": {
+              "tiers": {
+                "items": {
+                  "$ref": "#/$defs/SeverityTier"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "title": "Tiers",
+                "type": "array"
+              }
+            },
+            "required": ["tiers"],
+            "title": "SeverityPolicy",
+            "type": "object"
+          },
+          "SeverityTier": {
+            "additionalProperties": false,
+            "properties": {
+              "min_count": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "title": "Min Count",
+                "type": "integer"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              }
+            },
+            "required": ["min_count", "severity"],
+            "title": "SeverityTier",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "horizon_seconds": {
+            "default": 86400,
+            "maximum": 604800,
+            "minimum": 3600,
+            "title": "Horizon Seconds",
+            "type": "integer"
+          },
+          "max_burst_share": {
+            "default": 0.5,
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Max Burst Share",
+            "type": "number"
+          },
+          "min_active_hours": {
+            "default": 6,
+            "maximum": 168,
+            "minimum": 2,
+            "title": "Min Active Hours",
+            "type": "integer"
+          },
+          "min_failure_share": {
+            "default": 0.2,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Min Failure Share",
+            "type": "number"
+          },
+          "severity": {
+            "$ref": "#/$defs/SeverityPolicy"
+          }
+        },
+        "required": ["severity"],
+        "title": "SlowBruteForceParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "horizon_seconds": 86400,
+        "max_avg_failures_per_account": 3.0,
+        "min_failure_share": 0.2,
+        "min_failures": 15,
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 10,
+              "severity": "medium"
+            },
+            {
+              "min_count": 25,
+              "severity": "high"
+            },
+            {
+              "min_count": 60,
+              "severity": "critical"
+            }
+          ]
+        }
+      },
+      "description": "One source IP failing authentication against many distinct accounts with only a few attempts each, over the horizon (24h by default). Needs metadata.username: events without an account name are ignored. Skipped for busy gateways (low failure share). Experimental thresholds; ships disabled.",
+      "enabled": false,
+      "key": "auth.password_spray",
+      "lookback_seconds": 86400,
+      "mitre": [
+        {
+          "explanation": "One source failing against many distinct accounts with only a few attempts each is the signature of trying a small set of passwords across many accounts.",
+          "tactic": "Credential Access",
+          "tactic_id": "TA0006",
+          "technique": "Password Spraying",
+          "technique_id": "T1110.003"
+        }
+      ],
+      "mitre_unmapped_reason": null,
+      "name": "Password spraying",
+      "params": {
+        "horizon_seconds": 86400,
+        "max_avg_failures_per_account": 3.0,
+        "min_failure_share": 0.2,
+        "min_failures": 15,
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 10,
+              "severity": "medium"
+            },
+            {
+              "min_count": 25,
+              "severity": "high"
+            },
+            {
+              "min_count": 60,
+              "severity": "critical"
+            }
+          ]
+        }
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          },
+          "SeverityPolicy": {
+            "additionalProperties": false,
+            "description": "Tiers must be strictly increasing in both ``min_count`` and severity.",
+            "properties": {
+              "tiers": {
+                "items": {
+                  "$ref": "#/$defs/SeverityTier"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "title": "Tiers",
+                "type": "array"
+              }
+            },
+            "required": ["tiers"],
+            "title": "SeverityPolicy",
+            "type": "object"
+          },
+          "SeverityTier": {
+            "additionalProperties": false,
+            "properties": {
+              "min_count": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "title": "Min Count",
+                "type": "integer"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              }
+            },
+            "required": ["min_count", "severity"],
+            "title": "SeverityTier",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "horizon_seconds": {
+            "default": 86400,
+            "maximum": 604800,
+            "minimum": 3600,
+            "title": "Horizon Seconds",
+            "type": "integer"
+          },
+          "max_avg_failures_per_account": {
+            "default": 3.0,
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Max Avg Failures Per Account",
+            "type": "number"
+          },
+          "min_failure_share": {
+            "default": 0.2,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Min Failure Share",
+            "type": "number"
+          },
+          "min_failures": {
+            "default": 15,
+            "maximum": 1000000,
+            "minimum": 2,
+            "title": "Min Failures",
+            "type": "integer"
+          },
+          "severity": {
+            "$ref": "#/$defs/SeverityPolicy"
+          }
+        },
+        "required": ["severity"],
+        "title": "PasswordSprayParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "horizon_seconds": 86400,
+        "max_single_ip_share": 0.25,
+        "min_failure_share": 0.2,
+        "min_failures": 20,
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 8,
+              "severity": "medium"
+            },
+            {
+              "min_count": 20,
+              "severity": "high"
+            },
+            {
+              "min_count": 50,
+              "severity": "critical"
+            }
+          ]
+        }
+      },
+      "description": "One account failing authentication from many distinct source IPs over the horizon (24h by default), with no single IP responsible for most of the failures. Needs metadata.username: events without an account name are ignored. Skipped for accounts whose failures are a small share of their authentications (e.g. shared service accounts). Experimental thresholds; ships disabled.",
+      "enabled": false,
+      "key": "auth.distributed_brute_force",
+      "lookback_seconds": 86400,
+      "mitre": [
+        {
+          "explanation": "Many sources failing against one account is consistent with distributed guessing. Credential stuffing (T1110.004) would need evidence that the credentials are reused from elsewhere, which authentication events cannot show, so the parent technique is used.",
+          "tactic": "Credential Access",
+          "tactic_id": "TA0006",
+          "technique": "Brute Force",
+          "technique_id": "T1110"
+        }
+      ],
+      "mitre_unmapped_reason": null,
+      "name": "Distributed brute force",
+      "params": {
+        "horizon_seconds": 86400,
+        "max_single_ip_share": 0.25,
+        "min_failure_share": 0.2,
+        "min_failures": 20,
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 8,
+              "severity": "medium"
+            },
+            {
+              "min_count": 20,
+              "severity": "high"
+            },
+            {
+              "min_count": 50,
+              "severity": "critical"
+            }
+          ]
+        }
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          },
+          "SeverityPolicy": {
+            "additionalProperties": false,
+            "description": "Tiers must be strictly increasing in both ``min_count`` and severity.",
+            "properties": {
+              "tiers": {
+                "items": {
+                  "$ref": "#/$defs/SeverityTier"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "title": "Tiers",
+                "type": "array"
+              }
+            },
+            "required": ["tiers"],
+            "title": "SeverityPolicy",
+            "type": "object"
+          },
+          "SeverityTier": {
+            "additionalProperties": false,
+            "properties": {
+              "min_count": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "title": "Min Count",
+                "type": "integer"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              }
+            },
+            "required": ["min_count", "severity"],
+            "title": "SeverityTier",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "horizon_seconds": {
+            "default": 86400,
+            "maximum": 604800,
+            "minimum": 3600,
+            "title": "Horizon Seconds",
+            "type": "integer"
+          },
+          "max_single_ip_share": {
+            "default": 0.25,
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Max Single Ip Share",
+            "type": "number"
+          },
+          "min_failure_share": {
+            "default": 0.2,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Min Failure Share",
+            "type": "number"
+          },
+          "min_failures": {
+            "default": 20,
+            "maximum": 1000000,
+            "minimum": 2,
+            "title": "Min Failures",
+            "type": "integer"
+          },
+          "severity": {
+            "$ref": "#/$defs/SeverityPolicy"
+          }
+        },
+        "required": ["severity"],
+        "title": "DistributedBruteForceParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "families": ["traversal", "sensitive_file", "probe_path", "scanner_agent"],
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 3,
+              "severity": "low"
+            },
+            {
+              "min_count": 10,
+              "severity": "medium"
+            },
+            {
+              "min_count": 50,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 300
+      },
+      "description": "Requests from one source IP that match path-traversal, sensitive-file, well-known probe-path or scanner user-agent signatures (nginx http_request events). Only the path and user agent are inspected, not the query string; with the collector's default emit policy, requests answered with a success status are not visible. A user agent is client-chosen. Thresholds are provisional: tune them against real traffic.",
+      "enabled": true,
+      "key": "web.suspicious_requests",
+      "lookback_seconds": 300,
+      "mitre": [
+        {
+          "explanation": "Requests for path-traversal sequences, credential and configuration files or known exploit paths are what attempts against a public-facing web application look like. The log shows the attempt, not whether it succeeded.",
+          "tactic": "Initial Access",
+          "tactic_id": "TA0001",
+          "technique": "Exploit Public-Facing Application",
+          "technique_id": "T1190"
+        },
+        {
+          "explanation": "A user agent naming a vulnerability scanner or a probe of well-known vulnerable paths indicates scanning for weaknesses. The user agent is client-chosen.",
+          "tactic": "Reconnaissance",
+          "tactic_id": "TA0043",
+          "technique": "Active Scanning: Vulnerability Scanning",
+          "technique_id": "T1595.002"
+        }
+      ],
+      "mitre_unmapped_reason": null,
+      "name": "Suspicious web requests",
+      "params": {
+        "families": ["traversal", "sensitive_file", "probe_path", "scanner_agent"],
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 3,
+              "severity": "low"
+            },
+            {
+              "min_count": 10,
+              "severity": "medium"
+            },
+            {
+              "min_count": 50,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 300
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          },
+          "SeverityPolicy": {
+            "additionalProperties": false,
+            "description": "Tiers must be strictly increasing in both ``min_count`` and severity.",
+            "properties": {
+              "tiers": {
+                "items": {
+                  "$ref": "#/$defs/SeverityTier"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "title": "Tiers",
+                "type": "array"
+              }
+            },
+            "required": ["tiers"],
+            "title": "SeverityPolicy",
+            "type": "object"
+          },
+          "SeverityTier": {
+            "additionalProperties": false,
+            "properties": {
+              "min_count": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "title": "Min Count",
+                "type": "integer"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              }
+            },
+            "required": ["min_count", "severity"],
+            "title": "SeverityTier",
+            "type": "object"
+          },
+          "SignatureFamily": {
+            "enum": ["traversal", "sensitive_file", "probe_path", "scanner_agent"],
+            "title": "SignatureFamily",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "families": {
+            "default": ["traversal", "sensitive_file", "probe_path", "scanner_agent"],
+            "items": {
+              "$ref": "#/$defs/SignatureFamily"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Families",
+            "type": "array"
+          },
+          "severity": {
+            "$ref": "#/$defs/SeverityPolicy"
+          },
+          "window_seconds": {
+            "default": 300,
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Window Seconds",
+            "type": "integer"
+          }
+        },
+        "required": ["severity"],
+        "title": "SuspiciousParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "min_distinct_paths": 10,
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 15,
+              "severity": "low"
+            },
+            {
+              "min_count": 60,
+              "severity": "medium"
+            },
+            {
+              "min_count": 300,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 300
+      },
+      "description": "One source IP receiving many 404 responses for at least min_distinct_paths different paths within the window (nginx http_request events): forced browsing or a content scanner. Repeated 404s for the same path are not counted as a scan. Paths differing only in their query string count as one path. Thresholds are provisional.",
+      "enabled": true,
+      "key": "web.not_found_scan",
+      "lookback_seconds": 300,
+      "mitre": [
+        {
+          "explanation": "Many 404 responses across many distinct paths from one source is how a wordlist or forced-browsing scan appears in an access log. It can also be a broken crawler or a misconfigured client.",
+          "tactic": "Reconnaissance",
+          "tactic_id": "TA0043",
+          "technique": "Active Scanning: Wordlist Scanning",
+          "technique_id": "T1595.003"
+        }
+      ],
+      "mitre_unmapped_reason": null,
+      "name": "Repeated 404 responses across many paths",
+      "params": {
+        "min_distinct_paths": 10,
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 15,
+              "severity": "low"
+            },
+            {
+              "min_count": 60,
+              "severity": "medium"
+            },
+            {
+              "min_count": 300,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 300
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          },
+          "SeverityPolicy": {
+            "additionalProperties": false,
+            "description": "Tiers must be strictly increasing in both ``min_count`` and severity.",
+            "properties": {
+              "tiers": {
+                "items": {
+                  "$ref": "#/$defs/SeverityTier"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "title": "Tiers",
+                "type": "array"
+              }
+            },
+            "required": ["tiers"],
+            "title": "SeverityPolicy",
+            "type": "object"
+          },
+          "SeverityTier": {
+            "additionalProperties": false,
+            "properties": {
+              "min_count": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "title": "Min Count",
+                "type": "integer"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              }
+            },
+            "required": ["min_count", "severity"],
+            "title": "SeverityTier",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "min_distinct_paths": {
+            "default": 10,
+            "maximum": 10000,
+            "minimum": 2,
+            "title": "Min Distinct Paths",
+            "type": "integer"
+          },
+          "severity": {
+            "$ref": "#/$defs/SeverityPolicy"
+          },
+          "window_seconds": {
+            "default": 300,
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Window Seconds",
+            "type": "integer"
+          }
+        },
+        "required": ["severity"],
+        "title": "NotFoundParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "min_event_severity": "info",
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 20,
+              "severity": "low"
+            },
+            {
+              "min_count": 100,
+              "severity": "medium"
+            },
+            {
+              "min_count": 500,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 300
+      },
+      "description": "Many 5xx responses served to one source IP within the window (nginx http_request events). A burst of 5xx is as often an outage or a deployment fault as an attack, which is why this rule ships disabled: enable it where that signal is wanted and tune the thresholds. Thresholds are provisional.",
+      "enabled": false,
+      "key": "web.server_errors",
+      "lookback_seconds": 300,
+      "mitre": [],
+      "mitre_unmapped_reason": "A burst of 5xx responses is as often an outage or a faulty deployment as an attack, and the events do not show intent; mapping it to a technique would be guesswork.",
+      "name": "Burst of web server errors",
+      "params": {
+        "min_event_severity": "info",
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 20,
+              "severity": "low"
+            },
+            {
+              "min_count": 100,
+              "severity": "medium"
+            },
+            {
+              "min_count": 500,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 300
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          },
+          "SeverityPolicy": {
+            "additionalProperties": false,
+            "description": "Tiers must be strictly increasing in both ``min_count`` and severity.",
+            "properties": {
+              "tiers": {
+                "items": {
+                  "$ref": "#/$defs/SeverityTier"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "title": "Tiers",
+                "type": "array"
+              }
+            },
+            "required": ["tiers"],
+            "title": "SeverityPolicy",
+            "type": "object"
+          },
+          "SeverityTier": {
+            "additionalProperties": false,
+            "properties": {
+              "min_count": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "title": "Min Count",
+                "type": "integer"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              }
+            },
+            "required": ["min_count", "severity"],
+            "title": "SeverityTier",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "min_event_severity": {
+            "$ref": "#/$defs/Severity",
+            "default": "info"
+          },
+          "severity": {
+            "$ref": "#/$defs/SeverityPolicy"
+          },
+          "window_seconds": {
+            "default": 60,
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Window Seconds",
+            "type": "integer"
+          }
+        },
+        "required": ["severity"],
+        "title": "VolumeParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
+    }
+  ]
+}
