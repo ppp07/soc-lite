@@ -6,9 +6,9 @@ is an immutable in-memory view. Nothing is written back, so the original event i
 exactly as stored; alerts reference events by id.
 
 Enrichment is limited to facts derivable from the event itself and the standard library:
-IP address scope (private/loopback/...), an optional account name and HTTP status read from
-``metadata``, and flags classifying authentication and denial outcomes. There is no GeoIP,
-reputation or other external intelligence.
+IP address scope (private/loopback/...), an optional account name, HTTP status, method, path and
+user agent read from ``metadata``, and flags classifying authentication and denial outcomes.
+There is no GeoIP, reputation or other external intelligence.
 """
 
 from dataclasses import dataclass, field
@@ -22,7 +22,13 @@ from app.modules.events.schemas import Category, Outcome, Severity, strip_contro
 # Documented metadata conventions (the schema has no first-class user/status fields).
 META_USERNAME = "username"
 META_STATUS_CODE = "status_code"
+META_HTTP_METHOD = "method"
+META_HTTP_PATH = "path"
+META_USER_AGENT = "user_agent"
 MAX_USERNAME = 64
+MAX_HTTP_METHOD = 16
+MAX_HTTP_PATH = 512  # the collector bounds it too; re-checked because the database is not trusted
+MAX_USER_AGENT = 256
 
 
 class IpScope(StrEnum):
@@ -94,6 +100,11 @@ class NormalizedEvent:
     is_failed_auth: bool  # authentication category, outcome failure
     is_successful_auth: bool  # authentication category, outcome success, not a logout
     is_denied: bool  # non-authentication access denial (401/403 or a denial action)
+    # Web requests (``metadata.method`` / ``path`` / ``user_agent``), bounded and control-character
+    # free. The path is exactly as sent: never decoded here. Defaulted so older callers still work.
+    http_method: str | None = None
+    http_path: str | None = None
+    user_agent: str | None = None
 
 
 def _aware_utc(value: object) -> datetime | None:
@@ -130,6 +141,34 @@ def _http_status(metadata: object) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
     return value if 100 <= value <= 599 else None
+
+
+def _meta_text(metadata: object, key: str, limit: int) -> str | None:
+    """A bounded, control-character-free string from metadata, or None. Case is preserved."""
+    if not isinstance(metadata, dict):
+        return None
+    value = metadata.get(key)
+    if not isinstance(value, str):
+        return None
+    cleaned = strip_control_chars(value[: limit + 1]).strip()
+    return cleaned[:limit] or None
+
+
+def _http_method(metadata: object) -> str | None:
+    if not isinstance(metadata, dict):
+        return None
+    value = metadata.get(META_HTTP_METHOD)
+    # Validated whole, never truncated: a cut-down long token would look like a valid method.
+    if not isinstance(value, str) or len(value) > MAX_HTTP_METHOD:
+        return None
+    return value.upper() if _is_method_token(value) else None
+
+
+def _is_method_token(value: str) -> bool:
+    """``[A-Za-z][A-Za-z0-9_-]*`` without a regex (this package may not compile one: ADR-0003)."""
+    if not value or not (value[0].isascii() and value[0].isalpha()):
+        return False
+    return all(c.isascii() and (c.isalnum() or c in "_-") for c in value)
 
 
 def normalize_event(
@@ -187,6 +226,9 @@ def normalize_event(
             is_failed_auth=is_auth and outcome is Outcome.FAILURE,
             is_successful_auth=is_auth and outcome is Outcome.SUCCESS and not is_logout,
             is_denied=not is_auth and outcome is not Outcome.SUCCESS and denial_signal,
+            http_method=_http_method(metadata),
+            http_path=_meta_text(metadata, META_HTTP_PATH, MAX_HTTP_PATH),
+            user_agent=_meta_text(metadata, META_USER_AGENT, MAX_USER_AGENT),
         )
     except (TypeError, ValueError, OverflowError):
         return None

@@ -126,9 +126,21 @@ def test_rules_listing_exposes_config_and_mitre(
         "auth.password_spray",
         "auth.distributed_brute_force",
     }
-    assert {r["key"] for r in items} == original | long_horizon
-    # The original rules stay enabled; the long-horizon ones ship disabled until an admin opts in.
-    assert all(r["enabled"] for r in items if r["key"] in original)
+    web_on = {"web.suspicious_requests", "web.not_found_scan"}
+    web_off = {"web.server_errors"}
+    assert {r["key"] for r in items} == original | long_horizon | web_on | web_off
+    # The original and default-on web rules are enabled; the long-horizon rules and the 5xx rule
+    # ship disabled until an admin opts in.
+    assert all(r["enabled"] for r in items if r["key"] in original | web_on)
+    assert all(r["enabled"] is False for r in items if r["key"] in web_off)
+    for r in (r for r in items if r["key"] in web_on | web_off):
+        assert r["lookback_seconds"] == 300
+        assert r["params"] == r["default_params"]
+    suspicious = next(r for r in items if r["key"] == "web.suspicious_requests")
+    assert {m["technique_id"] for m in suspicious["mitre"]} == {"T1190", "T1595.002"}
+    notfound = next(r for r in items if r["key"] == "web.not_found_scan")
+    assert [m["technique_id"] for m in notfound["mitre"]] == ["T1595.003"]
+    assert next(r for r in items if r["key"] == "web.server_errors")["mitre_unmapped_reason"]
     for r in (r for r in items if r["key"] in long_horizon):
         assert r["enabled"] is False
         assert r["lookback_seconds"] == 86_400
@@ -285,7 +297,7 @@ def test_disabled_rule_produces_no_new_alerts(
     key = create_api_key(db_client, tokens["admin"])
     assert ingest(db_client, key, failed_logins(25)).status_code == 201
     run = db_client.post(f"{API}/detection/run", headers=tokens["admin"]).json()
-    assert run["rules_evaluated"] == 6
+    assert run["rules_evaluated"] == 8
     rules = {
         a["rule_key"]
         for a in db_client.get(f"{API}/alerts", headers=tokens["viewer"]).json()["items"]
@@ -423,3 +435,41 @@ def test_failed_run_is_audited_as_failure(
     assert "simulated" not in response.text  # no internals leak
     [record] = seed.audit(action="detection.run")
     assert record["outcome"] == "failure"
+
+
+def web_events(n: int, *, path: str, ip: str, status: int = 404) -> list[dict[str, Any]]:
+    """What the nginx collector sends: category web, source_app nginx, action http_request."""
+    return [
+        make_event(
+            timestamp=stamp(120 - i * 0.5),
+            category="web",
+            action="http_request",
+            outcome="failure",
+            severity="info",
+            source_ip=ip,
+            source_app="nginx",
+            metadata={"status_code": status, "method": "GET", "path": path(i)}
+            if callable(path)
+            else {"status_code": status, "method": "GET", "path": path},
+            fingerprint=f"web-{ip}-{status}-{i}",
+        )
+        for i in range(n)
+    ]
+
+
+def test_nginx_events_raise_web_alerts_end_to_end(
+    db_client: TestClient, tokens: dict[str, dict[str, str]]
+) -> None:
+    key = create_api_key(db_client, tokens["admin"])
+    probe, scan = "198.51.100.31", "198.51.100.32"
+    batch = web_events(6, path="/.env", ip=probe)
+    batch += web_events(20, path=lambda i: f"/missing-{i}", ip=scan)  # type: ignore[arg-type]
+    assert ingest(db_client, key, batch).status_code == 201
+    run = db_client.post(f"{API}/detection/run", headers=tokens["admin"])
+    assert run.status_code == 200, run.text
+    alerts = db_client.get(f"{API}/alerts", headers=tokens["viewer"]).json()["items"]
+    by_rule = {a["rule_key"]: a for a in alerts}
+    assert by_rule["web.suspicious_requests"]["count"] == 6
+    assert by_rule["web.not_found_scan"]["count"] == 20
+    assert "web.server_errors" not in by_rule  # ships disabled
+    assert {m["technique_id"] for m in by_rule["web.not_found_scan"]["mitre"]} == {"T1595.003"}

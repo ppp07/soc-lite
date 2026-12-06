@@ -15,6 +15,7 @@ from app.modules.detection.rules.slow_auth import (
     SlowBruteForce,
 )
 from app.modules.detection.rules.volume import HighVolume, RepeatedDenied
+from app.modules.detection.rules.web import NotFoundScan, ServerErrors, SuspiciousRequests
 
 ALL_RULES: tuple[Rule[Any], ...] = (
     RepeatedFailedLogin(),
@@ -27,6 +28,9 @@ ALL_RULES: tuple[Rule[Any], ...] = (
     SlowBruteForce(),
     PasswordSpray(),
     DistributedBruteForce(),
+    SuspiciousRequests(),
+    NotFoundScan(),
+    ServerErrors(),
 )
 RULES_BY_KEY: dict[str, Rule[Any]] = {rule.key: rule for rule in ALL_RULES}
 

@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from app.modules.detection.normalization import NormalizedEvent
 from app.modules.detection.rules import RULES_BY_KEY
 from app.modules.detection.rules.auth_failures import BruteForce, RepeatedFailedLogin
 from app.modules.detection.rules.auth_sources import UnusualSourceIpParams
@@ -333,6 +334,19 @@ def test_default_params_roundtrip_and_reject_unknown_fields(key: str) -> None:
     assert rule.lookback(params) > timedelta(0)
 
 
+def web_req(at: float, *, path: str, status: int = 404) -> NormalizedEvent:
+    return ev(
+        at,
+        category="web",
+        action="http_request",
+        outcome="failure",
+        severity="info",
+        app="nginx",
+        status=status,
+        meta={"path": path, "method": "GET"},
+    )
+
+
 @pytest.mark.parametrize("key", sorted(RULES_BY_KEY))
 def test_detections_are_well_formed(key: str) -> None:
     pools = {
@@ -349,6 +363,9 @@ def test_detections_are_well_formed(key: str) -> None:
         "auth.slow_brute_force": spaced(40, ip=ATTACKER),
         "auth.password_spray": spray(12),
         "auth.distributed_brute_force": distributed(10),
+        "web.suspicious_requests": [web_req(i, path="/.env") for i in range(5)],
+        "web.not_found_scan": [web_req(i, path=f"/p{i}") for i in range(20)],
+        "web.server_errors": [web_req(i, path="/api", status=502) for i in range(25)],
     }
     [d] = run(
         key,
