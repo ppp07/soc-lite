@@ -1,4 +1,11 @@
+from datetime import datetime
 from enum import StrEnum
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.common.pagination import DEFAULT_LIMIT, MAX_LIMIT
+from app.modules.events.schemas import IpString
 
 
 class AuditOutcome(StrEnum):
@@ -58,5 +65,87 @@ class AuditAction(StrEnum):
     INCIDENT_NOTE_ADD = "incident.note_add"
     INCIDENT_ALERT_LINK = "incident.alert_link"
     INCIDENT_ALERT_UNLINK = "incident.alert_unlink"
+    AUDIT_READ = "audit.read"
     SYSTEM_BOOTSTRAP_ADMIN = "system.bootstrap_admin"
     SYSTEM_ADMIN_PASSWORD_RECOVERY = "system.admin_password_recovery"  # noqa: S105 - action name
+
+
+ActorId = Annotated[str, Field(pattern=r"^([0-9a-f]{24}|system)$")]
+# Plain identifiers, not the AuditAction enum: a record written under a since-renamed action must
+# stay filterable. Every value is matched by equality, never as a pattern.
+ActionFilter = Annotated[str, Field(pattern=r"^[a-z0-9_.]{1,64}$")]
+TargetType = Annotated[str, Field(pattern=r"^[a-z0-9_.-]{1,32}$")]
+TargetId = Annotated[str, Field(pattern=r"^[A-Za-z0-9._:-]{1,64}$")]
+RequestIdFilter = Annotated[str, Field(pattern=r"^[A-Za-z0-9._-]{1,64}$")]
+
+
+class AuditQuery(BaseModel):
+    """Allow-listed query parameters; unknown parameters are rejected (422). No free text."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    actor_id: ActorId | None = None
+    action: ActionFilter | None = None
+    outcome: AuditOutcome | None = None
+    target_type: TargetType | None = None
+    target_id: TargetId | None = None
+    ip: IpString | None = None
+    request_id: RequestIdFilter | None = None
+    start: datetime | None = Field(default=None, alias="from")  # inclusive
+    end: datetime | None = Field(default=None, alias="to")  # exclusive
+    sort: Literal["-ts", "ts"] = "-ts"
+    limit: int = Field(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT)
+    cursor: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def _check_range(self) -> "AuditQuery":
+        for value in (self.start, self.end):
+            if value is not None and value.tzinfo is None:
+                msg = "'from'/'to' must include a timezone (e.g. 2026-11-29T00:00:00Z)"
+                raise ValueError(msg)
+        if self.start and self.end and self.start >= self.end:
+            msg = "'from' must be earlier than 'to'"
+            raise ValueError(msg)
+        return self
+
+    def used_filters(self) -> dict[str, str]:
+        """The filters actually applied, as strings: what an ``audit.read`` record stores.
+
+        Every value passed a strict pattern or type above, so this is bounded and contains no
+        free text. Paging parameters (limit, cursor, sort) are not filters.
+        """
+        used: dict[str, str] = {}
+        for name in ("actor_id", "action", "target_type", "target_id", "ip", "request_id"):
+            value = getattr(self, name)
+            if value is not None:
+                used[name] = str(value)
+        if self.outcome is not None:
+            used["outcome"] = self.outcome.value
+        if self.start is not None:
+            used["from"] = self.start.isoformat()
+        if self.end is not None:
+            used["to"] = self.end.isoformat()
+        return used
+
+
+class AuditRecordOut(BaseModel):
+    """One audit record. An explicit allow-list: nothing else stored ever reaches a client."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    ts: datetime
+    actor_id: str
+    actor_role: str | None = None
+    action: str
+    outcome: str
+    target_type: str | None = None
+    target_id: str | None = None
+    ip: str | None = None
+    request_id: str | None = None
+    details: dict[str, Any]
+
+
+class AuditPage(BaseModel):
+    items: list[AuditRecordOut]
+    next_cursor: str | None = None
