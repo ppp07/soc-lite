@@ -24,7 +24,11 @@ important, **what has and has not been tested**.
 - **Status**: `active` or `disabled`. A disabled source's keys are rejected immediately, with the
   same `401` a wrong key gets (the reason is audited, not disclosed). Re-enabling restores them.
 - **`allowed_apps`** (optional allow-list): when non-empty, an event whose `source_app` is not
-  listed is rejected (`422`/`207`, location `source_app`) and counted as rejected.
+  listed is rejected (`422`/`207`, location `source_app`) and counted as rejected. Entries are
+  lower-cased, trimmed and de-duplicated, and must match the event `source_app` pattern
+  (`a-z 0-9 . _ -`, starting with a letter or digit, at most 64 characters). Before Day 14 an upper-case
+  entry such as `Nginx` was accepted and could never match; ingestion now compares case-insensitively, so
+  sources saved that way work without a migration.
 - **Health**: per source, `last_seen_at`, `last_error_at`, `last_error` (a code:
   `rejected_events`, `storage_error` or `rate_limited`) and counters `batches`, `accepted`,
   `duplicates`, `rejected`, `failed`, `rate_limited`. Counters hold numbers and codes only, never

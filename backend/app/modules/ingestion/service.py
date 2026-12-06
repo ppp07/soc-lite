@@ -49,7 +49,12 @@ class IngestionService:
     async def ingest(self, request: IngestRequest, principal: IngestPrincipal) -> IngestResult:
         key = principal.key
         source_id = key.source_id
-        allowed = frozenset(principal.source["allowed_apps"]) if principal.source else frozenset()
+        # Sources saved before Day 14 may hold upper-case entries; events are always lower-case.
+        allowed = (
+            frozenset(str(a).lower() for a in principal.source["allowed_apps"])
+            if principal.source
+            else frozenset()
+        )
         total = len(request.events)
         if total > self._settings.ingest_max_batch_size:
             raise PayloadTooLargeError(
