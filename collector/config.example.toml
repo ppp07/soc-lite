@@ -40,3 +40,34 @@ path = "/var/log/auth.log"        # Debian/Ubuntu; use /var/log/secure on RHEL f
 # Required, no default: how to interpret legacy syslog timestamps that carry no zone.
 # An IANA zone name, or the literal "UTC" if (and only if) the host logs in UTC.
 timestamp_timezone = "Europe/Berlin"
+
+# --- nginx (Day 13) ------------------------------------------------------------------------------
+# Add one [[sources]] entry per log. `kind` defaults to "auth", so the entry above is unchanged.
+# Register `nginx` in the SOC-Lite source's allowed_apps, or the server rejects the events.
+#
+# [[sources]]
+# path = "/var/log/nginx/access.log"
+# kind = "nginx_access"
+# log_format = "combined"          # "combined" (default), "common", or a log_format template using
+#                                  # supported variables only (no cookie or authorization headers).
+#                                  # No timestamp_timezone: the access log carries its own offset.
+#                                  # Rocky Linux's stock access_log ("main") needs this template; its
+#                                  # trailing "$http_x_forwarded_for" is matched and IGNORED (never
+#                                  # used for the client address, never sent, blanked in raw):
+#                                  # '$remote_addr - $remote_user [$time_local] "$request" $status $body_bytes_sent "$http_referer" "$http_user_agent" "$http_x_forwarded_for"'
+
+#
+# [[sources]]
+# path = "/var/log/nginx/error.log"
+# kind = "nginx_error"
+# timestamp_timezone = "Europe/Berlin"   # required: the error log has local time and no zone
+#
+# One table for all nginx sources.
+# [web]
+# emit = "errors"                  # "errors": status >= 400 and unparseable requests (default);
+#                                  # "all": every request (will exceed the ingest rate limit on a
+#                                  # busy site). Lines not emitted are counted, never lost silently.
+# error_min_level = "warn"         # error-log lines below this level are counted, not sent
+# include_query = true             # false drops the (redacted) query string from events
+# auth_paths = ["/login", "/api/auth/*"]   # opt in: failures on these paths feed the auth.* rules
+# auth_failure_statuses = [401, 403]       # 403 may be authorization, not a bad password

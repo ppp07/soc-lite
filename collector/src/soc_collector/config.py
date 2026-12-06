@@ -16,6 +16,8 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from soc_collector.errors import ConfigError
+from soc_collector.parsers.web_base import ERROR_LEVELS
+from soc_collector.parsers.webformat import FormatError, LogFormat, resolve_format
 from soc_collector.secrets import (
     ENV_API_KEY,
     ENV_API_KEY_FILE,
@@ -41,11 +43,35 @@ class ServerConfig:
         return self.base_url + INGEST_PATH
 
 
+SOURCE_KINDS = ("auth", "nginx_access", "nginx_error")
+EMIT_POLICIES = ("errors", "all")
+MAX_AUTH_PATHS = 64
+MAX_AUTH_PATH_CHARS = 256
+
+
 @dataclass(frozen=True, slots=True)
 class SourceConfig:
     path: PurePosixPath
     timestamp_timezone: str  # as configured, for display
-    tz: tzinfo  # used to interpret legacy syslog timestamps (Stage 2)
+    tz: tzinfo  # used to interpret legacy syslog timestamps and the nginx error log
+    kind: str = "auth"  # "auth" (the default, so existing configs are unchanged) or nginx_*
+    log_format: LogFormat | None = None  # nginx_access only; None means ``combined``
+
+
+@dataclass(frozen=True, slots=True)
+class WebConfig:
+    """Settings for the nginx sources (ADR-0015). One table for all of them: the mapper is shared.
+
+    ``emit = "errors"`` publishes access lines with status >= 400 and requests nginx could not
+    parse; ``"all"`` publishes every request (and will exceed the ingest rate limit on a busy
+    site). ``auth_paths`` opts login endpoints into the authentication rules (failures only).
+    """
+
+    emit: str = "errors"
+    auth_paths: tuple[str, ...] = ()
+    auth_failure_statuses: tuple[int, ...] = (401, 403)
+    include_query: bool = True  # the (redacted) query string is evidence; set false to drop it
+    error_min_level: str = "warn"
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +107,7 @@ class Config:
     options: Options
     sources: tuple[SourceConfig, ...]
     retry: RetryConfig = field(default_factory=RetryConfig)
+    web: WebConfig = field(default_factory=WebConfig)
 
 
 def _table(data: Mapping[str, Any], name: str, *, required: bool) -> Mapping[str, Any]:
@@ -195,6 +222,93 @@ def _timezone(value: object, where: str) -> tuple[str, tzinfo]:
         raise ConfigError(msg) from None
 
 
+def _auth_path(value: object, where: str) -> str:
+    if not isinstance(value, str) or not value.startswith("/"):
+        msg = f"{where} must be a string starting with '/'."
+        raise ConfigError(msg)
+    if len(value) > MAX_AUTH_PATH_CHARS or not value.isprintable() or " " in value:
+        msg = (
+            f"{where} must be printable, without spaces, at most {MAX_AUTH_PATH_CHARS} characters."
+        )
+        raise ConfigError(msg)
+    if "*" in value[:-1] or "?" in value:
+        msg = f"{where}: '*' is only allowed as the last character, and '?' not at all."
+        raise ConfigError(msg)
+    return value
+
+
+def _web_config(table: Mapping[str, Any]) -> WebConfig:
+    where = "web"
+    _only(
+        table,
+        {"emit", "auth_paths", "auth_failure_statuses", "include_query", "error_min_level"},
+        where,
+    )
+    emit = table.get("emit", "errors")
+    if emit not in EMIT_POLICIES:
+        msg = f"web.emit must be one of {', '.join(EMIT_POLICIES)}."
+        raise ConfigError(msg)
+    level = table.get("error_min_level", "warn")
+    if level not in ERROR_LEVELS:
+        msg = f"web.error_min_level must be one of {', '.join(ERROR_LEVELS)}."
+        raise ConfigError(msg)
+    paths = table.get("auth_paths", [])
+    if not isinstance(paths, list) or len(paths) > MAX_AUTH_PATHS:
+        msg = f"web.auth_paths must be a list of at most {MAX_AUTH_PATHS} paths."
+        raise ConfigError(msg)
+    statuses = table.get("auth_failure_statuses", [401, 403])
+    if (
+        not isinstance(statuses, list)
+        or not statuses
+        or not all(
+            isinstance(x, int) and not isinstance(x, bool) and 400 <= x <= 599 for x in statuses
+        )
+    ):
+        msg = "web.auth_failure_statuses must be a non-empty list of status codes from 400 to 599."
+        raise ConfigError(msg)
+    return WebConfig(
+        emit=emit,
+        auth_paths=tuple(
+            dict.fromkeys(_auth_path(p, f"web.auth_paths[{i}]") for i, p in enumerate(paths))
+        ),
+        auth_failure_statuses=tuple(dict.fromkeys(statuses)),
+        include_query=_bool(table, "include_query", True, where),
+        error_min_level=level,
+    )
+
+
+def _source(entry: Mapping[str, Any], where: str) -> SourceConfig:
+    _only(entry, {"path", "kind", "timestamp_timezone", "log_format"}, where)
+    kind = entry.get("kind", "auth")
+    if kind not in SOURCE_KINDS:
+        msg = f"{where}.kind must be one of {', '.join(SOURCE_KINDS)}."
+        raise ConfigError(msg)
+    path = _absolute(entry.get("path"), f"{where}.path")
+    if kind != "nginx_access" and "log_format" in entry:
+        msg = f'{where}.log_format is only valid for kind = "nginx_access".'
+        raise ConfigError(msg)
+    if kind == "nginx_access":
+        # Every access-log time carries its own UTC offset, so a zone would only mislead.
+        if "timestamp_timezone" in entry:
+            msg = (
+                f"{where}.timestamp_timezone is not used for nginx_access: "
+                "$time_local and $time_iso8601 carry their own offset."
+            )
+            raise ConfigError(msg)
+        template = entry.get("log_format", "combined")
+        if not isinstance(template, str):
+            msg = f"{where}.log_format must be a string."
+            raise ConfigError(msg)
+        try:
+            log_format = resolve_format(template)
+        except FormatError as exc:
+            msg = f"{where}.log_format: {exc}"
+            raise ConfigError(msg) from None
+        return SourceConfig(path, "UTC", UTC, kind, log_format)
+    name, tz = _timezone(entry.get("timestamp_timezone"), where)
+    return SourceConfig(path, name, tz, kind)
+
+
 def _host_ip(value: object) -> str | None:
     if value is None:
         return None
@@ -235,7 +349,7 @@ def _api_key(server: Mapping[str, Any], environ: Mapping[str, str]) -> Secret:
 
 
 def parse_config(data: Mapping[str, Any], environ: Mapping[str, str]) -> Config:
-    _only(data, {"server", "collector", "options", "retry", "sources"}, "config")
+    _only(data, {"server", "collector", "options", "retry", "web", "sources"}, "config")
 
     server_t = _table(data, "server", required=True)
     _only(
@@ -324,9 +438,7 @@ def parse_config(data: Mapping[str, Any], environ: Mapping[str, str]) -> Config:
         if not isinstance(entry, dict):
             msg = f"{where} must be a table."
             raise ConfigError(msg)
-        _only(entry, {"path", "timestamp_timezone"}, where)
-        name, tz = _timezone(entry.get("timestamp_timezone"), where)
-        sources.append(SourceConfig(_absolute(entry.get("path"), f"{where}.path"), name, tz))
+        sources.append(_source(entry, where))
     if len({s.path for s in sources}) != len(sources):
         msg = "Each source path may be listed only once."
         raise ConfigError(msg)
@@ -338,6 +450,7 @@ def parse_config(data: Mapping[str, Any], environ: Mapping[str, str]) -> Config:
         options=options,
         sources=tuple(sources),
         retry=retry,
+        web=_web_config(_table(data, "web", required=False)),
     )
 
 
