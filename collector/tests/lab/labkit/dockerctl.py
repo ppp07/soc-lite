@@ -18,7 +18,15 @@ from typing import Any
 
 PREFIX = "soccollab-"
 LABEL_KEY = "com.soc-lite.lab"
-LABEL_VALUE = "collector-day12"
+# The lab is parameterised by ONE label value, chosen per run through the environment. Only the two
+# known values are accepted, so a typo can never point the guard at another label. Day 12 is the
+# default; Day 13 runs set SOC_LAB_LABEL_VALUE=collector-day13. Every identification, snapshot and
+# cleanup rule below applies to whichever value is active, exactly as before.
+_KNOWN_LABEL_VALUES = ("collector-day12", "collector-day13")
+LABEL_VALUE = os.environ.get("SOC_LAB_LABEL_VALUE", "collector-day12")
+if LABEL_VALUE not in _KNOWN_LABEL_VALUES:
+    _msg = f"SOC_LAB_LABEL_VALUE must be one of {_KNOWN_LABEL_VALUES}"
+    raise RuntimeError(_msg)
 LABEL = f"{LABEL_KEY}={LABEL_VALUE}"
 
 _READ_ONLY = {

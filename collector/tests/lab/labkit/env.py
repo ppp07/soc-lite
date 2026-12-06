@@ -30,6 +30,11 @@ UBUNTU = f"{PREFIX}ubuntu"
 ROCKY = f"{PREFIX}rocky"
 ROCKY8 = f"{PREFIX}rocky8"
 ATTACKER = f"{PREFIX}attacker"
+CLIENT = f"{PREFIX}client"  # a second, benign HTTP client with its own address (Day 13)
+NGINX_UBUNTU = f"{PREFIX}nginx-ubuntu"
+NGINX_ROCKY = f"{PREFIX}nginx-rocky"
+NGINX_UBUNTU_IMAGE = f"{PREFIX}nginx-ubuntu24:lab"
+NGINX_ROCKY_IMAGE = f"{PREFIX}nginx-rocky9:lab"
 BACKEND_IMAGE = f"{PREFIX}backend:lab"
 UBUNTU_IMAGE = f"{PREFIX}ubuntu24:lab"
 ROCKY_IMAGE = f"{PREFIX}rocky9:lab"
@@ -64,6 +69,18 @@ PRODUCT_CAPS = {"ubuntu": _UBUNTU_CAPS, "rocky": _ROCKY_CAPS, "rocky8": _ROCKY_C
 # harness-only extras above.
 TARGET_CAPS = {d: (*PRODUCT_CAPS[d], *HARNESS_ONLY_CAPS[d]) for d in PRODUCT_CAPS}
 MONGO_CAPS = ("CHOWN", "SETUID", "SETGID")
+# The nginx web hosts (Day 13). The candidates are every capability nginx, logrotate or the log
+# permissions could plausibly use; the capability test removes each in turn and keeps what breaks.
+# Measured (Day 13, Stage 5): CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID on both distributions;
+# KILL is not needed (logrotate and the lab signal nginx as root, the same user as its master).
+# NET_BIND_SERVICE is not needed here because the lab listens on 8080: a real host on port 80/443
+# needs it, or an unprivileged-port redirect. See docs/day13-nginx-lab.md.
+WEB_CANDIDATE_CAPS = ("CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "KILL",
+                      "NET_BIND_SERVICE", "SYS_CHROOT", "DAC_READ_SEARCH")  # fmt: skip
+WEB_CAPS: dict[str, tuple[str, ...]] = {
+    "ubuntu": ("CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"),
+    "rocky": ("CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"),
+}
 
 _API_SCRIPT = r"""
 import json, sys, urllib.request, urllib.error
@@ -220,6 +237,25 @@ class Lab:
         self.install_collector(name)
         return name
 
+    def start_web_target(self, distro: str) -> str:
+        """A genuine nginx (the distribution's package) writing real log files. Day 13."""
+        name, image, dockerfile = {
+            "ubuntu": (NGINX_UBUNTU, NGINX_UBUNTU_IMAGE, "nginx-ubuntu24"),
+            "rocky": (NGINX_ROCKY, NGINX_ROCKY_IMAGE, "nginx-rocky9"),
+        }[distro]
+        if image not in self.docker.out("images", "--format", "{{.Repository}}:{{.Tag}}").split():
+            self.build_extra(dockerfile, image)
+        # Provisional: what nginx needs to start as root and drop to its worker user, plus FOWNER
+        # for the ACL grant on Rocky. Stage 5 derives the minimum by experiment.
+        self.run(name, image, caps=WEB_CAPS[distro])
+        self.wait_for(name, ["sh", "-c", "test -s /var/run/nginx.pid || test -s /run/nginx.pid"])
+        self.wait_for(name, ["sh", "-c", "ss -ltn | grep -q ':8080 '"])
+        self.install_collector(name)
+        return name
+
+    def start_client(self, name: str = CLIENT) -> None:
+        self.run(name, UBUNTU_IMAGE, role="idle")
+
     def start_attacker(self) -> None:
         self.run(ATTACKER, UBUNTU_IMAGE, role="idle")
 
@@ -260,7 +296,7 @@ class Lab:
     def install_collector(self, container: str) -> None:
         """Copy the collector source (and only that) into the target; run as the system python."""
         src = self.repo / "collector" / "src" / "soc_collector"
-        self.exec(container, ["mkdir", "-p", "/opt/collector"])
+        self.exec(container, ["mkdir", "-p", "/opt/collector", "/opt/lab"])
         self.docker.call("cp", str(src), f"{container}:/opt/collector/")
         self.docker.call("cp", str(self.repo / "collector" / "lab" / "images" / "common" / "ptyexpect.py"), f"{container}:/opt/lab/ptyexpect.py")  # fmt: skip
         self.exec(container, ["chmod", "-R", "a+rX", "/opt/collector"])

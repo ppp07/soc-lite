@@ -13,8 +13,18 @@ import pytest
 
 from tests.lab.labctl import REPO, SNAPSHOT, STATE
 from tests.lab.labkit.dockerctl import Docker, diff_snapshots
-from tests.lab.labkit.env import ROCKY, ROCKY8, ROCKY8_IMAGE, UBUNTU, Lab
+from tests.lab.labkit.env import (
+    CLIENT,
+    NGINX_ROCKY,
+    NGINX_UBUNTU,
+    ROCKY,
+    ROCKY8,
+    ROCKY8_IMAGE,
+    UBUNTU,
+    Lab,
+)
 from tests.lab.labkit.target import Target
+from tests.lab.labkit.web import WebTarget
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -80,3 +90,29 @@ def rocky(lab: Lab) -> Target:
 @pytest.fixture(scope="session")
 def rocky8(lab: Lab) -> Target:
     return _target(lab, "rocky8")
+
+
+def _web_target(lab: Lab, distro: str) -> WebTarget:
+    lab.start_web_target(distro)
+    target = WebTarget(lab, NGINX_UBUNTU if distro == "ubuntu" else NGINX_ROCKY, distro)
+    target.install_lab_ca()
+    return target
+
+
+@pytest.fixture(scope="session")
+def web_client(lab: Lab) -> str:
+    """The benign HTTP client container (its own address, distinct from the attacker's)."""
+    lab.start_client()
+    return CLIENT
+
+
+@pytest.fixture(scope="session")
+def nginx_ubuntu(lab: Lab, web_client: str) -> WebTarget:
+    _ = web_client
+    return _web_target(lab, "ubuntu")
+
+
+@pytest.fixture(scope="session")
+def nginx_rocky(lab: Lab, web_client: str) -> WebTarget:
+    _ = web_client
+    return _web_target(lab, "rocky")
