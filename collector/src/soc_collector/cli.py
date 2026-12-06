@@ -17,6 +17,7 @@ from soc_collector import __version__
 from soc_collector.config import Config, _absolute, load_config
 from soc_collector.errors import CollectorError, ConfigError
 from soc_collector.health import StatusExit, StatusUnavailable, load_status, summarize
+from soc_collector.mapping import required_source_apps
 from soc_collector.runner import (
     ExitCode,
     ForcedExit,
@@ -41,9 +42,23 @@ def describe(config: Config) -> str:
         f"emit_preauth_close={config.options.emit_preauth_close} "
         f"batch_size={config.options.batch_size}",
     ]
-    lines += [
-        f"  source:    {s.path} (legacy timestamps: {s.timestamp_timezone})" for s in config.sources
-    ]
+    for s in config.sources:
+        if s.kind == "nginx_access":
+            fmt = s.log_format.template if s.log_format else "combined"
+            lines.append(f"  source:    {s.path} (nginx access log, format: {fmt})")
+        elif s.kind == "nginx_error":
+            lines.append(
+                f"  source:    {s.path} (nginx error log, times in {s.timestamp_timezone})"
+            )
+        else:
+            lines.append(f"  source:    {s.path} (legacy timestamps: {s.timestamp_timezone})")
+    lines.append(f"  source_app values sent: {', '.join(required_source_apps(config))}")
+    lines.append(
+        "             If the SOC-Lite source for this API key restricts allowed_apps, it must list"
+    )
+    lines.append(
+        "             every value above, or the server rejects the events and delivery halts."
+    )
     return "\n".join(lines)
 
 

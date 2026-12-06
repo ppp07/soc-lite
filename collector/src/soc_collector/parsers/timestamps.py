@@ -66,6 +66,51 @@ def parse_iso(text: str, now: datetime) -> tuple[datetime, bool]:
     return instant, False
 
 
+_TIME_LOCAL = ascii_regex(
+    r"(\d{2})/([A-Z][a-z]{2})/(\d{4}):(\d{2}):(\d{2}):(\d{2}) ([+-])(\d{2})(\d{2})"
+)
+
+
+def parse_time_local(text: str, now: datetime) -> datetime:
+    """Parse nginx ``$time_local`` (``05/Dec/2026:13:55:36 +0530``) to UTC.
+
+    nginx always writes English month abbreviations (it does not localize them), so the table
+    here is fixed and never locale-dependent. The offset is part of the line, so no timezone is
+    configured or assumed.
+    """
+    match = _TIME_LOCAL.fullmatch(text)
+    if match is None or match.group(2) not in _MONTHS:
+        raise TimestampError(FailureReason.BAD_TIMESTAMP)
+    day, year, hour, minute, second = (int(match.group(i)) for i in (1, 3, 4, 5, 6))
+    sign, off_hours, off_minutes = match.group(7), int(match.group(8)), int(match.group(9))
+    if off_minutes > 59:
+        raise TimestampError(FailureReason.BAD_TIMESTAMP)
+    try:
+        delta = timedelta(hours=off_hours, minutes=off_minutes)
+        offset = timezone(-delta if sign == "-" else delta)
+        instant = datetime(
+            year, _MONTHS[match.group(2)], day, hour, minute, second, tzinfo=offset
+        ).astimezone(UTC)
+    except (ValueError, OverflowError):
+        raise TimestampError(FailureReason.BAD_TIMESTAMP) from None
+    _check_range(instant, now)
+    return instant
+
+
+def parse_local(naive: datetime, tz: tzinfo, now: datetime) -> tuple[datetime, bool]:
+    """A complete wall-clock time (the year is in the line) in the configured ``tz`` to UTC.
+
+    Used by the nginx error log. Returns ``(instant, ambiguous)``; a time inside a DST
+    spring-forward gap is rejected (``NONEXISTENT_LOCAL_TIME``) and an ambiguous one takes the
+    earlier instant, exactly as for legacy syslog timestamps.
+    """
+    instant, ambiguous, nonexistent = _local_to_utc(naive, tz)
+    if nonexistent:
+        raise TimestampError(FailureReason.NONEXISTENT_LOCAL_TIME)
+    _check_range(instant, now)
+    return instant, ambiguous
+
+
 def _check_range(instant: datetime, now: datetime) -> None:
     if instant.year < MIN_YEAR:
         raise TimestampError(FailureReason.BAD_TIMESTAMP)

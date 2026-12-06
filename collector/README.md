@@ -1,10 +1,10 @@
 # soc-collector
 
-Linux authentication log collector for SOC-Lite. A separate process that reads
-`/var/log/auth.log` or `/var/log/secure`, normalizes sshd, sudo and PAM records, and sends them to
-`POST /api/v1/ingest/events`. Standard library only. Design: `docs/adr/0014-linux-collector.md`.
+Log collector for SOC-Lite. A separate process that reads Linux authentication logs
+(`/var/log/auth.log` or `/var/log/secure`: sshd, sudo and PAM records) and, from Day 13, Nginx access
+and error logs, and sends normalized events to `POST /api/v1/ingest/events`. Standard library only. Design: `docs/adr/0014-linux-collector.md` (authentication) and `docs/adr/0015-nginx-collector.md` (Nginx).
 
-**Status: Day 12 complete (Stages 1-8), pending review.** Configuration, credentials, timestamps, parsers,
+**Status: Day 12 (merged) and Day 13 (Nginx, Stages 0-6) complete; the Day 13 PR is open.** Configuration, credentials, timestamps, parsers,
 event mapping, the tailer with crash-safe checkpoints, the HTTP sender with retries and metrics, the
 `run`, `status` and `check-config --check-sources` commands, a Docker lab that validated it against
 real sshd/sudo/su/PAM on Ubuntu 24.04, Rocky Linux 9 and 8, and a CI job. Results and known gaps:
@@ -80,7 +80,25 @@ CapabilityBoundingSet=
 WantedBy=multi-user.target
 ```
 
-## Known gaps (details in `docs/day12-collector-lab.md`)
+## Nginx logs (Day 13)
+
+Add `[[sources]]` entries with `kind = "nginx_access"` or `"nginx_error"` (see `config.example.toml`); the
+default kind is `auth`, so Day 12 configurations are unchanged. Register `nginx` in the source's
+`allowed_apps`, or the server rejects the events and the collector halts with an instruction. Reading the
+logs as the unprivileged collector user needs `adm` membership on Ubuntu and an ACL on Rocky Linux;
+requirements, measured capabilities and results: `docs/day13-nginx-lab.md`.
+
+By default only responses with status >= 400 (and requests nginx could not parse) become events.
+
+## Known gaps (details in `docs/day12-collector-lab.md` and `docs/day13-nginx-lab.md`)
+
+- Nginx: successful (2xx/3xx) requests are not emitted by default (`web.emit = "errors"`), so a probe that
+  succeeds is invisible to the web rules; `emit = "all"` exceeds the ingest rate limit on a busy site.
+- `web.not_found_scan` at its provisional defaults flags a broken-asset page and a crawler with stale
+  links, and misses a 9-path scan and a slow scan; distributed probing is not correlated across sources.
+- When the checkpointed log generation is gone (two rotations while the collector is down), readable
+  intermediate rotated files are skipped as well as the lost one. The gap is reported.
+- nginx truncates error-log lines at 2048 bytes; client attribution can be lost for very long requests.
 
 - util-linux `su` (RHEL family) writes only PAM lines, so su is not reported there.
 - A sudo prompt aborted after one wrong password is in the log but produces no event.
@@ -97,6 +115,10 @@ uv run pytest tests/process
 
 # Docker lab (opt-in; Docker required; about 14 minutes; removes only soccollab-* resources):
 uv run pytest -m lab tests/lab
+
+# Day 13 nginx lab (opt-in; disposable resources labelled collector-day13; roughly 45 minutes in all):
+SOC_LAB_LABEL_VALUE=collector-day13 uv run pytest -m lab \
+  tests/lab/test_80_nginx.py tests/lab/test_81_nginx_reliability.py tests/lab/test_82_web_thresholds.py
 
 # Contract tests against the REAL backend code (EventIn, ingestion, every detection rule):
 PYTHONPATH=src:../backend uv run --project ../backend pytest tests/contract

@@ -16,6 +16,7 @@ from soc_collector.config import RetryConfig, ServerConfig
 from soc_collector.mapping import EventMapper, MapperSettings
 from soc_collector.metrics import Metrics
 from soc_collector.parsers import LineParser
+from soc_collector.parsers.protocol import LineParserProtocol
 from soc_collector.pipeline import Pipeline, PipelineState, Source
 from soc_collector.secrets import Secret
 from soc_collector.sender import EventSender, HttpResponse, Transport, TransportError
@@ -135,6 +136,8 @@ class Harness:
         with_status: bool = True,
         api_key: str = FAKE_KEY,
         transport: Transport | None = None,
+        parser: LineParserProtocol | None = None,
+        mapper_overrides: dict[str, Any] | None = None,
         **tailer_options: Any,
     ) -> None:
         tailer_options.setdefault("max_lines", 1000)
@@ -148,6 +151,8 @@ class Harness:
         self.host_ip = host_ip
         self.status_dir = self.rig.state_dir
         self.with_status = with_status
+        self.parser: LineParserProtocol = parser or LineParser(UTC)
+        self.mapper_overrides = mapper_overrides or {}
         self.api_key = api_key
         self.transport: Transport = transport or self.server
         self.metrics: Metrics
@@ -156,13 +161,17 @@ class Harness:
 
     def build(self) -> None:
         self.metrics = Metrics()
-        mapper = EventMapper(MapperSettings(host_id=self.rig.store.host_id, host_ip=self.host_ip))
+        mapper = EventMapper(
+            MapperSettings(
+                host_id=self.rig.store.host_id, host_ip=self.host_ip, **self.mapper_overrides
+            )
+        )
         sender = EventSender(
             server_config(api_key=self.api_key), transport=self.transport, max_retry_after=300.0
         )
         status = StatusWriter(self.status_dir, monotonic=self.clock) if self.with_status else None
         self.pipeline = Pipeline(
-            [Source(self.rig.tailer, LineParser(UTC))],
+            [Source(self.rig.tailer, self.parser)],
             mapper,
             sender,
             self.metrics,

@@ -139,6 +139,10 @@ cursor is only valid with the sort order it was issued for. Planned: `user`, fre
 `auth.success_after_failures`, `auth.multiple_source_ips`, `auth.unusual_source_ip`,
 `events.high_volume`, `access.repeated_denied`.
 
+**Day 13.** `web.suspicious_requests` and `web.not_found_scan` (enabled by default) and
+`web.server_errors` (ships disabled), over nginx `http_request` events. Thresholds are provisional;
+see [ADR-0015](adr/0015-nginx-collector.md).
+
 | Method | Path | Auth |
 |---|---|---|
 | GET | `/rules` | viewer |
@@ -149,8 +153,9 @@ cursor is only valid with the sort order it was issued for. Planned: `user`, fre
 A rule is returned with `enabled`, `params`, `default_params`, `lookback_seconds`, its `mitre`
 mapping (tactic, technique, explanation) or `mitre_unmapped_reason`, and `attack_version`.
 
-Events may carry two optional `metadata` keys that rules use: `username` (account name) and
-`status_code` (HTTP status). Without them, account-based rules ignore the event.
+Events may carry optional `metadata` keys that rules use: `username` (account name),
+`status_code` (HTTP status) and, for web events from the nginx collector, `method`, `path` and
+`user_agent` (the `web.*` rules; `method` is upper-cased, and `method_as_logged` keeps the original spelling when that changed it). Without them, the rules that need them ignore the event.
 
 ### Alerts
 

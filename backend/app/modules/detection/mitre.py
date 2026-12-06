@@ -23,6 +23,7 @@ class MitreMapping(BaseModel):
 
 _CREDENTIAL_ACCESS = ("TA0006", "Credential Access")
 _INITIAL_ACCESS = ("TA0001", "Initial Access")
+_RECONNAISSANCE = ("TA0043", "Reconnaissance")
 
 
 def _m(tactic: tuple[str, str], technique_id: str, technique: str, why: str) -> MitreMapping:
@@ -110,6 +111,33 @@ MAPPINGS: dict[str, tuple[MitreMapping, ...]] = {
             "of stolen credentials. It can also be benign (new device or network).",
         ),
     ),
+    "web.suspicious_requests": (
+        _m(
+            _INITIAL_ACCESS,
+            "T1190",
+            "Exploit Public-Facing Application",
+            "Requests for path-traversal sequences, credential and configuration files or "
+            "known exploit paths are what attempts against a public-facing web application "
+            "look like. The log shows the attempt, not whether it succeeded.",
+        ),
+        _m(
+            _RECONNAISSANCE,
+            "T1595.002",
+            "Active Scanning: Vulnerability Scanning",
+            "A user agent naming a vulnerability scanner or a probe of well-known vulnerable "
+            "paths indicates scanning for weaknesses. The user agent is client-chosen.",
+        ),
+    ),
+    "web.not_found_scan": (
+        _m(
+            _RECONNAISSANCE,
+            "T1595.003",
+            "Active Scanning: Wordlist Scanning",
+            "Many 404 responses across many distinct paths from one source is how a wordlist "
+            "or forced-browsing scan appears in an access log. It can also be a broken "
+            "crawler or a misconfigured client.",
+        ),
+    ),
 }
 
 # Rule key -> why no ATT&CK technique is attached.
@@ -127,6 +155,10 @@ UNMAPPED: dict[str, str] = {
         "A statistical outlier is not a technique. The model only says this activity differs "
         "from the baseline it was trained on, and not what the actor is doing; its explanation "
         "lists which measures differ. Mapping it to ATT&CK would be guesswork."
+    ),
+    "web.server_errors": (
+        "A burst of 5xx responses is as often an outage or a faulty deployment as an attack, and "
+        "the events do not show intent; mapping it to a technique would be guesswork."
     ),
     "access.repeated_denied": (
         "Repeated denials show something is being refused but not what the actor is trying "

@@ -1,6 +1,6 @@
 # MITRE ATT&CK Mapping
 
-> Status: **Partly implemented (Day 6)** in `backend/app/modules/detection/mitre.py`
+> Status: **Partly implemented (Day 6; web rules added Day 13)** in `backend/app/modules/detection/mitre.py`
 > (ATT&CK Enterprise **v20.1**, IDs checked against attack.mitre.org). The rules and
 > mappings in the "Implemented" table below are live; the "Planned" table is the longer-term design.
 
@@ -33,6 +33,9 @@ See [ADR-0007](adr/0007-mitre-attack-mapping.md).
 | `auth.repeated_failed_login` | unmapped | n/a | A few failures are usually a typo; volume is covered by `auth.brute_force` |
 | `events.high_volume` | unmapped | n/a | Volume alone is not adversary behaviour |
 | `access.repeated_denied` | unmapped | n/a | Denials do not show what the actor is trying to do |
+| `web.suspicious_requests` | Initial Access (TA0001); Reconnaissance (TA0043) | T1190 Exploit Public-Facing Application; T1595.002 Active Scanning: Vulnerability Scanning | Day 13. The log shows the attempt, not success. The scanner user agent is client-chosen |
+| `web.not_found_scan` | Reconnaissance (TA0043) | T1595.003 Active Scanning: Wordlist Scanning | Day 13. Many 404s across many distinct paths; can also be a broken crawler |
+| `web.server_errors` | unmapped | n/a | Day 13 (ships disabled). A 5xx burst is as often an outage as an attack |
 
 T1078 spans four tactics (Initial Access, Persistence, Privilege Escalation, Stealth); only
 Initial Access is attached because that is what the rules observe. Each mapping carries an
@@ -51,9 +54,31 @@ Initial Access is attached because that is what the rules observe. Each mapping 
 | `login.off_hours` | login outside the user's baseline hours | Initial Access (TA0001) | T1078 Valid Accounts |
 | `login.disabled_or_privileged` | login attempt to disabled account, or privileged account from new source | Initial Access (TA0001); Privilege Escalation (TA0004) | T1078 Valid Accounts |
 | `network.port_scan` | one source touching many destination ports in a short window | Discovery (TA0007) | T1046 Network Service Discovery |
-| `web.exploit_attempt` | requests matching common exploit patterns (path traversal, SQLi probes) | Initial Access (TA0001) | T1190 Exploit Public-Facing Application |
+| `web.exploit_attempt` | superseded by `web.suspicious_requests` (Day 13, above); SQLi and other query-string signatures are not built (the rules do not see the query) | Initial Access (TA0001) | T1190 Exploit Public-Facing Application |
 | `exfil.volume_spike` | outbound bytes far above an entity's baseline | Exfiltration (TA0010) | T1048 Exfiltration Over Alternative Protocol |
 | `ml.anomaly` | IsolationForest anomaly score above threshold | depends on dominant features | mapped heuristically (e.g. auth-failure-driven → T1110), else `unmapped` |
 
 Rule thresholds and mappings will be reviewed when each rule is implemented. Any change
 is recorded in that rule's PR.
+
+## Web rules: attempts, not confirmed exploitation (Day 13)
+
+`web.suspicious_requests` and `web.not_found_scan` describe **requests that look like** attempts
+against a public-facing application. They do not show that anything was exploited:
+
+- An alert means "a source sent requests matching these signatures". The access log records the
+  request and nginx's status code; it does not record what the application did. A `404` or `403`
+  suggests a probe that failed; a `200` is *not* proof of exploitation either (a catch-all page
+  also answers `200`), and with the default `emit = "errors"` such requests are not even sent.
+- T1190 is attached because these requests are what attempts against that technique look like,
+  not because an exploit succeeded. **Confirmed exploitation** needs evidence the web logs do not
+  contain (application or host telemetry, an unexpected process, data leaving the host) and is not
+  something these rules claim.
+- T1595.002 / T1595.003 are reconnaissance: scanning, which is by nature an attempt.
+- A user agent is client-chosen, and a scan can be a benign crawler or a security test.
+
+## Verification (Day 13)
+
+`T1190` (Exploit Public-Facing Application, TA0001 Initial Access), `T1595.002` (Active Scanning:
+Vulnerability Scanning, TA0043 Reconnaissance) and `T1595.003` (Active Scanning: Wordlist
+Scanning, TA0043 Reconnaissance) were checked against attack.mitre.org on 2026-12-06.

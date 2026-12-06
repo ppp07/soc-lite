@@ -28,7 +28,7 @@ Automated response remains **simulated only** ([ADR-0003](adr/0003-simulated-res
 remains advisory and its evaluation figures come from synthetic data only. Attack simulation is
 only ever pointed at systems we own and run in a sandbox.
 
-## What is built (Days 1–11)
+## What is built (Days 1–13)
 
 | Day | Branch (PR) | What shipped | Status |
 |---|---|---|---|
@@ -43,7 +43,8 @@ only ever pointed at systems we own and run in a sandbox.
 | 9 | `feat/day-9-ml-anomaly-detection` (#29) | Isolation Forest scoring with a verified model registry, `source=ml` alerts, analyst feedback, synthetic evaluation, ML page; single `/login` page and route guard ([ADR-0006](adr/0006-isolation-forest-anomaly-detection.md)) | ☑ |
 | 10 | `feat/day-10-detection-intelligence` (#30) | Long-horizon authentication rules (slow brute force, password spray, distributed brute force; off by default; [ADR-0013](adr/0013-long-horizon-authentication-rules.md)), ATT&CK evaluation, ML evaluation v2 with drift and stability analysis (synthetic) | ☑ |
 | 11 | `feat/day-11-detection-reliability` (#31) | Version-based compare-and-set alert merging, honest failure reporting (audit, logs, CLI exit codes), overlap validation, ML explanation consistency and atomic run startup. See [day11-reliability.md](day11-reliability.md) | ☑ |
-| 12 | `feat/day-12-linux-collector` (not yet merged) | Separate `collector/` package: sshd, sudo and PAM parsers, event mapping, tailer with rotation and crash-safe checkpoints, HTTPS sender with retries, `run`/`status` commands, CI job, and a Docker lab validated on Ubuntu 24.04 and Rocky Linux 9 and 8 ([ADR-0014](adr/0014-linux-collector.md), [lab report](day12-collector-lab.md)). Known gaps: su on RHEL, aborted sudo prompts | ◐ |
+| 12 | `feat/day-12-linux-collector` (#33) | Separate `collector/` package: sshd, sudo and PAM parsers, event mapping, tailer with rotation and crash-safe checkpoints, HTTPS sender with retries, `run`/`status` commands, CI job, and a Docker lab validated on Ubuntu 24.04 and Rocky Linux 9 and 8 ([ADR-0014](adr/0014-linux-collector.md), [lab report](day12-collector-lab.md)). Known gaps: su on RHEL, aborted sudo prompts | ☑ |
+| 13 | `feat/day-13-nginx-collector` (PR open, not yet merged) | Nginx access and error log collection on the Day 12 framework: parsers with redaction and bounded fields, `nginx_access` and `nginx_error` sources, three web rules (`web.suspicious_requests`, `web.not_found_scan`, `web.server_errors`, the last off by default; MITRE T1190, T1595.002, T1595.003), and a Docker lab on Ubuntu 24.04 / nginx 1.24.0 and Rocky Linux 9 / nginx 1.20.1 covering rotation, recovery, TLS failures, least privilege and threshold evidence ([ADR-0015](adr/0015-nginx-collector.md), [lab report](day13-nginx-lab.md)). **Known limitations:** thresholds are provisional (`web.not_found_scan` flags a broken-asset page and a stale-sitemap crawler, misses a 9-path scan and a slow scan); distributed probing is not correlated and was not exercised; successful requests are not emitted by default; two `logrotate` runs while the collector is down skip intermediate rotated files (Day 12 tailer, reported as a gap); nginx truncates error-log lines at 2048 bytes; Mongo-backed contract tests run in CI only | ☑ on merge |
 
 ### Old plan items that are already covered
 
@@ -61,8 +62,8 @@ only ever pointed at systems we own and run in a sandbox.
 
 | Area | State |
 |---|---|
-| **Log collectors and parsers** | Day 12 (not yet merged) adds a Linux authentication file collector (`collector/`). Nothing yet reads Nginx logs, journald or syslog over the network; the `syslog_forwarder` source kind is still a label |
-| **Raw-line parsing / normalization** | Linux auth lines are parsed by the Day 12 collector, outside the backend. The rule-facing normaliser still reads only structured events; Nginx parsing is Day 13 |
+| **Log collectors and parsers** | Day 12 (merged) and Day 13 (complete, PR open) provide a file collector (`collector/`) for Linux authentication logs and Nginx access and error logs. Nothing yet reads journald or syslog over the network; the `syslog_forwarder` source kind is still a label |
+| **Raw-line parsing / normalization** | Linux auth lines are parsed by the Day 12 collector, outside the backend. The rule-facing normaliser still reads only structured events; Nginx lines are parsed by the Day 13 collector too, and the normaliser gained `http_method`, `http_path` and `user_agent` for three `web.*` rules |
 | **Geo enrichment and geographic rules** | None. Impossible travel, new country and off-hours rules do not exist. Provider decision deferred to Day 15 |
 | **Incident auto-grouping** | Not built. Grouping is manual; MTTA is not computed (MTTR appears on the dashboard when data exists) |
 | **Response playbooks** | Not built. The Response page is a placeholder |
@@ -90,7 +91,7 @@ Days after 12 are provisional and will be re-checked against the code and review
 | Day | Milestone | Notes |
 |---|---|---|
 | 12 | **Collection foundation and Linux authentication logs** | A separate collector package in this repository, run as an independent process and decoupled from FastAPI. Parses sshd, sudo and PAM lines into the existing event contract, tails files with rotation handling and checkpoints, sends batches with fingerprints, counts parse failures. Validated against real sshd output from a throwaway container. Includes the event-schema conventions below |
-| 13 | **Nginx collection** | Access and error log parser and tailer on the same framework; a few web rules (status-code bursts, path probing, scanner signatures) |
+| 13 | **Nginx collection** | Access and error log parser and tailer on the same framework; three web rules (`web.suspicious_requests`, `web.not_found_scan`, `web.server_errors`, the last off by default). **Done** on `feat/day-13-nginx-collector` (PR open, not yet merged); limitations are listed in the built table above: [ADR-0015](adr/0015-nginx-collector.md), [lab report](day13-nginx-lab.md) |
 | 14 | **Operator visibility** | A real Events page; Sources, Rules and Admin UI on the existing APIs; audit read API and Audit page |
 
 ### Phase B: strengthen the core

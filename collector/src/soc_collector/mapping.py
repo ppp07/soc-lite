@@ -14,14 +14,24 @@ Classification (ADR-0014):
   event is **dropped and reported** (``unpublishable_no_host_ip``): an address is never invented.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
-from soc_collector.config import Config
+from soc_collector.config import Config, WebConfig
 from soc_collector.parsers.base import AuthRecord, RecordKind, normalize_ip
+from soc_collector.parsers.web_base import WebAccessRecord, WebErrorRecord
+from soc_collector.parsers.webtarget import redact_web_raw
 from soc_collector.redact import MAX_RAW, redact_raw_line
 from soc_collector.regex import ascii_regex
+from soc_collector.web_mapping import (
+    SOURCE_APP_NGINX,
+    WebShape,
+    access_shape,
+    emitted,
+    error_shape,
+    level_emitted,
+)
 
 SOURCE_APP_SSHD = "sshd"
 SOURCE_APP_SUDO = "sudo"
@@ -29,7 +39,22 @@ SOURCE_APP_SU = "su"
 SOURCE_APP_PAM = "pam"
 # The complete set of ``source_app`` values this collector emits: register a source's
 # ``allowed_apps`` with exactly these.
-SOURCE_APPS = frozenset({SOURCE_APP_SSHD, SOURCE_APP_SUDO, SOURCE_APP_SU, SOURCE_APP_PAM})
+SOURCE_APPS = frozenset(
+    {SOURCE_APP_SSHD, SOURCE_APP_SUDO, SOURCE_APP_SU, SOURCE_APP_PAM, SOURCE_APP_NGINX}
+)
+
+_APPS_BY_SOURCE_KIND = {
+    "auth": (SOURCE_APP_SSHD, SOURCE_APP_SUDO, SOURCE_APP_SU, SOURCE_APP_PAM),
+    "nginx_access": (SOURCE_APP_NGINX,),
+    "nginx_error": (SOURCE_APP_NGINX,),
+}
+
+
+def required_source_apps(config: Config) -> tuple[str, ...]:
+    """The ``source_app`` values this configuration can send, sorted. A SOC-Lite source that
+    restricts ``allowed_apps`` must list every one, or the server rejects those events."""
+    return tuple(sorted({app for s in config.sources for app in _APPS_BY_SOURCE_KIND[s.kind]}))
+
 
 FINGERPRINT_PREFIX = "lc1"
 _HEX32 = ascii_regex(r"[0-9a-f]{32}")
@@ -39,6 +64,8 @@ _MAX_DESCRIPTION = 1000  # the backend's limit
 class DropReason(StrEnum):
     PREAUTH_CLOSE_DISABLED = "preauth_close_disabled"
     UNPUBLISHABLE_NO_HOST_IP = "unpublishable_no_host_ip"
+    BELOW_EMIT_THRESHOLD = "below_emit_threshold"  # nginx access line the emit policy skips
+    BELOW_ERROR_LEVEL = "below_error_level"  # nginx error line under web.error_min_level
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +96,7 @@ class MapperSettings:
     include_raw: bool = False
     sudo_log_args: bool = False
     emit_preauth_close: bool = False
+    web: WebConfig = field(default_factory=WebConfig)
 
     def __post_init__(self) -> None:
         if not _HEX32.fullmatch(self.host_id):
@@ -86,6 +114,7 @@ class MapperSettings:
             include_raw=config.options.include_raw,
             sudo_log_args=config.options.sudo_log_args,
             emit_preauth_close=config.options.emit_preauth_close,
+            web=config.web,
         )
 
 
@@ -256,8 +285,59 @@ class EventMapper:
     def settings(self) -> MapperSettings:
         return self._s
 
-    def map(self, record: AuthRecord, *, line: str, origin: LineOrigin) -> MapResult:
+    def map(
+        self,
+        record: AuthRecord | WebAccessRecord | WebErrorRecord,
+        *,
+        line: str,
+        origin: LineOrigin,
+    ) -> MapResult:
         """One parsed line -> one event payload, or the reason it is not published."""
+        if isinstance(record, WebAccessRecord | WebErrorRecord):
+            return self._map_web(record, line=line, origin=origin)
+        return self._map_auth(record, line=line, origin=origin)
+
+    def _map_web(
+        self, record: WebAccessRecord | WebErrorRecord, *, line: str, origin: LineOrigin
+    ) -> MapResult:
+        web = self._s.web
+        shape: WebShape
+        if isinstance(record, WebAccessRecord):
+            if not emitted(record, web):
+                return Dropped(DropReason.BELOW_EMIT_THRESHOLD)
+            shape = access_shape(record, web)
+        else:
+            if not level_emitted(record, web):
+                return Dropped(DropReason.BELOW_ERROR_LEVEL)
+            shape = error_shape(record, web)
+        local = shape.source_ip is None
+        source_ip = shape.source_ip
+        if source_ip is None:  # no client in the line: this host, or nothing, never an invented IP
+            if self._s.host_ip is None:
+                return Dropped(DropReason.UNPUBLISHABLE_NO_HOST_IP)
+            source_ip = self._s.host_ip
+            shape.metadata["source_ip_is_host"] = True
+        event: dict[str, Any] = {
+            "timestamp": record.timestamp.isoformat(),
+            "category": shape.category,
+            "action": shape.action,
+            "outcome": shape.outcome,
+            "severity": shape.severity,
+            "description": shape.description[:_MAX_DESCRIPTION],
+            "source_ip": source_ip,
+            "source_app": SOURCE_APP_NGINX,
+            "metadata": shape.metadata,
+            "fingerprint": fingerprint(self._s.host_id, origin),
+        }
+        if not local and self._s.host_ip is not None:
+            event["destination_ip"] = self._s.host_ip
+        if self._s.include_raw:
+            raw = redact_web_raw(line)
+            if raw:
+                event["raw"] = raw
+        return Mapped(event)
+
+    def _map_auth(self, record: AuthRecord, *, line: str, origin: LineOrigin) -> MapResult:
         if record.kind is RecordKind.SSH_PREAUTH_CLOSE and not self._s.emit_preauth_close:
             return Dropped(DropReason.PREAUTH_CLOSE_DISABLED)
         shape = _shape(record)

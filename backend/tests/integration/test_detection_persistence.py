@@ -129,7 +129,7 @@ async def test_run_with_no_events_creates_nothing(stack: Stack) -> None:
     summary = await stack.detection.run(NOW)
     assert summary.detections == 0
     assert summary.alerts_created == 0
-    assert summary.rules_evaluated == 7
+    assert summary.rules_evaluated == 9
     assert await count_alerts(stack) == 0
 
 
@@ -237,7 +237,7 @@ async def test_disabled_rule_does_not_alert(stack: Stack, db_settings: Settings)
         "auth.brute_force", RuleUpdate(enabled=False), actor=actor, ip=None, request_id=None
     )
     summary = await stack.detection.run(NOW)
-    assert summary.rules_evaluated == 6
+    assert summary.rules_evaluated == 8
     assert await count_alerts(stack, rule_key="auth.brute_force") == 0
     assert await count_alerts(stack, rule_key="auth.repeated_failed_login") == 1
 
@@ -286,7 +286,7 @@ async def test_faulty_rule_does_not_stop_others(
     monkeypatch.setattr(RepeatedFailedLogin, "evaluate", boom)
     summary = await stack.detection.run(NOW)
     assert summary.rule_errors == 1
-    assert summary.rules_evaluated == 6
+    assert summary.rules_evaluated == 8
     assert await count_alerts(stack, rule_key="auth.brute_force") == 1
 
 
@@ -621,12 +621,12 @@ async def test_long_horizon_rules_are_disabled_until_enabled(stack: Stack) -> No
     await add_events(stack, slow_attack_docs(NOW - timedelta(hours=8), 40))
     summary = await stack.detection.run(NOW)
     assert "auth.slow_brute_force" not in await alert_keys(stack)
-    assert summary.rules_evaluated == 7
+    assert summary.rules_evaluated == 9
     assert summary.rules_skipped == []
     await enable(stack, "auth.slow_brute_force")
     assert (await stack.rules.get_rule("auth.slow_brute_force")).enabled is True
     summary = await stack.detection.run(NOW)
-    assert summary.rules_evaluated == 8
+    assert summary.rules_evaluated == 10
     assert "auth.slow_brute_force" in await alert_keys(stack)
 
 
@@ -736,7 +736,7 @@ async def test_truncated_horizon_scan_skips_the_rules_and_says_so(stack: Stack) 
     assert all(s.reason == "scan_truncated" and s.event_limit == 50 for s in summary.rules_skipped)
     assert all(s.span_seconds == 86_400 + 900 for s in summary.rules_skipped)
     assert not set(SLOW_KEYS) & set(await alert_keys(stack))
-    assert summary.rules_evaluated == 7  # the original rules still ran
+    assert summary.rules_evaluated == 9  # the original and web rules still ran
 
 
 async def test_entity_cap_overflow_is_reported_not_alerted(

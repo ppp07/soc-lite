@@ -38,9 +38,16 @@ from soc_collector.config import Config, SourceConfig
 from soc_collector.errors import LockHeldError, StateError
 from soc_collector.fsutil import SourceError, SourceProblem, open_regular
 from soc_collector.health import Lifecycle, StatusUnavailable, load_status
-from soc_collector.mapping import EventMapper, MapperSettings
+from soc_collector.mapping import EventMapper, MapperSettings, required_source_apps
 from soc_collector.metrics import Metrics
-from soc_collector.parsers import LineParser, ParserOptions
+from soc_collector.parsers import (
+    COMBINED,
+    LineParser,
+    ParserOptions,
+    WebAccessParser,
+    WebErrorParser,
+)
+from soc_collector.parsers.protocol import LineParserProtocol
 from soc_collector.pipeline import Pipeline, PipelineState, Source
 from soc_collector.sender import EventSender, Transport
 from soc_collector.state import CheckpointStore, _prepare_directory
@@ -192,6 +199,17 @@ def check_state_dir(state_dir: Path) -> str | None:
 # --- construction --------------------------------------------------------------------------------
 
 
+def _parser_for(source: SourceConfig, config: Config) -> LineParserProtocol:
+    """The parser for a source kind; ``auth`` stays the default (Day 12 configs unchanged)."""
+    match source.kind:
+        case "nginx_access":
+            return WebAccessParser(source.log_format or COMBINED)
+        case "nginx_error":
+            return WebErrorParser(source.tz)
+        case _:
+            return LineParser(source.tz, ParserOptions(sudo_log_args=config.options.sudo_log_args))
+
+
 @dataclass(frozen=True, slots=True)
 class Built:
     pipeline: Pipeline
@@ -215,8 +233,7 @@ def build_pipeline(
     for source in config.sources:
         tailer = LogTailer(source.path, store, from_start=config.options.from_start)
         tailers.append(tailer)
-        parser = LineParser(source.tz, ParserOptions(sudo_log_args=config.options.sudo_log_args))
-        sources.append(Source(tailer, parser, str(source.path)))
+        sources.append(Source(tailer, _parser_for(source, config), str(source.path)))
     pipeline = Pipeline(
         sources,
         EventMapper(MapperSettings.from_config(config, store.host_id)),
@@ -229,6 +246,7 @@ def build_pipeline(
         config.retry,
         batch_size=config.options.batch_size,
         status=StatusWriter(Path(config.state_dir)),
+        source_apps=required_source_apps(config),
         should_stop=stop.is_set,
         clock=clock,
     )
@@ -312,6 +330,11 @@ def run_collector(
         pipeline.set_process(lifecycle=Lifecycle.RUNNING.value)
         pipeline.publish(force=True)
         _logger.info("collector started (%d source(s))", len(config.sources))
+        _logger.info(
+            "events are sent with source_app: %s; if the SOC-Lite source restricts allowed_apps it "
+            "must list all of them, or the server rejects the events and delivery halts",
+            ", ".join(required_source_apps(config)),
+        )
         final = pipeline.run(stop, idle_seconds=config.options.flush_interval_seconds)
         if final is PipelineState.HALTED:
             code, lifecycle, reason = ExitCode.HALTED, Lifecycle.HALTED, "halted"

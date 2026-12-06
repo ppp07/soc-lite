@@ -22,6 +22,7 @@ def doc(
     app: str = "sshd",
     user: str | None = None,
     status: int | None = None,
+    meta: dict[str, Any] | None = None,
     **extra: Any,
 ) -> dict[str, Any]:
     """A stored-event document. ``at`` is seconds after T0 (or an absolute datetime)."""
@@ -30,6 +31,7 @@ def doc(
         metadata["username"] = user
     if status is not None:
         metadata["status_code"] = status
+    metadata.update(meta or {})
     return {
         "_id": ObjectId(),
         "timestamp": at if isinstance(at, datetime) else T0 + timedelta(seconds=at),

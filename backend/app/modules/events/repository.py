@@ -23,6 +23,8 @@ _SCAN_PROJECTION = {
     "timestamp": 1, "category": 1, "action": 1, "outcome": 1, "severity": 1,
     "source_ip": 1, "destination_ip": 1, "source_app": 1,
     "metadata.username": 1, "metadata.status_code": 1,
+    # The web rules (ADR-0015). Only these three scalars, never the whole metadata document.
+    "metadata.method": 1, "metadata.path": 1, "metadata.user_agent": 1,
 }  # fmt: skip
 
 

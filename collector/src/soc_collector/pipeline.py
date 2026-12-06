@@ -33,7 +33,8 @@ from soc_collector.config import SERVER_MAX_BATCH, RetryConfig
 from soc_collector.errors import StateError
 from soc_collector.mapping import Dropped, EventMapper, Mapped
 from soc_collector.metrics import Counter, Gauge, Metrics
-from soc_collector.parsers import Failed, Ignored, LineParser, Parsed, Suppressed
+from soc_collector.parsers import Failed, Ignored, Parsed, Suppressed, WebParsed
+from soc_collector.parsers.protocol import LineParserProtocol
 from soc_collector.retry import backoff_delay
 from soc_collector.sender import AttemptResult, Disposition, EventSender, FailureKind, HttpClass
 from soc_collector.status import StatusWriter
@@ -103,6 +104,20 @@ OPERATOR_ACTIONS: dict[FailureKind, str] = {
 }
 
 
+def operator_action(halt: "_Halt", source_apps: Sequence[str]) -> str:
+    """What an operator should do about a halt. A rejected ``source_app`` gets a specific answer:
+    the server's ``allowed_apps`` for this source does not list what this collector sends."""
+    if halt.kind is FailureKind.EVENTS_REJECTED and "source_app" in halt.rejected_fields:
+        apps = ", ".join(source_apps) or "the collector's source_app values"
+        return (
+            "The server refused events because their source_app is not permitted for this "
+            f"API key's source. This collector sends: {apps}. Add every one to the source's "
+            "allowed_apps in SOC-Lite (the collector never changes server permissions), then "
+            "restart. Nothing was lost: no checkpoint moved, and the events are resent."
+        )
+    return OPERATOR_ACTIONS.get(halt.kind, "")
+
+
 class PipelineState(StrEnum):
     RUNNING = "running"
     BACKING_OFF = "backing_off"  # a recent attempt failed transiently; waiting to retry
@@ -126,7 +141,7 @@ class _Work:
 @dataclass(frozen=True, slots=True)
 class Source:
     tailer: LogTailer
-    parser: LineParser
+    parser: LineParserProtocol
     name: str = ""  # for the status file only (an administrator-configured path)
 
 
@@ -168,6 +183,7 @@ class Pipeline:
         *,
         batch_size: int = 100,
         status: StatusWriter | None = None,
+        source_apps: Sequence[str] = (),
         should_stop: Callable[[], bool] = lambda: False,
         clock: Callable[[], float] = time.monotonic,
         rng: Callable[[], float] = random.random,  # not security relevant: jitter only
@@ -182,6 +198,7 @@ class Pipeline:
         self._retry = retry
         self._batch_size = batch_size
         self._status = status
+        self._source_apps = tuple(source_apps)
         self._clock = clock
         self._rng = rng
         self._work: _Work | None = None
@@ -269,10 +286,12 @@ class Pipeline:
         poison_at: int | None = None
         for index, line in enumerate(lines):
             parsed = source.parser.parse(line.text, reference=line.reference)
-            if isinstance(parsed, Parsed):
+            if isinstance(parsed, Parsed | WebParsed):
                 self._metrics.inc(Counter.RECORDS_PARSED, parsed.record.kind)
                 try:
-                    mapped = self._mapper.map(parsed.record, line=line.text, origin=line.origin)
+                    scrubbed = parsed.line if isinstance(parsed, WebParsed) else None
+                    text = scrubbed or line.text
+                    mapped = self._mapper.map(parsed.record, line=text, origin=line.origin)
                 except Exception as exc:
                     # Never skip it: the lines before are delivered and committed, this one and
                     # everything after stay uncommitted, and delivery halts. Only the exception
@@ -472,7 +491,7 @@ class Pipeline:
             "delivery HALTED: %s (%d events unconfirmed, checkpoints unchanged). %s",
             halt.kind.value,
             self.pending_events,
-            OPERATOR_ACTIONS.get(halt.kind, ""),
+            operator_action(halt, self._source_apps),
         )
 
     # --- observability -----------------------------------------------------------------------
@@ -501,7 +520,7 @@ class Pipeline:
         document: dict[str, Any] = {
             "state": self._state.value,
             "halt_reason": halt.kind.value if halt else None,
-            "operator_action": OPERATOR_ACTIONS.get(halt.kind) if halt else None,
+            "operator_action": operator_action(halt, self._source_apps) if halt else None,
             "last_failure": self._sched.failures.last.value if self._sched.failures.last else None,
             "rejected_fields": list(halt.rejected_fields) if halt else [],
             "source_problems": problems,

@@ -13,7 +13,15 @@ from soc_collector.mapping import (
     Mapped,
     MapperSettings,
 )
-from soc_collector.parsers import AuthRecord, LineParser, Parsed, ParserOptions, RecordKind
+from soc_collector.parsers import (
+    AuthRecord,
+    LineParser,
+    Parsed,
+    ParserOptions,
+    RecordKind,
+    WebAccessRecord,
+    WebErrorRecord,
+)
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 NOW = datetime(2026, 12, 3, 20, 0, 0, tzinfo=UTC)
@@ -78,3 +86,27 @@ def map_one(
     result = (mapper or EventMapper(settings())).map(record, line=line, origin=origin())
     assert isinstance(result, Mapped), result
     return result.event
+
+
+def web_access(**fields: Any) -> WebAccessRecord:
+    base: dict[str, Any] = {
+        "timestamp": datetime(2026, 12, 3, 18, 39, tzinfo=UTC),
+        "remote_ip": "203.0.113.9",
+        "status": 404,
+        "method": "GET",
+        "path": "/missing",
+    }
+    base.update(fields)
+    return WebAccessRecord(**base)
+
+
+def web_error(**fields: Any) -> WebErrorRecord:
+    base: dict[str, Any] = {
+        "timestamp": datetime(2026, 12, 3, 18, 39, tzinfo=UTC),
+        "level": "error",
+        "pid": 12,
+        "tid": 13,
+        "message": "open() failed",
+    }
+    base.update(fields)
+    return WebErrorRecord(**base)

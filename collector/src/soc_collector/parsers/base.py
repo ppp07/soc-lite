@@ -27,6 +27,8 @@ class RecordKind(StrEnum):
     SUDO_FAILURE = "sudo_failure"
     SU_SUCCESS = "su_success"
     SU_FAILURE = "su_failure"
+    WEB_ACCESS = "web_access"  # one nginx access-log line
+    WEB_ERROR = "web_error"  # one nginx error-log line
 
 
 class FailureReason(StrEnum):
@@ -38,6 +40,7 @@ class FailureReason(StrEnum):
     NONEXISTENT_LOCAL_TIME = "nonexistent_local_time"  # inside a DST spring-forward gap
     MALFORMED_MESSAGE = "malformed_message"  # a relevant line whose fields do not parse
     NON_IP_SOURCE = "non_ip_source"  # the remote host is not an IP address
+    BAD_STATUS = "bad_status"  # an HTTP status that is not three digits in 100-599
     INTERNAL_ERROR = "internal_error"  # a parser bug; isolated, never fatal
 
 

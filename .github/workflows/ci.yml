@@ -108,8 +108,8 @@ jobs:
           TEST_MONGODB_URI: mongodb://localhost:27017
           PYTHONPATH: src:../backend
         run: uv run --frozen --project ../backend pytest tests/contract -p no:cacheprovider
-      # The Docker lab (tests/lab) builds four images and takes about 15 minutes; it is opt-in and
-      # run by hand (collector/README.md), not on every push.
+      # The Docker labs (tests/lab: Day 12 auth and Day 13 nginx, six images) take about 15 and
+      # 45 minutes; they are opt-in and run by hand (collector/README.md), not on every push.
 
   frontend:
     name: Frontend (lint, types, tests, build)

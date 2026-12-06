@@ -17,7 +17,15 @@ from soc_collector.mapping import (
     fingerprint,
     is_valid_fingerprint,
 )
-from soc_collector.parsers import AuthRecord, LineParser, Parsed, ParserOptions, RecordKind
+from soc_collector.parsers import (
+    AuthRecord,
+    LineParser,
+    Parsed,
+    ParserOptions,
+    RecordKind,
+    WebAccessRecord,
+    WebErrorRecord,
+)
 from tests.helpers import (
     CATEGORIES,
     EVENT_FIELDS,
@@ -34,6 +42,8 @@ from tests.helpers import (
     origin,
     rec,
     settings,
+    web_access,
+    web_error,
 )
 
 # --- the authentic captures map to well-formed events ----------------------------------------
@@ -203,7 +213,7 @@ def test_mapping_table(record: AuthRecord, expected: tuple[str, str, str, str, s
 
 def test_every_record_kind_is_mapped() -> None:
     """Adding a RecordKind without a mapping must fail a test, not production."""
-    samples = {
+    samples: dict[RecordKind, AuthRecord | WebAccessRecord | WebErrorRecord] = {
         RecordKind.SSH_ACCEPTED: rec(RecordKind.SSH_ACCEPTED, **USER),
         RecordKind.SSH_FAILED: rec(RecordKind.SSH_FAILED, **USER),
         RecordKind.SSH_INVALID_USER: rec(RecordKind.SSH_INVALID_USER, **USER),
@@ -214,6 +224,8 @@ def test_every_record_kind_is_mapped() -> None:
         RecordKind.SUDO_FAILURE: rec(RecordKind.SUDO_FAILURE, failure_reason="not_in_sudoers"),
         RecordKind.SU_SUCCESS: rec(RecordKind.SU_SUCCESS, target_user="a"),
         RecordKind.SU_FAILURE: rec(RecordKind.SU_FAILURE, target_user="a"),
+        RecordKind.WEB_ACCESS: web_access(status=404),
+        RecordKind.WEB_ERROR: web_error(client_ip="203.0.113.9"),
     }
     assert set(samples) == set(RecordKind)
     mapper = EventMapper(settings(emit_preauth_close=True))
