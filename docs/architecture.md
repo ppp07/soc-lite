@@ -41,7 +41,7 @@ flowchart LR
 
 | Component | Status |
 |---|---|
-| Collectors (file tailer, syslog, parsers for Linux auth and Nginx lines) | Planned as a separate in-repo package running as its own process, decoupled from FastAPI (Days 12–13). They will send structured events to the existing ingest endpoint |
+| Collectors (file tailer, parsers for Linux auth and Nginx lines) | Built (Day 12 merged; Day 13 complete with its PR open) as the separate `collector/` package running as its own process, decoupled from FastAPI; it sends structured events to the existing ingest endpoint. Syslog and journald are not built |
 | Raw-line store (`raw_logs`) | Not implemented; no current plan |
 | In-process event bus | Not implemented ([ADR-0002](adr/0002-in-process-event-bus.md) is a design that was not adopted) |
 | GeoIP enrichment | Planned, provider to be chosen on Day 15 |
@@ -179,7 +179,7 @@ soc-lite/
 | Module | Responsibility |
 |---|---|
 | **Ingestion** | *Implemented.* `POST /api/v1/ingest/events` (API key or per-source key): structured JSON only, batches of up to 500 events, 1 MiB body limit, rate limited, fingerprint-based de-duplication. *Planned:* a file tailer and syslog listener in a separate collector package; raw-line storage is not planned. |
-| **Parsing & normalization** | *Not built.* Events arrive already structured and the rule-facing normaliser only reads fields (`metadata.username`, `metadata.status_code` by convention). Parsers for Linux auth and Nginx lines are planned on the collector side (Days 12–13). |
+| **Parsing & normalization** | Raw lines are parsed by the collector (Linux auth, Day 12; Nginx access and error logs, Day 13), not by the backend. The rule-facing normaliser only reads fields (`metadata.username`, `metadata.status_code`, and for `web.*` rules `method`, `path` and `user_agent`). |
 | **Event bus** | *Not built* ([ADR-0002](adr/0002-in-process-event-bus.md) was not adopted). Notifications use SSE invalidation hints published on write. |
 | **Detection engine** | *Implemented.* Scan-based: runs registered rules over stored events from an interval loop, the API or the CLI. Each rule declares its MITRE ATT&CK technique(s). Rule parameters live in `detection_rules`; there is no rules UI yet. Alert merging uses a version compare-and-set; locks are process-local ([day11-reliability.md](day11-reliability.md)). See [mitre-attack.md](mitre-attack.md). |
 | **Suspicious login rules** | *Partly implemented.* Success after repeated failures and unusual source IP exist. Impossible travel, new country and off-hours need GeoIP and are planned (Day 15). |

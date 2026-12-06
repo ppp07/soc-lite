@@ -23,7 +23,10 @@ detection engine with MITRE ATT&CK mapping, Isolation Forest anomaly scoring, al
 management, a live dashboard with Server-Sent Events updates, and Alerts, Incidents, ML and
 Dashboard pages. Events, Rules, Audit, Admin and Response pages are still placeholders.
 
-**Not built yet:** log collectors and parsers (next: Linux authentication logs, then Nginx),
+**Built, pending merge:** a separate collector reads Linux authentication logs (Day 12) and Nginx access and
+error logs (Day 13; [lab report](docs/day13-nginx-lab.md)).
+
+**Not built yet:** syslog and journald collection,
 GeoIP and geographic rules, incident auto-grouping, response playbooks and the attack simulator.
 Track progress in the [roadmap](docs/roadmap.md).
 
@@ -33,9 +36,9 @@ Status: ✅ built · 🟡 partly built · ⏳ planned.
 
 | # | Feature | Status | Highlights |
 |---|---|---|---|
-| 1 | Log collection | 🟡 | HTTP ingest with API keys and per-source keys is built; file tailer and syslog collectors are planned (Days 12–13) |
-| 2 | Parsing & normalization | 🟡 | Structured JSON is validated into a common event schema; parsing raw SSH/auth and Nginx lines is planned (collector side) |
-| 3 | Threat detection engine | ✅ | 10 rules with **MITRE ATT&CK** mapping, scan-based with fingerprint de-duplication |
+| 1 | Log collection | 🟡 | HTTP ingest with API keys and per-source keys is built; a file collector for Linux auth and Nginx logs exists in `collector/` (Days 12–13); syslog and journald are not built |
+| 2 | Parsing & normalization | 🟡 | Structured JSON is validated into a common event schema; raw SSH/auth and Nginx lines are parsed by the collector, outside the backend |
+| 3 | Threat detection engine | ✅ | 13 rules (9 on by default) with **MITRE ATT&CK** mapping, scan-based with fingerprint de-duplication |
 | 4 | Suspicious login detection | 🟡 | Success-after-failures and unusual source IP are built; impossible travel, new country and off-hours need GeoIP (planned) |
 | 5 | Brute-force detection | ✅ | Classic, slow, password spraying and distributed (the three long-horizon rules are off by default) |
 | 6 | Alert management | ✅ | Dedup, lifecycle, assignment, notes, evidence |

@@ -8,11 +8,13 @@
 | [ml-anomaly-detection.md](ml-anomaly-detection.md) | Isolation Forest design, data provenance, evaluation protocol, limitations |
 | [security.md](security.md) | Security architecture, audit logging, threat model, security testing |
 | [day11-reliability.md](day11-reliability.md) | Day 11 reliability work: version-based alert merging, failure visibility, ML startup, limitations, test coverage |
+| [day12-collector-lab.md](day12-collector-lab.md) | Day 12 Linux authentication collector: lab results and known gaps |
+| [day13-nginx-lab.md](day13-nginx-lab.md) | Day 13 Nginx collector: lab results, deployment requirements (permissions, capabilities), threshold evidence, limitations |
 | [mitre-attack.md](mitre-attack.md) | MITRE ATT&CK mapping for detection rules |
 | [simulation.md](simulation.md) | Synthetic datasets and planned attack scenarios (status banner inside) |
 | [frontend.md](frontend.md) | Frontend architecture, design system, pages and current limitations |
 | [development.md](development.md) | Developer guide: workflow, commits, standards, testing |
-| [roadmap.md](roadmap.md) | Milestone status (Days 1–11 built) and the Days 12–30 plan |
+| [roadmap.md](roadmap.md) | Milestone status (Days 1–13 built) and the Days 12–30 plan |
 | [adr/](adr/README.md) | Architecture decision records |
 
 Quick-start instructions are in the root README and the developer guide; a full deployment guide
