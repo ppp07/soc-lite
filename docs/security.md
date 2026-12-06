@@ -46,10 +46,10 @@ See [ADR-0003](adr/0003-simulated-response-only.md).
 | ML model integrity: SHA-256 manifest verified before unpickling, failures audited as `ml.integrity_failure` | implemented (Day 9). ML is advisory and cannot block users, IPs or ingestion |
 | Realtime: SSE stream with bearer-header auth, ends when the access token expires; carries invalidation hints only, never data | implemented (Day 8, [ADR-0012](adr/0012-realtime-sse-invalidation.md)) |
 | Alert merging: version compare-and-set, bounded retries; process-local locks only | implemented (Day 11, [day11-reliability.md](day11-reliability.md)); **not a distributed lock** |
-| Audit read API | **not built** (planned, Day 14); records are written but cannot be read through the API |
+| Audit read API | implemented (Day 14, [ADR-0016](adr/0016-operator-visibility.md)): `GET /audit`, admin only, read-only, equality filters, keyset pagination, details sanitized again on read, every new query recorded as `audit.read` without recursion; the repository still has no update or delete. The Audit page (Stage 5) masks details a second time, renders them as text, never searches by itself and links only shape-checked ids |
 | Security test pass, TLS/HSTS guidance, branch protection on `main` | **not done** (planned, Day 18; branch protection is an owner decision) |
 | Collector credentials and the collector trust boundary (planned collectors will hold an ingest API key) | designed and lab-verified in Day 12 (merged): [ADR-0014](adr/0014-linux-collector.md), [lab report](day12-collector-lab.md): 0600 key file, never an argument or in config, verified TLS with no HTTP fallback, unprivileged user, no capabilities |
-| Nginx collector inputs (Day 13): attacker-controlled request lines, user names, headers and error-log text | designed and lab-verified (Day 13 complete, PR open): [ADR-0015](adr/0015-nginx-collector.md), [lab report](day13-nginx-lab.md): bounded fields and 16 KiB line cap, linear-time scanning, secret query values and URL credentials redacted, forged `$remote_user` and error-log trailers kept as data, `X-Forwarded-For` ignored (never read, sent or used for attribution), runs as an unprivileged user with no capabilities |
+| Nginx collector inputs (Day 13): attacker-controlled request lines, user names, headers and error-log text | designed and lab-verified (Day 13, merged in #40): [ADR-0015](adr/0015-nginx-collector.md), [lab report](day13-nginx-lab.md): bounded fields and 16 KiB line cap, linear-time scanning, secret query values and URL credentials redacted, forged `$remote_user` and error-log trailers kept as data, `X-Forwarded-For` ignored (never read, sent or used for attribution), runs as an unprivileged user with no capabilities |
 
 ### Known limitations and mitigations (Day 5)
 
@@ -134,6 +134,24 @@ See [ADR-0004](adr/0004-jwt-with-rotating-refresh-tokens.md).
   credentials in the repository.
 - Simulated datasets use reserved documentation IP ranges (RFC 5737 / RFC 3849) and
   fictitious usernames/domains (`example.com`).
+- **A newly issued API key in the browser (Day 14, Sources page).** The server returns the value once
+  (`Cache-Control: no-store`). The page holds it in component state only: it is not requested through a React
+  Query mutation (whose cache would keep it), and never put in a URL, `localStorage`, `sessionStorage`, a
+  cookie, the document title, an attribute other than the one read-only field, a live region or the console.
+  It is cleared when the dialog closes, on any navigation (including Back), on sign-out, and after 2 minutes
+  without activity. Closing without having copied it or confirmed storing it asks first (Escape included).
+  Copying uses the clipboard API; the page cannot clear the clipboard afterwards, so a copied key stays there
+  until something else is copied. The same applies to a new user's initial password, which goes through a
+  plain request (not a mutation cache) and is dropped after sending. Tests: `SourcesPage.test.tsx`,
+  `AdminPage.test.tsx`, and a Chromium smoke test.
+
+- **Day 14 final review (Stage 6).** Role inventory of every API route (`test_full_rbac_inventory.py`,
+  `test_operator_rbac_matrix.py`, anonymous scan in `test_route_security.py`); each administrative action leaves
+  one audit record with no password, key value or hash (`test_admin_audit_trail.py`); the frontend has no
+  `dangerouslySetInnerHTML`, `innerHTML`, `eval`, web-storage use, console logging or data-driven `href`, and
+  attacker-controlled event and audit text is rendered as text with control and direction characters made
+  visible; `npm audit` reports no production vulnerabilities. Residual risks are listed in
+  [day14-operator-visibility.md](day14-operator-visibility.md), Stage 6.
 
 ## 7. Audit logging
 
@@ -147,6 +165,7 @@ Audit writes happen in the service layer so they cannot be bypassed by a new rou
 |---|---|
 | Auth | `auth.login.success`, `auth.login.failure`, `auth.lockout`, `auth.logout`, `auth.refresh.success`, `auth.refresh.failure`, `auth.refresh.reuse_detected`, `auth.sessions_revoked` |
 | Authorization | `authz.denied` |
+| Audit | `audit.read` (an admin started an audit query: filters used and row count; written after the read, once per query, never for follow-up pages; Day 14) |
 | Users | `user.create`, `user.update`, `user.role_change`, `user.email_change`, `user.deactivate`, `user.delete`, `user.password_change`, `system.admin_password_recovery` (CLI recovery) |
 | API keys | `apikey.create`, `apikey.revoke`, `apikey.auth.failure` |
 | Rules | `rule.enable`, `rule.disable`, `rule.params_update` (implemented Day 6), `detection.run` (admin-triggered run) |

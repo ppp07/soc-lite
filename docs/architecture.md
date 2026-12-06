@@ -1,6 +1,6 @@
 # Architecture
 
-> Status: **reconciled with the code at build-log Day 11.** Diagrams 2–4 show what is
+> Status: **reconciled with the code at build-log Day 13.** Diagrams 2–4 show what is
 > **implemented**; planned components are listed in §2.1 and are not drawn as if they existed. The
 > original Day 1 design assumed an in-process event bus, a raw-log store and parsing inside the
 > backend; the implementation chose structured-JSON ingestion, store-then-scan detection and
@@ -41,7 +41,7 @@ flowchart LR
 
 | Component | Status |
 |---|---|
-| Collectors (file tailer, parsers for Linux auth and Nginx lines) | Built (Day 12 merged; Day 13 complete with its PR open) as the separate `collector/` package running as its own process, decoupled from FastAPI; it sends structured events to the existing ingest endpoint. Syslog and journald are not built |
+| Collectors (file tailer, parsers for Linux auth and Nginx lines) | Built (Days 12 and 13, both merged) as the separate `collector/` package running as its own process, decoupled from FastAPI; it sends structured events to the existing ingest endpoint. Syslog and journald are not built |
 | Raw-line store (`raw_logs`) | Not implemented; no current plan |
 | In-process event bus | Not implemented ([ADR-0002](adr/0002-in-process-event-bus.md) is a design that was not adopted) |
 | GeoIP enrichment | Planned, provider to be chosen on Day 15 |
@@ -225,8 +225,14 @@ live Dashboard, Alerts, Incidents and ML pages, and an SSE hook that invalidates
 - **Realtime:** the browser reads `GET /api/v1/stream` with a `fetch` stream (the bearer token
   goes in a header, which `EventSource` cannot send) and invalidates the matching queries; see [ADR-0012](adr/0012-realtime-sse-invalidation.md).
 
-**Still placeholders:** Events, Rules, Response, Audit and Administration pages
-(see [roadmap.md](roadmap.md), Days 14 and 17).
+**Operator pages (Day 14):** Events, Rules, Sources, Administration and Audit are live over the existing
+APIs plus the admin-only `GET /audit` ([ADR-0016](adr/0016-operator-visibility.md)). Cross-cutting rules: the
+role guards in the router are convenience and the API authorises every call; secrets (a new API key, an
+initial password) live in component state only and never in a URL, storage or query cache; attacker-controlled
+text is rendered as text with control characters made visible; and the Audit page never searches by itself,
+because every search is itself recorded (`audit.read`).
+
+**Still a placeholder:** the Response page (see [roadmap.md](roadmap.md), Day 17).
 
 ## 7. Deployment (local Docker)
 

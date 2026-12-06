@@ -21,7 +21,9 @@ response playbooks are planned.
 refresh tokens, RBAC, audit, API keys, source registry, event ingestion and search), a 10-rule
 detection engine with MITRE ATT&CK mapping, Isolation Forest anomaly scoring, alert and incident
 management, a live dashboard with Server-Sent Events updates, and Alerts, Incidents, ML and
-Dashboard pages. Events, Rules, Audit, Admin and Response pages are still placeholders.
+Dashboard pages. Only the Response page is still a placeholder.
+
+**Built on the Day 14 branch (not yet merged):** operator visibility. Live Events, Rules, Sources, Administration and Audit pages, an admin-only audit read API (`GET /audit`), event filters and rule parameter forms generated from the server's schema; see [day14-operator-visibility.md](docs/day14-operator-visibility.md).
 
 **Built, pending merge:** a separate collector reads Linux authentication logs (Day 12) and Nginx access and
 error logs (Day 13; [lab report](docs/day13-nginx-lab.md)).

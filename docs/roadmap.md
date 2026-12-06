@@ -1,6 +1,6 @@
 # Roadmap
 
-> Status: **reconciled with the repository at `89ca759` (Day 11 merged, 2026-12-03).** The original
+> Status: **reconciled with the repository at `c07c301` (Day 13 merged, 2026-12-06).** The original
 > 30-day plan numbered work differently from how it was built, so this document uses the **build-log
 > day numbers** (one day = one branch = one pull request into `main`) and records what actually
 > exists. Where the old plan and the code disagreed, the code won. Nothing is merged without the
@@ -44,7 +44,7 @@ only ever pointed at systems we own and run in a sandbox.
 | 10 | `feat/day-10-detection-intelligence` (#30) | Long-horizon authentication rules (slow brute force, password spray, distributed brute force; off by default; [ADR-0013](adr/0013-long-horizon-authentication-rules.md)), ATT&CK evaluation, ML evaluation v2 with drift and stability analysis (synthetic) | ☑ |
 | 11 | `feat/day-11-detection-reliability` (#31) | Version-based compare-and-set alert merging, honest failure reporting (audit, logs, CLI exit codes), overlap validation, ML explanation consistency and atomic run startup. See [day11-reliability.md](day11-reliability.md) | ☑ |
 | 12 | `feat/day-12-linux-collector` (#33) | Separate `collector/` package: sshd, sudo and PAM parsers, event mapping, tailer with rotation and crash-safe checkpoints, HTTPS sender with retries, `run`/`status` commands, CI job, and a Docker lab validated on Ubuntu 24.04 and Rocky Linux 9 and 8 ([ADR-0014](adr/0014-linux-collector.md), [lab report](day12-collector-lab.md)). Known gaps: su on RHEL, aborted sudo prompts | ☑ |
-| 13 | `feat/day-13-nginx-collector` (PR open, not yet merged) | Nginx access and error log collection on the Day 12 framework: parsers with redaction and bounded fields, `nginx_access` and `nginx_error` sources, three web rules (`web.suspicious_requests`, `web.not_found_scan`, `web.server_errors`, the last off by default; MITRE T1190, T1595.002, T1595.003), and a Docker lab on Ubuntu 24.04 / nginx 1.24.0 and Rocky Linux 9 / nginx 1.20.1 covering rotation, recovery, TLS failures, least privilege and threshold evidence ([ADR-0015](adr/0015-nginx-collector.md), [lab report](day13-nginx-lab.md)). **Known limitations:** thresholds are provisional (`web.not_found_scan` flags a broken-asset page and a stale-sitemap crawler, misses a 9-path scan and a slow scan); distributed probing is not correlated and was not exercised; successful requests are not emitted by default; two `logrotate` runs while the collector is down skip intermediate rotated files (Day 12 tailer, reported as a gap); nginx truncates error-log lines at 2048 bytes; Mongo-backed contract tests run in CI only | ☑ on merge |
+| 13 | `feat/day-13-nginx-collector` (#40) | Nginx access and error log collection on the Day 12 framework: parsers with redaction and bounded fields, `nginx_access` and `nginx_error` sources, three web rules (`web.suspicious_requests`, `web.not_found_scan`, `web.server_errors`, the last off by default; MITRE T1190, T1595.002, T1595.003), and a Docker lab on Ubuntu 24.04 / nginx 1.24.0 and Rocky Linux 9 / nginx 1.20.1 covering rotation, recovery, TLS failures, least privilege and threshold evidence ([ADR-0015](adr/0015-nginx-collector.md), [lab report](day13-nginx-lab.md)). **Known limitations:** thresholds are provisional (`web.not_found_scan` flags a broken-asset page and a stale-sitemap crawler, misses a 9-path scan and a slow scan); distributed probing is not correlated and was not exercised; successful requests are not emitted by default; two `logrotate` runs while the collector is down skip intermediate rotated files (Day 12 tailer, reported as a gap); nginx truncates error-log lines at 2048 bytes; Mongo-backed contract tests run in CI only | ☑ |
 
 ### Old plan items that are already covered
 
@@ -62,13 +62,13 @@ only ever pointed at systems we own and run in a sandbox.
 
 | Area | State |
 |---|---|
-| **Log collectors and parsers** | Day 12 (merged) and Day 13 (complete, PR open) provide a file collector (`collector/`) for Linux authentication logs and Nginx access and error logs. Nothing yet reads journald or syslog over the network; the `syslog_forwarder` source kind is still a label |
+| **Log collectors and parsers** | Day 12 and Day 13 (both merged) provide a file collector (`collector/`) for Linux authentication logs and Nginx access and error logs. Nothing yet reads journald or syslog over the network; the `syslog_forwarder` source kind is still a label |
 | **Raw-line parsing / normalization** | Linux auth lines are parsed by the Day 12 collector, outside the backend. The rule-facing normaliser still reads only structured events; Nginx lines are parsed by the Day 13 collector too, and the normaliser gained `http_method`, `http_path` and `user_agent` for three `web.*` rules |
 | **Geo enrichment and geographic rules** | None. Impossible travel, new country and off-hours rules do not exist. Provider decision deferred to Day 15 |
 | **Incident auto-grouping** | Not built. Grouping is manual; MTTA is not computed (MTTR appears on the dashboard when data exists) |
 | **Response playbooks** | Not built. The Response page is a placeholder |
 | **Attack simulator** | Not built as designed in [simulation.md](simulation.md). Only the ML synthetic generators and a detection benchmark corpus exist |
-| **Operator UI** | Events, Rules, Audit and Admin pages are placeholders although the events, rules, users, API-key and source APIs exist; there is no audit read API |
+| **Operator UI** | Events, Rules, Sources, Administration and Audit pages are live (Day 14). Remaining gaps are listed in [day14-operator-visibility.md](day14-operator-visibility.md) |
 | **Hardening** | nginx security headers, rate limits and a route-security test exist; no HSTS/TLS guidance, no security test pass, no branch protection |
 | **End-to-end tests** | A backend end-to-end test, a curl smoke script and Vitest/MSW frontend tests exist; no browser end-to-end tests |
 | **Installation / deployment docs** | The README quick start and the developer guide only; no deployment, backup or upgrade guide |
@@ -91,8 +91,8 @@ Days after 12 are provisional and will be re-checked against the code and review
 | Day | Milestone | Notes |
 |---|---|---|
 | 12 | **Collection foundation and Linux authentication logs** | A separate collector package in this repository, run as an independent process and decoupled from FastAPI. Parses sshd, sudo and PAM lines into the existing event contract, tails files with rotation handling and checkpoints, sends batches with fingerprints, counts parse failures. Validated against real sshd output from a throwaway container. Includes the event-schema conventions below |
-| 13 | **Nginx collection** | Access and error log parser and tailer on the same framework; three web rules (`web.suspicious_requests`, `web.not_found_scan`, `web.server_errors`, the last off by default). **Done** on `feat/day-13-nginx-collector` (PR open, not yet merged); limitations are listed in the built table above: [ADR-0015](adr/0015-nginx-collector.md), [lab report](day13-nginx-lab.md) |
-| 14 | **Operator visibility** | A real Events page; Sources, Rules and Admin UI on the existing APIs; audit read API and Audit page |
+| 13 | **Nginx collection** | Access and error log parser and tailer on the same framework; three web rules (`web.suspicious_requests`, `web.not_found_scan`, `web.server_errors`, the last off by default). **Done** (merged, #40); limitations are listed in the built table above: [ADR-0015](adr/0015-nginx-collector.md), [lab report](day13-nginx-lab.md) |
+| 14 | **Operator visibility** | A real Events page; Sources, Rules and Admin UI on the existing APIs; audit read API and Audit page. **Complete** (Stages 0 to 6, pending owner review and merge). Backend: audit read API, event filters, rule `params_schema`, `allowed_apps` fix, measured indexes, contract tests, a full role inventory of every API route. Frontend: Events, Rules, Sources, Administration and Audit pages, each with a Chromium smoke test, and a final cross-page review (accessibility with axe, mobile, error and empty states, secrets, attacker-controlled content). All known limitations are kept in [day14-operator-visibility.md](day14-operator-visibility.md) (Stages 4 to 6). Design: [ADR-0016](adr/0016-operator-visibility.md); findings and measurements: [day14-operator-visibility.md](day14-operator-visibility.md) |
 
 ### Phase B: strengthen the core
 

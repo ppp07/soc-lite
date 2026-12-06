@@ -1,6 +1,6 @@
 # 0015. Nginx access and error log collection
 
-- Status: Accepted (approved by the owner on 2026-12-06 with three clarifications, below)
+- Status: Accepted, implemented in Day 13 (merged in #40; approved by the owner on 2026-12-06 with three clarifications, below)
 - Date: 2026-12-06
 
 ## Context
