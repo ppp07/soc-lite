@@ -36,6 +36,16 @@ function describeActivity(a: Activity): string {
       return `linked this alert to ${str(d['incident'])}`
     case 'incident_unlinked':
       return `unlinked this alert from ${str(d['incident'])}`
+    case 'response_requested':
+      return `requested simulated response ${str(d['reference'])}`
+    case 'response_approved':
+      return `approved simulated response ${str(d['reference'])}`
+    case 'response_rejected':
+      return `rejected simulated response ${str(d['reference'])}`
+    case 'response_cancelled':
+      return `cancelled simulated response ${str(d['reference'])}`
+    case 'response_finished':
+      return `finished simulated response ${str(d['reference'])} (${str(d['status']).replaceAll('_', ' ')})`
   }
 }
 

@@ -45,6 +45,14 @@ export const queryKeys = {
     liveDetail: (id: string) => ['incidents', 'live', 'detail', id] as const,
     liveTimeline: (id: string) => ['incidents', 'live', 'timeline', id] as const,
   },
+  response: {
+    all: () => ['response'] as const,
+    actions: () => ['response', 'actions'] as const,
+    playbooks: (params: object) => ['response', 'playbooks', params] as const,
+    playbook: (id: string) => ['response', 'playbook', id] as const,
+    executions: (params: object) => ['response', 'executions', params] as const,
+    execution: (id: string) => ['response', 'execution', id] as const,
+  },
   events: {
     all: () => ['events'] as const,
     list: (params: object) => ['events', 'list', params] as const,
