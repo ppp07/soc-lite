@@ -13,6 +13,7 @@ PACKAGES = [
     "modules/api_keys",
     "modules/detection",
     "modules/geoip",
+    "modules/incidents",
     "modules/ml",
 ]
 FORBIDDEN_MODULES = {

@@ -167,8 +167,33 @@ export const incidentSchema = z.object({
     })
     .nullish(),
   closure: z.object({ note: z.string(), closed_by: z.string(), closed_at: isoDateTime }).nullish(),
+  /** 'auto' = grouped by SOC-Lite (ADR-0018); older or manual incidents default to 'manual'. */
+  origin: z.enum(['manual', 'auto']).default('manual'),
+  entities: z
+    .object({ ips: z.array(z.string()), users: z.array(z.string()) })
+    .default({ ips: [], users: [] }),
+  first_alert_at: isoDateTime.nullish(),
+  last_alert_at: isoDateTime.nullish(),
+  /** The earlier resolved or closed incident this automatic one follows, if any. */
+  related_reference: z.string().nullish(),
 })
-export const incidentDetailSchema = incidentSchema.extend({ alerts: z.array(alertSchema) })
+export const correlationSignalSchema = z.object({
+  type: z.enum(['source_ip', 'account']),
+  value: z.string(),
+})
+export const alertCorrelationSchema = z.object({
+  alert_id: z.string(),
+  method: z.enum(['auto', 'manual']),
+  role: z.string(),
+  matched: z.string().nullish(),
+  signals: z.array(correlationSignalSchema),
+  gap_seconds: z.number().int().nullish(),
+  linked_at: isoDateTime,
+})
+export const incidentDetailSchema = incidentSchema.extend({
+  alerts: z.array(alertSchema),
+  correlation: z.array(alertCorrelationSchema).default([]),
+})
 export const incidentPageSchema = page(incidentSchema)
 
 export const assignableUsersSchema = z.object({
@@ -195,6 +220,7 @@ export type AlertPageData = z.infer<typeof alertPageSchema>
 export type Activity = z.infer<typeof activitySchema>
 export type ActivityPageData = z.infer<typeof activityPageSchema>
 export type Incident = z.infer<typeof incidentSchema>
+export type AlertCorrelation = z.infer<typeof alertCorrelationSchema>
 export type IncidentDetail = z.infer<typeof incidentDetailSchema>
 export type IncidentPageData = z.infer<typeof incidentPageSchema>
 export type AssignableUser = z.infer<typeof assignableUsersSchema>['items'][number]

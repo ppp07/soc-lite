@@ -265,3 +265,158 @@ describe('IncidentDetailPage', () => {
     expect(screen.queryByRole('button', { name: /Unlink alert/ })).not.toBeInTheDocument()
   })
 })
+
+describe('Automatic grouping (list)', () => {
+  it('marks automatic incidents and filters and orders by the URL choices', async () => {
+    const seen: URLSearchParams[] = []
+    server.use(
+      http.get('*/api/v1/incidents', ({ request }) => {
+        seen.push(new URL(request.url).searchParams)
+        return HttpResponse.json(
+          page([
+            makeIncident({
+              origin: 'auto',
+              title: 'Activity from 198.51.100.7: 3 related alert(s)',
+            }),
+            makeIncident({ id: 'c'.repeat(24), reference: 'INC-0002', title: 'Manual case' }),
+          ]),
+        )
+      }),
+    )
+    const { user } = await signInAt('/incidents')
+    const table = await screen.findByRole('table', { name: /Incidents, newest first/ })
+    const autoRow = within(table)
+      .getByText(/Activity from 198.51.100.7/)
+      .closest('tr')!
+    expect(within(autoRow).getByText('Auto')).toBeVisible()
+    const manualRow = within(table).getByText('Manual case').closest('tr')!
+    expect(within(manualRow).queryByText('Auto')).not.toBeInTheDocument()
+    expect(seen.at(-1)?.get('origin')).toBeNull()
+    expect(seen.at(-1)?.get('sort')).toBe('-created_at')
+
+    await user.selectOptions(screen.getByLabelText('Origin'), 'auto')
+    await waitFor(() => {
+      expect(seen.at(-1)?.get('origin')).toBe('auto')
+    })
+    await user.selectOptions(screen.getByLabelText('Order'), 'oldest')
+    await waitFor(() => {
+      expect(seen.at(-1)?.get('sort')).toBe('created_at')
+    })
+    expect(await screen.findByRole('table', { name: /Incidents, oldest first/ })).toBeVisible()
+  })
+
+  it('ignores an unknown origin or order in the URL instead of sending it', async () => {
+    const seen: URLSearchParams[] = []
+    server.use(
+      http.get('*/api/v1/incidents', ({ request }) => {
+        seen.push(new URL(request.url).searchParams)
+        return HttpResponse.json(page([]))
+      }),
+    )
+    await signInAt('/incidents?origin=%24ne&order=sideways')
+    expect(await screen.findByText('No incidents yet')).toBeVisible()
+    expect(seen.at(-1)?.get('origin')).toBeNull()
+    expect(seen.at(-1)?.get('sort')).toBe('-created_at')
+  })
+
+  it('clears the origin and order together with the other filters', async () => {
+    server.use(http.get('*/api/v1/incidents', () => HttpResponse.json(page([]))))
+    const { user } = await signInAt('/incidents?origin=auto&order=oldest')
+    expect(await screen.findByText('No incidents match these filters')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(await screen.findByText('No incidents yet')).toBeVisible()
+    expect(screen.getByLabelText('Origin')).toHaveValue('')
+  })
+})
+
+describe('Automatic grouping (detail)', () => {
+  const A = 'a'.repeat(24)
+  const B = 'd'.repeat(24)
+  const auto = () =>
+    makeIncidentDetail({
+      origin: 'auto',
+      created_by: 'system',
+      related_reference: 'INC-0000',
+      entities: { ips: ['198.51.100.7', '<b>not-an-ip</b>'], users: ['alice'] },
+      first_alert_at: '2026-11-30T08:00:00Z',
+      last_alert_at: '2026-11-30T08:30:00Z',
+      alerts: [
+        makeAlert({ id: A, title: 'Brute force from 198.51.100.7' }),
+        makeAlert({
+          id: B,
+          title: 'Success after failures <i>x</i>',
+          entities: { ips: ['198.51.100.7'], users: ['alice'] },
+        }),
+      ],
+      correlation: [
+        {
+          alert_id: A,
+          method: 'auto',
+          role: 'seed',
+          matched: null,
+          signals: [],
+          gap_seconds: 0,
+          linked_at: '2026-11-30T09:00:00Z',
+        },
+        {
+          alert_id: B,
+          method: 'auto',
+          role: 'related',
+          matched: A,
+          signals: [{ type: 'source_ip', value: '198.51.100.7' }],
+          gap_seconds: 600,
+          linked_at: '2026-11-30T09:00:00Z',
+        },
+      ],
+    })
+
+  it('explains why each alert is in an automatic incident, with links to events and alerts', async () => {
+    detailBackend(auto())
+    await signInAt(`/incidents/${ID}`)
+    const card = await screen.findByRole('region', { name: 'Why these alerts are grouped' })
+    expect(within(card).getByText('Earliest alert of the group')).toBeVisible()
+    expect(within(card).getByText('Related to an earlier alert')).toBeVisible()
+    expect(
+      within(card).getByText(
+        /Shares source IP 198\.51\.100\.7 with “Brute force from 198\.51\.100\.7”, 10 min apart\./,
+      ),
+    ).toBeVisible()
+    expect(within(card).getByText(/Follows an earlier incident.*INC-0000/)).toBeVisible()
+    const eventLinks = within(card).getAllByRole('link', { name: 'Show events from 198.51.100.7' })
+    expect(eventLinks.length).toBeGreaterThanOrEqual(2)
+    for (const link of eventLinks) expect(link.getAttribute('href')).toMatch(/^\/events\?/)
+    expect(
+      within(card).getByRole('link', { name: 'Brute force from 198.51.100.7' }),
+    ).toHaveAttribute('href', `/alerts/${A}`)
+    expect(screen.getByText('Grouped automatically')).toBeVisible()
+    expect(screen.getByText('SOC-Lite (automatic grouping)')).toBeVisible()
+  })
+
+  it('shows hostile values as text and never links a non-IP entity', async () => {
+    detailBackend(auto())
+    await signInAt(`/incidents/${ID}`)
+    const card = await screen.findByRole('region', { name: 'Why these alerts are grouped' })
+    expect(within(card).getByText('<b>not-an-ip</b>')).toBeVisible()
+    expect(within(card).queryByRole('link', { name: /not-an-ip/ })).not.toBeInTheDocument()
+    expect(within(card).getByText('Success after failures <i>x</i>')).toBeVisible()
+    expect(card.querySelector('b, i')).toBeNull()
+  })
+
+  it('shows no correlation card for an incident created by an analyst', async () => {
+    detailBackend()
+    await signInAt(`/incidents/${ID}`)
+    expect(await screen.findByRole('heading', { name: 'SSH brute force campaign' })).toBeVisible()
+    expect(screen.queryByText('Why these alerts are grouped')).not.toBeInTheDocument()
+  })
+
+  it('says when an alert was linked by an analyst inside an automatic incident', async () => {
+    const detail = auto()
+    detail.correlation = [
+      { ...detail.correlation[0]!, alert_id: A, method: 'manual', role: 'manual', signals: [] },
+    ]
+    detailBackend(detail)
+    await signInAt(`/incidents/${ID}`)
+    expect(await screen.findByText('Linked by an analyst')).toBeVisible()
+    expect(screen.getByText(/no automatic reason applies/)).toBeVisible()
+  })
+})

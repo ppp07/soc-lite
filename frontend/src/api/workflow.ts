@@ -23,6 +23,9 @@ export interface ListParams {
   to: string
   cursor?: string | undefined
   limit: number
+  /** Incident list only. */
+  origin?: 'auto' | 'manual' | undefined
+  sort?: 'created_at' | '-created_at' | undefined
 }
 
 const dayStart = (d: string) => (d ? `${d}T00:00:00Z` : undefined)
@@ -43,6 +46,8 @@ const listQuery = (p: ListParams) => ({
   to: dayEnd(p.to),
   cursor: p.cursor,
   limit: p.limit,
+  origin: p.origin,
+  sort: p.sort,
 })
 
 const post = <T>(

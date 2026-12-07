@@ -20,6 +20,7 @@ DETECTION_RULES = "detection_rules"
 ACTIVITY = "activity"
 INCIDENTS = "incidents"
 INCIDENT_ALERTS = "incident_alerts"
+CORRELATION_EXCLUSIONS = "correlation_exclusions"
 COUNTERS = "counters"
 REFRESH_TOKENS = "refresh_tokens"
 SOURCES = "sources"
@@ -101,6 +102,8 @@ def index_definitions(_settings: Settings) -> dict[str, list[IndexModel]]:
                 name="rule_entity_seen",
             ),
             IndexModel([("mitre.technique_id", ASCENDING)], name="technique"),
+            # Correlation: open alerts seen recently.
+            IndexModel([("status", ASCENDING), ("last_seen", DESCENDING)], name="status_last_seen"),
             IndexModel(
                 [("entities.ips", ASCENDING), ("created_at", DESCENDING)], name="ip_created"
             ),
@@ -126,6 +129,14 @@ def index_definitions(_settings: Settings) -> dict[str, list[IndexModel]]:
                 [("assignee_id", ASCENDING), ("status", ASCENDING), ("created_at", DESCENDING)],
                 name="assignee_status_created",
             ),
+            # Correlation candidates: automatic incidents that saw an alert recently.
+            IndexModel(
+                [("origin", ASCENDING), ("last_alert_at", DESCENDING)], name="origin_last_alert"
+            ),
+        ],
+        # Alerts an analyst removed from an automatic incident: never grouped automatically again.
+        CORRELATION_EXCLUSIONS: [
+            IndexModel([("alert_id", ASCENDING)], name="alert_unique", unique=True),
         ],
         INCIDENT_ALERTS: [
             # Duplicate prevention: an alert belongs to at most one incident (ADR-0010), which

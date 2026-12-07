@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router'
 
 import { describeError } from '../../api/errors'
 import type { IncidentDetail } from '../../api/schemas/workflow'
+import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Card, CardBody, CardHeader } from '../../components/ui/Card'
 import { ErrorState } from '../../components/ui/ErrorState'
@@ -17,6 +18,7 @@ import { useAuth } from '../auth/useAuth'
 import { HistorySection } from '../workflow/HistorySection'
 import { MutationFeedback } from '../workflow/MutationFeedback'
 import { PRIORITY_LABEL, RESOLUTION_TYPE_LABEL } from '../workflow/meta'
+import { CorrelationCard } from './CorrelationCard'
 import { IncidentActions } from './IncidentActions'
 import { useIncident, useIncidentActions, useIncidentTimeline } from './queries'
 
@@ -83,13 +85,18 @@ function IncidentBody({ incident }: { incident: IncidentDetail }) {
               <SeverityBadge severity={incident.severity} />
               <StatusBadge status={incident.status} />
               <span className="text-sm text-text-muted">{PRIORITY_LABEL[incident.priority]}</span>
+              {incident.origin === 'auto' ? <Badge>Grouped automatically</Badge> : null}
             </div>
             {incident.description ? (
               <p className="whitespace-pre-wrap text-text">{incident.description}</p>
             ) : null}
             <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
               <Item label="Assignee">{incident.assignee?.username ?? 'Unassigned'}</Item>
-              <Item label="Opened by">{incident.created_by}</Item>
+              <Item label="Opened by">
+                {incident.created_by === 'system'
+                  ? 'SOC-Lite (automatic grouping)'
+                  : incident.created_by}
+              </Item>
               <Item label="Opened">
                 <time dateTime={incident.created_at}>
                   {formatUtcLongDateTime(incident.created_at)} UTC
@@ -131,11 +138,13 @@ function IncidentBody({ incident }: { incident: IncidentDetail }) {
           </CardBody>
         </Card>
 
+        <CorrelationCard incident={incident} />
+
         <Card aria-labelledby="linked-title">
           <CardHeader
             title="Linked alerts"
             titleId="linked-title"
-            description="Closing the incident does not change these alerts."
+            description="Oldest first. Closing the incident does not change these alerts."
           />
           <CardBody>
             {incident.alerts.length === 0 ? (

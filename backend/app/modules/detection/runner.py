@@ -6,7 +6,7 @@ are prevented with the shared lock; across processes the unique alert fingerprin
 """
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 import structlog
 from pymongo.asynchronous.database import AsyncDatabase
@@ -41,6 +41,7 @@ async def run_periodically(
     interval_seconds: int,
     lock: asyncio.Lock,
     on_alerts: Callable[[], None] | None = None,
+    after_run: Callable[[], Awaitable[None]] | None = None,
 ) -> None:
     """Run detection every ``interval_seconds`` until cancelled. Failures never kill the loop."""
     while True:
@@ -52,6 +53,8 @@ async def run_periodically(
                 summary = await service.run()
             if on_alerts is not None and summary.alerts_created + summary.alerts_updated > 0:
                 on_alerts()
+            if after_run is not None:
+                await after_run()  # e.g. incident grouping; its own failures are contained
         except asyncio.CancelledError:
             raise
         except Exception:

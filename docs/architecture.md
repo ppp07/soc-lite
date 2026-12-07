@@ -45,7 +45,8 @@ flowchart LR
 | Raw-line store (`raw_logs`) | Not implemented; no current plan |
 | In-process event bus | Not implemented ([ADR-0002](adr/0002-in-process-event-bus.md) is a design that was not adopted) |
 | GeoIP enrichment | Planned, provider to be chosen on Day 15 |
-| Incident auto-grouping, response engine | Planned (Days 16–17) |
+| Incident auto-grouping | Implemented (Day 16) |
+| Response engine | Planned (Day 17) |
 | Attack and traffic simulator | Planned in a different shape (see [simulation.md](simulation.md)) |
 
 ## 3. Container view
@@ -190,7 +191,7 @@ soc-lite/
 | **Brute-force rules** | *Implemented.* Classic repeated-failure and brute-force, slow brute force, password spraying and distributed brute force (the last three are long-horizon rules, off by default; [ADR-0013](adr/0013-long-horizon-authentication-rules.md)). |
 | **ML anomaly detection** | `modules/ml` (Day 9, advisory only): features per (source IP, window), scikit-learn `IsolationForest`, a verified model registry (manifest in MongoDB, SHA-256 checked before unpickling), a background scorer that raises `source=ml` alerts through the shared `persist_detection` path, analyst feedback and a synthetic evaluation harness. Runs outside requests, never raises into the rule engine, and cannot block users or IPs. See [ml-anomaly-detection.md](ml-anomaly-detection.md) and [ADR-0006](adr/0006-isolation-forest-anomaly-detection.md). |
 | **Alert manager** | Deduplicates findings via fingerprint + suppression window (Day 6). Day 7 adds the lifecycle `new → acknowledged → in_progress → resolved / false_positive` with a validated transition table, assignment, resolution reasons, reopening, notes and history (`modules/detection/workflow.py`, `transitions.py`); alert storage stays in the detection module. |
-| **Incident manager** | `modules/incidents` (Day 7): incidents with references, severity/priority, a validated status machine, assignment, mandatory resolution/closure details and alert linking via `incident_alerts` (an alert belongs to at most one incident). Alerts and incidents are separate records: closing an incident never edits its alerts. Manual grouping only; automatic grouping and MTTA are planned (MTTR is on the dashboard when data exists). |
+| **Incident manager** | `modules/incidents` (Day 7): incidents with references, severity/priority, a validated status machine, assignment, mandatory resolution/closure details and alert linking via `incident_alerts` (an alert belongs to at most one incident). Alerts and incidents are separate records: closing an incident never edits its alerts. Grouping is manual or automatic (Day 16, [ADR-0018](adr/0018-incident-auto-grouping.md): a pure correlation planner plus an applier that claims alerts through the unique link index, so concurrent runs cannot create duplicates); MTTA is not computed (MTTR is on the dashboard when data exists). |
 | **Activity** | `modules/activity` (Day 7): append-only notes and history shared by alerts and incidents; the source of the alert history and incident timeline. Distinct from the audit log. |
 | **Response engine** | *Planned, not built.* Playbooks (`trigger → actions`), auto or approval mode, dry-run, revert. Actions write only to SOC-Lite's own collections. |
 | **Audit** | Append-only record of security-relevant actions. See [security.md §7](security.md#7-audit-logging). |

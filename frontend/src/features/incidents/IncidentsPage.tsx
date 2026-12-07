@@ -8,12 +8,14 @@ import { Table, Td, Th, THead, Tr } from '../../components/ui/Table'
 import { PageHeader } from '../../components/PageHeader'
 import { formatUtcDateTime } from '../../lib/format'
 import { ROUTES } from '../../routes'
+import { Field, Select } from '../../components/ui/Field'
 import { FilterBar } from '../workflow/FilterBar'
 import { ListState } from '../workflow/ListState'
 import { Pager } from '../workflow/Pager'
 import { INCIDENT_STATUS_OPTIONS, PRIORITY_LABEL } from '../workflow/meta'
 import { toListParams, useCursorPager, useListFilters } from '../workflow/useListFilters'
 import { useIncidentList } from './queries'
+import { useIncidentView } from './useIncidentView'
 
 export default function IncidentsPage() {
   return (
@@ -29,20 +31,65 @@ export default function IncidentsPage() {
 
 function IncidentsList() {
   const { filters, setFilter, clear, active, signature } = useListFilters(INCIDENT_STATUS_OPTIONS)
-  const pager = useCursorPager(signature)
-  const query = useIncidentList(toListParams(filters, pager.cursor))
+  const view = useIncidentView()
+  const pager = useCursorPager(`${signature}|${view.origin}|${view.order}`)
+  const query = useIncidentList({
+    ...toListParams(filters, pager.cursor),
+    origin: view.origin || undefined,
+    sort: view.order === 'oldest' ? 'created_at' : '-created_at',
+  })
+  const anyActive = active || view.active
   return (
     <>
+      <form
+        role="search"
+        aria-label="Incident view"
+        onSubmit={(e) => {
+          e.preventDefault()
+        }}
+        className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-6"
+      >
+        <Field label="Origin" htmlFor="incident-origin">
+          <Select
+            id="incident-origin"
+            value={view.origin}
+            onChange={(e) => {
+              view.setOrigin(e.target.value)
+            }}
+          >
+            <option value="">All incidents</option>
+            <option value="auto">Grouped automatically</option>
+            <option value="manual">Created by an analyst</option>
+          </Select>
+        </Field>
+        <Field label="Order" htmlFor="incident-order">
+          <Select
+            id="incident-order"
+            value={view.order}
+            onChange={(e) => {
+              view.setOrder(e.target.value)
+            }}
+          >
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+          </Select>
+        </Field>
+      </form>
       <FilterBar
         label="Filter incidents"
         filters={filters}
         statuses={INCIDENT_STATUS_OPTIONS}
-        active={active}
+        active={anyActive}
         onChange={setFilter}
-        onClear={clear}
+        onClear={() => {
+          clear()
+        }}
       />
       <Card>
-        <CardHeader title="Incidents" description="Newest first. Times are UTC." />
+        <CardHeader
+          title="Incidents"
+          description={`${view.order === 'oldest' ? 'Oldest' : 'Newest'} first. Times are UTC.`}
+        />
         <CardBody>
           <ListState
             query={query}
@@ -64,7 +111,7 @@ function IncidentsList() {
               ),
             }}
             emptyFiltered={
-              active
+              anyActive
                 ? {
                     title: 'No incidents match these filters',
                     message: 'Try removing a filter or widening the date range.',
@@ -74,7 +121,7 @@ function IncidentsList() {
           >
             {(data) => (
               <>
-                <Table caption="Incidents, newest first">
+                <Table caption={`Incidents, ${view.order} first`}>
                   <THead>
                     <Tr>
                       <Th>Reference</Th>
@@ -98,7 +145,14 @@ function IncidentsList() {
                             {i.reference}
                           </Link>
                         </Td>
-                        <Td className="min-w-64 font-medium">{i.title}</Td>
+                        <Td className="min-w-64 font-medium">
+                          {i.title}
+                          {i.origin === 'auto' ? (
+                            <span className="ml-2 align-middle">
+                              <Badge>Auto</Badge>
+                            </span>
+                          ) : null}
+                        </Td>
                         <Td>
                           <SeverityBadge severity={i.severity} />
                         </Td>

@@ -65,7 +65,7 @@ only ever pointed at systems we own and run in a sandbox.
 | **Log collectors and parsers** | Day 12 and Day 13 (both merged) provide a file collector (`collector/`) for Linux authentication logs and Nginx access and error logs. Nothing yet reads journald or syslog over the network; the `syslog_forwarder` source kind is still a label |
 | **Raw-line parsing / normalization** | Linux auth lines are parsed by the Day 12 collector, outside the backend. The rule-facing normaliser still reads only structured events; Nginx lines are parsed by the Day 13 collector too, and the normaliser gained `http_method`, `http_path` and `user_agent` for three `web.*` rules |
 | **Geo enrichment and geographic rules** | Day 15: offline GeoIP lookup from an operator-supplied MMDB file (nothing bundled or downloaded, no lookup service) and two **disabled-by-default** rules, `auth.new_country_login` and `auth.impossible_travel` ([ADR-0017](adr/0017-geoip-and-suspicious-login.md)). Off-hours detection is deliberately not built (no time-zone data). Thresholds are untuned reasoning, not measured |
-| **Incident auto-grouping** | Not built. Grouping is manual; MTTA is not computed (MTTR appears on the dashboard when data exists) |
+| **Incident auto-grouping** | Day 16: related alerts (shared IP or non-generic account, close in time) are grouped into incidents with stored reasons, an analyst override and reopen-on-recurrence ([ADR-0018](adr/0018-incident-auto-grouping.md)). Off in code, on in Compose. Defaults untuned. MTTA is not computed (MTTR appears on the dashboard when data exists) |
 | **Response playbooks** | Not built. The Response page is a placeholder |
 | **Attack simulator** | Not built as designed in [simulation.md](simulation.md). Only the ML synthetic generators and a detection benchmark corpus exist |
 | **Operator UI** | Events, Rules, Sources, Administration and Audit pages are live (Day 14). Remaining gaps are listed in [day14-operator-visibility.md](day14-operator-visibility.md) |
@@ -99,7 +99,7 @@ Days after 12 are provisional and will be re-checked against the code and review
 | Day | Milestone | Notes |
 |---|---|---|
 | 15 | **Suspicious-login detection** | GeoIP enrichment from a local MMDB database, new-country and impossible-travel rules with failure-context escalation. Branch `feat/day-15-geoip-suspicious-login`; design and limits in [ADR-0017](adr/0017-geoip-and-suspicious-login.md) and [geoip-and-suspicious-login.md](geoip-and-suspicious-login.md). Off-hours deferred |
-| 16 | **Incident auto-grouping** | Explainable grouping by entity and time window, analyst override, UI |
+| 16 | **Incident auto-grouping** | Explainable grouping by shared entity and time window, reopen policy, analyst override, Incidents page reasons and filters. Branch `feat/day-16-incident-auto-grouping`; [ADR-0018](adr/0018-incident-auto-grouping.md) |
 | 17 | **Simulated response** | Playbooks, approval, dry-run, revert, simulated blocklist, UI. Advisory only |
 | 18 | **Hardening and quality** | Security test pass, TLS/HSTS guidance, Dependabot triage, browser end-to-end tests, ML run outcome audit record, CI speed-up |
 | 19 | **Core checkpoint** | Real sshd and nginx containers to collectors to alerts to an incident, with controlled attacks against our own sandbox targets only; installation and deployment documentation |

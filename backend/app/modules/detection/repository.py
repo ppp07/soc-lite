@@ -89,6 +89,32 @@ class AlertsRepository:
     async def get(self, alert_id: ObjectId) -> Document | None:
         return await self._collection.find_one({"_id": alert_id})
 
+    async def find_recent_open(self, since: datetime, limit: int) -> tuple[list[Document], bool]:
+        """Open alerts seen at or after ``since``, newest first; True when ``limit`` cut the list.
+
+        Only what correlation needs is read (no evidence ids, params or details).
+        """
+        cursor = (
+            self._collection.find(
+                {
+                    "status": {"$in": [s.value for s in OPEN_STATUSES]},
+                    "last_seen": {"$gte": since},
+                },
+                {
+                    "rule_key": 1,
+                    "rule_name": 1,
+                    "severity": 1,
+                    "first_seen": 1,
+                    "last_seen": 1,
+                    "entities": 1,
+                },
+            )
+            .sort([("last_seen", DESCENDING), ("_id", DESCENDING)])
+            .limit(limit + 1)
+        )
+        docs = [d async for d in cursor]
+        return docs[:limit], len(docs) > limit
+
     async def find_by_ids(self, ids: list[ObjectId]) -> list[Document]:
         return [d async for d in self._collection.find({"_id": {"$in": ids}})]
 

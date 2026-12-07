@@ -60,6 +60,7 @@ EXPECTED = {
     ("post", "/api/v1/api-keys"): "admin",
     ("post", "/api/v1/detection/run"): "admin",
     ("post", "/api/v1/incidents"): "analyst",
+    ("post", "/api/v1/incidents/correlate"): "admin",
     ("post", "/api/v1/incidents/{incident_id}/alerts"): "analyst",
     ("post", "/api/v1/incidents/{incident_id}/notes"): "analyst",
     ("post", "/api/v1/incidents/{incident_id}/status"): "analyst",

@@ -41,6 +41,8 @@ class IncidentLinks:
         *,
         linked_by: str,
         max_total: int,
+        method: str = "manual",
+        reasons: dict[ObjectId, Document] | None = None,
     ) -> ObjectId:
         """Insert all links or none; returns the batch id that tags this call's links.
 
@@ -60,6 +62,8 @@ class IncidentLinks:
                 "linked_by": linked_by,
                 "linked_at": now,
                 "batch": batch,
+                "method": method,
+                "correlation": (reasons or {}).get(alert_id),
             }
             for alert_id in alert_ids
         ]
@@ -96,6 +100,14 @@ class IncidentLinks:
         # If the alert was linked elsewhere in the meantime the unique index refuses: leave it.
         with contextlib.suppress(DuplicateKeyError):
             await self._collection.insert_one(link)
+
+    async def links_for(self, incident_id: ObjectId, limit: int) -> list[Document]:
+        cursor = (
+            self._collection.find({"incident_id": incident_id})
+            .sort([("linked_at", ASCENDING), ("_id", ASCENDING)])
+            .limit(limit)
+        )
+        return [d async for d in cursor]
 
     async def count_for(self, incident_id: ObjectId) -> int:
         return await self._collection.count_documents({"incident_id": incident_id})

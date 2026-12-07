@@ -71,12 +71,15 @@ export const makeIncident = (over: Partial<Incident> = {}): Incident => ({
   created_by: 'ann',
   created_at: NOW,
   updated_at: NOW,
+  origin: 'manual',
+  entities: { ips: [], users: [] },
   ...over,
 })
 
 export const makeIncidentDetail = (over: Partial<IncidentDetail> = {}): IncidentDetail => ({
   ...makeIncident(),
   alerts: [makeAlert()],
+  correlation: [],
   ...over,
 })
 

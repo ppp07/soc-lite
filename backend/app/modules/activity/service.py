@@ -38,6 +38,30 @@ class ActivityService:
         )
         return _out(stored)
 
+    async def record_system(
+        self,
+        target_type: TargetType,
+        target_id: ObjectId,
+        kind: ActivityKind,
+        *,
+        text: str | None = None,
+        data: dict[str, Any] | None = None,
+    ) -> ActivityOut:
+        """History written by SOC-Lite itself (automatic grouping), never attributed to a user."""
+        stored = await self._repository.insert(
+            {
+                "target_type": target_type.value,
+                "target_id": target_id,
+                "kind": kind.value,
+                "actor_id": "system",
+                "actor_username": "system",
+                "actor_role": "system",
+                "text": text,
+                "data": data or {},
+            }
+        )
+        return _out(stored)
+
     async def discard(self, entry_id: str) -> None:
         await self._repository.discard(ObjectId(entry_id))
 

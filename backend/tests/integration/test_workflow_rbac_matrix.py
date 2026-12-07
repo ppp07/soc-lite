@@ -15,6 +15,8 @@ OID = "507f1f77bcf86cd799439011"
 PREFIXES = ("/api/v1/alerts", "/api/v1/incidents", "/api/v1/users/assignable")
 # Alert/incident reads that exist before this milestone remain viewer-readable.
 WRITES = {"post", "put", "patch", "delete"}
+# Operations that are admin only by design (ADR-0018): an analyst is refused, an admin is not.
+ADMIN_ONLY = {("post", "/api/v1/incidents/correlate")}
 
 
 def operations(client: TestClient) -> list[tuple[str, str]]:
@@ -67,4 +69,7 @@ def test_analyst_and_admin_are_not_blocked_by_role_on_any_write(
             status = db_client.request(
                 method.upper(), concrete(path), json={}, headers=team.tokens[who]
             ).status_code
+            if who == "analyst" and (method, path) in ADMIN_ONLY:
+                assert status == 403, (who, method, path)
+                continue
             assert status != 403, (who, method, path)  # 404/422 are fine: role passed
