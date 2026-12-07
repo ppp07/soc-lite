@@ -23,7 +23,9 @@ detection engine with MITRE ATT&CK mapping, Isolation Forest anomaly scoring, al
 management, a live dashboard with Server-Sent Events updates, and Alerts, Incidents, ML and
 Dashboard pages. Only the Response page is still a placeholder.
 
-**Built on the Day 14 branch (not yet merged):** operator visibility. Live Events, Rules, Sources, Administration and Audit pages, an admin-only audit read API (`GET /audit`), event filters and rule parameter forms generated from the server's schema; see [day14-operator-visibility.md](docs/day14-operator-visibility.md).
+**Day 15 branch (in progress):** offline GeoIP and two experimental suspicious-login rules (new country, impossible travel), disabled by default; see [ADR-0017](docs/adr/0017-geoip-and-suspicious-login.md) and [docs/geoip-and-suspicious-login.md](docs/geoip-and-suspicious-login.md).
+
+**Merged on Day 14:** operator visibility. Live Events, Rules, Sources, Administration and Audit pages, an admin-only audit read API (`GET /audit`), event filters and rule parameter forms generated from the server's schema; see [day14-operator-visibility.md](docs/day14-operator-visibility.md).
 
 **Built, pending merge:** a separate collector reads Linux authentication logs (Day 12) and Nginx access and
 error logs (Day 13; [lab report](docs/day13-nginx-lab.md)).

@@ -153,6 +153,20 @@ See [ADR-0004](adr/0004-jwt-with-rotating-refresh-tokens.md).
   visible; `npm audit` reports no production vulnerabilities. Residual risks are listed in
   [day14-operator-visibility.md](day14-operator-visibility.md), Stage 6.
 
+### 6.1 GeoIP, privacy and retention (Day 15, [ADR-0017](adr/0017-geoip-and-suspicious-login.md))
+
+- Source IPs are personal data. GeoIP lookups are **local**: a MaxMind-format file you supply
+  (`SOC_GEOIP_DB_PATH`), memory-mapped read-only. No address is sent to any service, and the
+  detection and geoip packages are covered by the no-network/no-process static test.
+- The database is an operator-supplied third-party file: obey its licence (GeoLite2 EULA and
+  account; DB-IP Lite requires CC BY 4.0 attribution). No key, token or credential is used or stored.
+- Locations are computed in memory at detection time and **never stored on events**. An alert keeps
+  country codes, a distance, elapsed time, a speed and the database build date; no coordinates, and
+  the alert's retention is that of alerts, the events' that of `SOC_EVENT_RETENTION_DAYS`.
+- Records from the database are untrusted input: validated, bounded and stripped of control characters.
+- GeoIP is inaccurate (see the ADR's limitations): alerts are prompts to ask the user, not proof,
+  and nothing blocks an account or address.
+
 ## 7. Audit logging
 
 Every security-relevant action writes an append-only record to `audit_logs`

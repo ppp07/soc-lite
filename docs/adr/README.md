@@ -22,6 +22,7 @@ the old one.
 | [0014](0014-linux-collector.md) | Linux authentication log collector | Accepted, implemented Day 12 |
 | [0015](0015-nginx-collector.md) | Nginx access and error log collection | Accepted, implemented Day 13 |
 | [0016](0016-operator-visibility.md) | Operator visibility: audit read API, event filters, operator UI and secret handling | Accepted (Day 14) |
+| [0017](0017-geoip-and-suspicious-login.md) | GeoIP enrichment (offline MMDB) and suspicious-login rules | Accepted (Day 15, experimental) |
 
 ## Template
 

@@ -122,6 +122,10 @@ geo enrichment, auto-grouping and simulated response) are described in the roadm
 
 ## 5. Backend design
 
+> **GeoIP (Day 15).** `app/modules/geoip/` is a standalone offline lookup (`GeoResolver` protocol, MMDB
+> implementation). The detection service enriches normalized events in memory for rules marked
+> `uses_geo`; rules stay pure. See [ADR-0017](adr/0017-geoip-and-suspicious-login.md).
+
 ### 5.1 Layering
 
 Every module under `backend/app/modules/<name>/` uses the same layers:
