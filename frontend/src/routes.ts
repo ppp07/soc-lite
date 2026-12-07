@@ -78,7 +78,7 @@ export const ROUTES = {
     path: '/response',
     title: 'Response',
     summary: 'Simulated playbooks, approvals and action history.',
-    planned: 'Simulated response is planned for Days 25–26.',
+    planned: 'Simulated response playbooks shipped on Day 17.',
     icon: Workflow,
     group: 'Respond',
   },

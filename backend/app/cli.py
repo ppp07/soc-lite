@@ -19,13 +19,15 @@ to mint extra admins without shell access to the deployment.
 import argparse
 import asyncio
 import getpass
+import json
 import sys
 
 from pydantic import ValidationError
 from pymongo.errors import PyMongoError
 
+from app.common.context import ActionContext
 from app.core.config import get_settings
-from app.core.errors import AppError
+from app.core.errors import AppError, ConflictError
 from app.db.client import create_client
 from app.db.indexes import ensure_indexes
 from app.modules.activity.repository import ActivityRepository
@@ -43,6 +45,9 @@ from app.modules.ml.artifacts import ModelLoadError, ModelStore
 from app.modules.ml.deps import build_scoring_service
 from app.modules.ml.repository import MlRepository
 from app.modules.ml.training import train_from_stored, train_synthetic
+from app.modules.response.deps import build_standalone_response_service
+from app.modules.response.schemas import PlaybookCreate
+from app.modules.response.seeds import SEED_PLAYBOOKS
 from app.modules.users.repository import UsersRepository
 from app.modules.users.schemas import Role, UserCreate
 from app.modules.users.service import UsersService
@@ -136,6 +141,51 @@ async def correlate() -> tuple[str, int]:
         await client.close()
 
 
+async def response_recover() -> int:
+    """Close out simulated runs whose process died mid-way. Writes execution records only."""
+    settings = get_settings()
+    if settings.mongodb_uri is None:
+        msg = "SOC_MONGODB_URI is not configured"
+        raise RuntimeError(msg)
+    client = create_client(settings)
+    try:
+        database = client[settings.mongodb_db]
+        await ensure_indexes(database, settings)
+        return await build_standalone_response_service(settings, database).recover_stale()
+    finally:
+        await client.close()
+
+
+async def seed_playbooks(username: str) -> tuple[int, int]:
+    """Install the starter playbooks that do not exist yet, as an existing administrator."""
+    settings = get_settings()
+    if settings.mongodb_uri is None:
+        msg = "SOC_MONGODB_URI is not configured"
+        raise RuntimeError(msg)
+    client = create_client(settings)
+    try:
+        database = client[settings.mongodb_db]
+        await ensure_indexes(database, settings)
+        service = build_standalone_response_service(settings, database)
+        users = UsersService(UsersRepository(database), AuditService(AuditRepository(database)))
+        admin = await users.find_by_username(username)
+        if admin is None or not admin.is_active or admin.role is not Role.ADMIN:
+            msg = "the user must be an existing active administrator"
+            raise RuntimeError(msg)
+        created = skipped = 0
+        for seed in SEED_PLAYBOOKS:
+            try:
+                await service.create_playbook(
+                    PlaybookCreate.model_validate(seed), ActionContext(admin)
+                )
+                created += 1
+            except ConflictError:
+                skipped += 1
+        return created, skipped
+    finally:
+        await client.close()
+
+
 async def ml_train(data: str, days: int) -> str:
     """Train, register and activate a model. The only way a model artifact is ever created."""
     settings = get_settings()
@@ -212,6 +262,13 @@ def main(argv: list[str] | None = None) -> int:
     reset.add_argument("--username", required=True)
     sub.add_parser("detect", help="run all enabled detection rules once and record alerts")
     sub.add_parser("correlate", help="group related alerts into incidents once")
+    sub.add_parser(
+        "response-recover", help="close out simulated playbook runs interrupted by a restart"
+    )
+    seed = sub.add_parser(
+        "seed-playbooks", help="install the starter simulated playbooks (as an existing admin)"
+    )
+    seed.add_argument("--username", required=True)
     train = sub.add_parser("ml-train", help="train, register and activate an anomaly model")
     train.add_argument("--data", choices=("synthetic", "stored"), required=True)
     train.add_argument("--days", type=int, default=14, help="history to use with --data stored")
@@ -233,6 +290,27 @@ def main(argv: list[str] | None = None) -> int:
         if not clean:
             print("error: ML scoring did not complete cleanly (see the summary)", file=sys.stderr)
             return 1
+        return 0
+
+    if args.command == "response-recover":
+        try:
+            print(json.dumps({"recovered": asyncio.run(response_recover())}))
+        except PyMongoError:
+            return _database_error()
+        except (AppError, RuntimeError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        return 0
+
+    if args.command == "seed-playbooks":
+        try:
+            created, skipped = asyncio.run(seed_playbooks(args.username))
+        except PyMongoError:
+            return _database_error()
+        except (AppError, RuntimeError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(json.dumps({"created": created, "skipped_existing": skipped}))
         return 0
 
     if args.command == "correlate":

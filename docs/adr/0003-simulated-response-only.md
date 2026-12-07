@@ -25,6 +25,14 @@ Enforcement:
    `socket`, or HTTP client modules, and every action type is in the catalog.
 4. The UI labels all response output as *Simulated*.
 
+## Update (Day 17)
+
+[ADR-0019](0019-simulated-response-playbooks.md) implements this decision. The catalog was refined to
+`block_ip`, `disable_account`, `isolate_endpoint`, `collect_evidence` and `notify_analyst`; results are
+stored on each playbook execution rather than in `response_actions` or `blocklist` collections, which
+were never created. The guarantees above still hold: a closed enum, server-stamped `simulated: true`,
+the static no-process/no-network test (now also covering `modules/response`) and *Simulated* labels.
+
 ## Consequences
 
 - Safe to demo and to run against any data.

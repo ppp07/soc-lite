@@ -45,6 +45,8 @@ from app.modules.ml.service_status import MlRuntimeState
 from app.modules.realtime.hub import RealtimeHub, Topic
 from app.modules.realtime.middleware import PublishOnWriteMiddleware
 from app.modules.realtime.router import router as realtime_router
+from app.modules.response.deps import build_standalone_response_service
+from app.modules.response.router import router as response_router
 from app.modules.sources.router import router as sources_router
 from app.modules.users.router import router as users_router
 
@@ -124,6 +126,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     raise
         else:
             logger.warning("db.not_configured", detail="SOC_MONGODB_URI is unset")
+        if client is not None:
+            try:  # close out simulated runs a previous process left half-way (ADR-0019)
+                recovered = await build_standalone_response_service(
+                    settings, client[settings.mongodb_db]
+                ).recover_stale()
+                if recovered:
+                    logger.warning("response.recovered_stale", count=recovered)
+            except Exception:
+                logger.error("response.recovery_failed", exc_info=True)
         detection_task: asyncio.Task[None] | None = None
         if client is not None and settings.detection_interval_seconds > 0:
             detection_task = asyncio.create_task(
@@ -225,6 +236,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api_v1.include_router(run_router)
     api_v1.include_router(ml_router)
     api_v1.include_router(incidents_router)
+    api_v1.include_router(response_router)
     api_v1.include_router(dashboard_router)
     api_v1.include_router(realtime_router)
     app.include_router(api_v1)

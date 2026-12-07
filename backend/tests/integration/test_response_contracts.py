@@ -26,7 +26,10 @@ pytestmark = pytest.mark.mongo
 
 SNAPSHOT = Path(__file__).resolve().parents[1] / "contract_shapes" / "operator_pages.json"
 # Free-form by design: the keys inside vary per event, rule or record.
-OPAQUE = {"metadata", "details", "params", "default_params", "params_schema"}
+OPAQUE = {
+    "metadata", "details", "params", "default_params", "params_schema",
+    "result", "playbook_snapshot",
+}  # fmt: skip
 ISO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
 
 

@@ -15,6 +15,8 @@ const detailPages = {
   login: lazy(() => import('./features/auth/LoginPage')),
   alert: lazy(() => import('./features/alerts/AlertDetailPage')),
   incident: lazy(() => import('./features/incidents/IncidentDetailPage')),
+  execution: lazy(() => import('./features/response/ExecutionDetailPage')),
+  playbook: lazy(() => import('./features/response/PlaybookDetailPage')),
 }
 
 const pages: Record<RouteKey, ReturnType<typeof lazy>> = {
@@ -62,6 +64,8 @@ export const appRoutes: RouteObject[] = [
               // Detail pages hang off their list page; nav highlighting follows the prefix.
               { path: 'alerts/:alertId', element: <detailPages.alert /> },
               { path: 'incidents/:incidentId', element: <detailPages.incident /> },
+              { path: 'response/executions/:executionId', element: <detailPages.execution /> },
+              { path: 'response/playbooks/:playbookId', element: <detailPages.playbook /> },
               {
                 element: <RequireAnalyst />,
                 children: analystKeys.map((key) => {

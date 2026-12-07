@@ -1,0 +1,291 @@
+{
+  "GET /incidents/{id}/timeline": {
+    "items": [
+      {
+        "actor_id": "string",
+        "actor_username": "string",
+        "data": {
+          "execution_id": "string",
+          "reference": "string",
+          "simulated": "boolean",
+          "status": "string"
+        },
+        "id": "string",
+        "kind": "string",
+        "text": "null|string",
+        "ts": "datetime"
+      }
+    ],
+    "next_cursor": "null"
+  },
+  "GET /response/actions": {
+    "items": [
+      {
+        "description": "string",
+        "impactful": "boolean",
+        "label": "string",
+        "params_schema": "object",
+        "simulated": "boolean",
+        "type": "string"
+      }
+    ],
+    "notice": "string"
+  },
+  "GET /response/executions": {
+    "items": [
+      {
+        "approval": {
+          "decided_at": "datetime",
+          "decided_by": {
+            "id": "string",
+            "username": "string"
+          },
+          "decision": "string",
+          "note": "null",
+          "required": "boolean"
+        },
+        "cancel_requested": "boolean",
+        "cancelled_by": "null",
+        "finished_at": "datetime",
+        "id": "string",
+        "incident": {
+          "id": "string",
+          "reference": "string"
+        },
+        "note": "null",
+        "notice": "string",
+        "playbook": {
+          "definition_hash": "string",
+          "id": "string",
+          "name": "string",
+          "version": "integer"
+        },
+        "real_world_effect": "string",
+        "reference": "string",
+        "requested_at": "datetime",
+        "requested_by": {
+          "id": "string",
+          "username": "string"
+        },
+        "simulated": "boolean",
+        "started_at": "datetime",
+        "status": "string",
+        "steps": [
+          {
+            "action": "string",
+            "condition": "null",
+            "depends_on": [
+              "(empty)"
+            ],
+            "error": "string",
+            "finished_at": "datetime",
+            "id": "string",
+            "label": "string",
+            "result": "object",
+            "skipped_reason": "null",
+            "started_at": "datetime",
+            "status": "string"
+          }
+        ],
+        "summary": {
+          "cancelled": "integer",
+          "completed": "integer",
+          "failed": "integer",
+          "skipped": "integer",
+          "total": "integer"
+        }
+      }
+    ],
+    "next_cursor": "null"
+  },
+  "GET /response/executions/{id}": {
+    "approval": {
+      "decided_at": "datetime",
+      "decided_by": {
+        "id": "string",
+        "username": "string"
+      },
+      "decision": "string",
+      "note": "null",
+      "required": "boolean"
+    },
+    "cancel_requested": "boolean",
+    "cancelled_by": "null",
+    "finished_at": "datetime",
+    "id": "string",
+    "incident": {
+      "id": "string",
+      "reference": "string"
+    },
+    "note": "null",
+    "notice": "string",
+    "playbook": {
+      "definition_hash": "string",
+      "id": "string",
+      "name": "string",
+      "version": "integer"
+    },
+    "playbook_snapshot": "object",
+    "real_world_effect": "string",
+    "reference": "string",
+    "requested_at": "datetime",
+    "requested_by": {
+      "id": "string",
+      "username": "string"
+    },
+    "simulated": "boolean",
+    "started_at": "datetime",
+    "status": "string",
+    "steps": [
+      {
+        "action": "string",
+        "condition": "null",
+        "depends_on": [
+          "(empty)"
+        ],
+        "error": "null",
+        "finished_at": "datetime",
+        "id": "string",
+        "label": "string",
+        "result": "object",
+        "skipped_reason": "null",
+        "started_at": "datetime",
+        "status": "string"
+      }
+    ],
+    "summary": {
+      "cancelled": "integer",
+      "completed": "integer",
+      "failed": "integer",
+      "skipped": "integer",
+      "total": "integer"
+    }
+  },
+  "GET /response/executions/{id} (failed step)": {
+    "approval": {
+      "decided_at": "datetime",
+      "decided_by": {
+        "id": "string",
+        "username": "string"
+      },
+      "decision": "string",
+      "note": "null",
+      "required": "boolean"
+    },
+    "cancel_requested": "boolean",
+    "cancelled_by": "null",
+    "finished_at": "datetime",
+    "id": "string",
+    "incident": {
+      "id": "string",
+      "reference": "string"
+    },
+    "note": "null",
+    "notice": "string",
+    "playbook": {
+      "definition_hash": "string",
+      "id": "string",
+      "name": "string",
+      "version": "integer"
+    },
+    "playbook_snapshot": "object",
+    "real_world_effect": "string",
+    "reference": "string",
+    "requested_at": "datetime",
+    "requested_by": {
+      "id": "string",
+      "username": "string"
+    },
+    "simulated": "boolean",
+    "started_at": "datetime",
+    "status": "string",
+    "steps": [
+      {
+        "action": "string",
+        "condition": "null",
+        "depends_on": [
+          "(empty)"
+        ],
+        "error": "string",
+        "finished_at": "datetime",
+        "id": "string",
+        "label": "string",
+        "result": "object",
+        "skipped_reason": "null",
+        "started_at": "datetime",
+        "status": "string"
+      }
+    ],
+    "summary": {
+      "cancelled": "integer",
+      "completed": "integer",
+      "failed": "integer",
+      "skipped": "integer",
+      "total": "integer"
+    }
+  },
+  "GET /response/playbooks": {
+    "items": [
+      {
+        "created_at": "datetime",
+        "created_by": "string",
+        "definition_hash": "string",
+        "description": "string",
+        "enabled": "boolean",
+        "id": "string",
+        "incident_statuses": [
+          "string"
+        ],
+        "name": "string",
+        "requires_approval": "boolean",
+        "severities": [
+          "string"
+        ],
+        "steps": [
+          {
+            "action": "string",
+            "condition": "null",
+            "depends_on": [
+              "(empty)"
+            ],
+            "id": "string",
+            "params": "object"
+          }
+        ],
+        "updated_at": "datetime",
+        "updated_by": "string",
+        "version": "integer"
+      }
+    ]
+  },
+  "GET /response/playbooks/{id}": {
+    "created_at": "datetime",
+    "created_by": "string",
+    "definition_hash": "string",
+    "description": "string",
+    "enabled": "boolean",
+    "id": "string",
+    "incident_statuses": [
+      "string"
+    ],
+    "name": "string",
+    "requires_approval": "boolean",
+    "severities": [
+      "string"
+    ],
+    "steps": [
+      {
+        "action": "string",
+        "condition": "null",
+        "depends_on": [
+          "(empty)"
+        ],
+        "id": "string",
+        "params": "object"
+      }
+    ],
+    "updated_at": "datetime",
+    "updated_by": "string",
+    "version": "integer"
+  }
+}

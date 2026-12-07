@@ -76,6 +76,15 @@ export const KNOWN_ACTIONS = [
   'incident.auto_link',
   'incident.auto_reopen',
   'incident.correlate',
+  'playbook.create',
+  'playbook.update',
+  'response.request',
+  'response.approve',
+  'response.reject',
+  'response.cancel',
+  'response.run',
+  'response.finish',
+  'response.recover',
   'audit.read',
 ] as const
 

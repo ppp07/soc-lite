@@ -166,6 +166,15 @@ class Settings(BaseSettings):
     incident_reopen_window_seconds: int = Field(default=86_400, ge=0, le=2_592_000)
     incident_max_alerts_per_run: int = Field(default=2_000, ge=100, le=20_000)
 
+    # Simulated response playbooks (ADR-0019). Everything they do stays inside SOC-Lite: there is
+    # no setting that enables a real action, because no such code path exists.
+    # False: whoever requested a run can never approve it (four-eyes). True is for a deployment
+    # with a single administrator and is recorded in the audit trail as a self-approval.
+    response_allow_self_approval: bool = False
+    # A run whose heartbeat is older than this is treated as interrupted and closed out.
+    response_stale_after_seconds: int = Field(default=300, ge=30, le=86_400)
+    response_max_active_executions: int = Field(default=200, ge=1, le=10_000)
+
     # --- GeoIP (ADR-0017) ----------------------------------------------------------------------
     # Path to a local MaxMind-format (MMDB) city or country database. Empty = no GeoIP: the geo
     # rules report themselves skipped. The file is read locally; addresses are never sent out.

@@ -114,7 +114,23 @@ erDiagram
     (`auto`|`manual`) and `correlation{role, matched, signals, gap_seconds}`. New collection
     `correlation_exclusions` (`alert_id` unique, `incident_reference`, `excluded_by`, `excluded_at`):
     alerts an analyst removed from an automatic incident. Alerts gain index `status_last_seen`.
-- Not created (as of Day 11): `raw_logs` (no raw-line store is planned), `playbooks`, `response_actions`, `blocklist` (response is planned, Day 17). `refresh_tokens` and `sources` arrived on Day 8, `ml_models` and `ml_feedback` on Day 9.
+  - Day 17 ([ADR-0019](adr/0019-simulated-response-playbooks.md)), two new collections, no change to existing ones:
+    - `playbooks`: `name`, `name_key` (case-folded, unique), `description`, `enabled`, `severities[]`,
+      `incident_statuses[]`, `requires_approval`, `steps[{id, action, params, depends_on, condition}]`,
+      `version`, `definition_hash`, `created_by`/`updated_by` (user ids), `created_at`, `updated_at`.
+      Indexes `name_unique`, `enabled_name`. No delete.
+    - `playbook_executions`: `reference` (`RSP-000001`, unique), `incident_id`, `incident_reference`,
+      `playbook_id`, `playbook_name`, `playbook_version`, `definition_hash`, `snapshot` (the frozen
+      definition), `status`, `active` (true until final), `requested_by{id,username}`, `requested_at`,
+      `note`, `approval{required, decision, decided_by, decided_at, note}`, `started_at`, `finished_at`,
+      `cancel_requested`, `cancelled_by`, `steps[{id, action, label, status, depends_on, condition,
+      started_at, finished_at, skipped_reason, error, result}]`, and run bookkeeping (`run_token`,
+      `run_by`, `heartbeat_at`, `recovered`). Indexes: `reference_unique`;
+      `one_active_per_incident_playbook` (**unique** on `(incident_id, playbook_id)`, partial on
+      `active: true`); `incident_requested`, `requested_id`, `status_requested`, `playbook`.
+      Every `result` carries `simulated: true` and `real_world_effect: "none"`.
+    - `counters` gains `{_id: "execution", seq}`; `activity` kinds gain `response_*` values.
+- Not created: `raw_logs` (no raw-line store is planned), `response_actions` and `blocklist` (superseded by `playbook_executions`; nothing real is blocked, so there is nothing to list). `refresh_tokens` and `sources` arrived on Day 8, `ml_models` and `ml_feedback` on Day 9.
 
 ## Collections
 

@@ -129,6 +129,11 @@ export const activityKindSchema = z.enum([
   'alert_unlinked',
   'incident_linked',
   'incident_unlinked',
+  'response_requested',
+  'response_approved',
+  'response_rejected',
+  'response_cancelled',
+  'response_finished',
 ])
 
 export const activitySchema = z.object({

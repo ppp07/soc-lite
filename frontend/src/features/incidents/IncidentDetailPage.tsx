@@ -16,6 +16,7 @@ import { formatUtcDateTime, formatUtcLongDateTime } from '../../lib/format'
 import { ROUTES } from '../../routes'
 import { useAuth } from '../auth/useAuth'
 import { HistorySection } from '../workflow/HistorySection'
+import { IncidentResponseCard } from '../response/IncidentResponseCard'
 import { MutationFeedback } from '../workflow/MutationFeedback'
 import { PRIORITY_LABEL, RESOLUTION_TYPE_LABEL } from '../workflow/meta'
 import { CorrelationCard } from './CorrelationCard'
@@ -139,6 +140,8 @@ function IncidentBody({ incident }: { incident: IncidentDetail }) {
         </Card>
 
         <CorrelationCard incident={incident} />
+
+        <IncidentResponseCard incidentId={incident.id} incidentStatus={incident.status} />
 
         <Card aria-labelledby="linked-title">
           <CardHeader
