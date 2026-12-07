@@ -3,6 +3,7 @@
     python -m app.cli create-admin --username alice --email alice@example.com
     python -m app.cli reset-admin-password --username alice
     python -m app.cli detect
+    python -m app.cli correlate
     python -m app.cli ml-train --data synthetic|stored [--days N]
     python -m app.cli ml-score
 
@@ -27,6 +28,8 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.db.client import create_client
 from app.db.indexes import ensure_indexes
+from app.modules.activity.repository import ActivityRepository
+from app.modules.activity.service import ActivityService
 from app.modules.audit.repository import AuditRepository
 from app.modules.audit.schemas import AuditAction, AuditOutcome
 from app.modules.audit.service import AuditService
@@ -34,6 +37,7 @@ from app.modules.auth.refresh_repository import RefreshTokensRepository
 from app.modules.detection.repository import AlertsRepository
 from app.modules.detection.runner import build_detection_service
 from app.modules.events.repository import EventsRepository
+from app.modules.incidents.auto_grouping import build_correlation_service
 from app.modules.ml import model as ml_model
 from app.modules.ml.artifacts import ModelLoadError, ModelStore
 from app.modules.ml.deps import build_scoring_service
@@ -106,6 +110,28 @@ async def detect() -> tuple[str, int]:
         await ensure_indexes(database, settings)
         summary = await build_detection_service(settings, database).run()
         return summary.model_dump_json(), summary.rule_errors + summary.detection_errors
+    finally:
+        await client.close()
+
+
+async def correlate() -> tuple[str, int]:
+    """Group related alerts into incidents once. Writes incident records only."""
+    settings = get_settings()
+    if settings.mongodb_uri is None:
+        msg = "SOC_MONGODB_URI is not configured"
+        raise RuntimeError(msg)
+    client = create_client(settings)
+    try:
+        database = client[settings.mongodb_db]
+        await ensure_indexes(database, settings)
+        service = build_correlation_service(
+            settings,
+            database,
+            ActivityService(ActivityRepository(database)),
+            AuditService(AuditRepository(database)),
+        )
+        summary = await service.run()
+        return summary.model_dump_json(), summary.errors
     finally:
         await client.close()
 
@@ -185,6 +211,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     reset.add_argument("--username", required=True)
     sub.add_parser("detect", help="run all enabled detection rules once and record alerts")
+    sub.add_parser("correlate", help="group related alerts into incidents once")
     train = sub.add_parser("ml-train", help="train, register and activate an anomaly model")
     train.add_argument("--data", choices=("synthetic", "stored"), required=True)
     train.add_argument("--days", type=int, default=14, help="history to use with --data stored")
@@ -205,6 +232,20 @@ def main(argv: list[str] | None = None) -> int:
         print(score_json)  # the full summary, whatever the outcome
         if not clean:
             print("error: ML scoring did not complete cleanly (see the summary)", file=sys.stderr)
+            return 1
+        return 0
+
+    if args.command == "correlate":
+        try:
+            summary_json, errors = asyncio.run(correlate())
+        except PyMongoError:
+            return _database_error()
+        except (AppError, RuntimeError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(summary_json)
+        if errors:
+            print(f"error: correlation run had {errors} error(s)", file=sys.stderr)
             return 1
         return 0
 

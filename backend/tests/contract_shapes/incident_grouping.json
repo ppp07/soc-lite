@@ -1,0 +1,131 @@
+{
+  "GET /incidents": {
+    "items": [
+      {
+        "alert_count": "integer",
+        "assignee": "null",
+        "closed_at": "null",
+        "closure": "null",
+        "created_at": "datetime",
+        "created_by": "string",
+        "description": "string",
+        "entities": {
+          "ips": [
+            "string"
+          ],
+          "users": [
+            "string"
+          ]
+        },
+        "first_alert_at": "datetime",
+        "id": "string",
+        "last_alert_at": "datetime",
+        "origin": "string",
+        "priority": "string",
+        "reference": "string",
+        "related_reference": "null",
+        "resolution": "null",
+        "resolved_at": "null",
+        "severity": "string",
+        "status": "string",
+        "title": "string",
+        "updated_at": "datetime"
+      }
+    ],
+    "next_cursor": "null"
+  },
+  "GET /incidents/{id}": {
+    "alert_count": "integer",
+    "alerts": [
+      {
+        "acknowledged_at": "null",
+        "acknowledged_by": "null",
+        "assignee": "null",
+        "count": "integer",
+        "created_at": "datetime",
+        "description": "string",
+        "entities": {
+          "ips": [
+            "string"
+          ],
+          "users": [
+            "string"
+          ]
+        },
+        "evidence_event_ids": [
+          "(empty)"
+        ],
+        "first_seen": "datetime",
+        "id": "string",
+        "incident": {
+          "id": "string",
+          "reference": "string"
+        },
+        "last_seen": "datetime",
+        "mitre": [
+          "(empty)"
+        ],
+        "mitre_unmapped_reason": "null",
+        "resolution": "null",
+        "rule_key": "string",
+        "rule_name": "string",
+        "severity": "string",
+        "severity_reason": "string",
+        "source": "string",
+        "status": "string",
+        "title": "string",
+        "updated_at": "datetime"
+      }
+    ],
+    "assignee": "null",
+    "closed_at": "null",
+    "closure": "null",
+    "correlation": [
+      {
+        "alert_id": "string",
+        "gap_seconds": "integer",
+        "linked_at": "datetime",
+        "matched": "null|string",
+        "method": "string",
+        "role": "string",
+        "signals": [
+          "(empty)"
+        ]
+      }
+    ],
+    "created_at": "datetime",
+    "created_by": "string",
+    "description": "string",
+    "entities": {
+      "ips": [
+        "string"
+      ],
+      "users": [
+        "string"
+      ]
+    },
+    "first_alert_at": "datetime",
+    "id": "string",
+    "last_alert_at": "datetime",
+    "origin": "string",
+    "priority": "string",
+    "reference": "string",
+    "related_reference": "null",
+    "resolution": "null",
+    "resolved_at": "null",
+    "severity": "string",
+    "status": "string",
+    "title": "string",
+    "updated_at": "datetime"
+  },
+  "POST /incidents/correlate": {
+    "alerts_attached": "integer",
+    "alerts_considered": "integer",
+    "alerts_truncated": "boolean",
+    "conflicts": "integer",
+    "errors": "integer",
+    "incidents_created": "integer",
+    "incidents_reopened": "integer",
+    "left_ungrouped": "integer"
+  }
+}

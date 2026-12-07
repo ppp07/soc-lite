@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
@@ -137,6 +137,34 @@ class LinkAlertsRequest(BaseModel):
         return self
 
 
+class IncidentEntities(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ips: list[str] = Field(default_factory=list)
+    users: list[str] = Field(default_factory=list)
+
+
+class CorrelationSignal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["source_ip", "account"]
+    value: str
+
+
+class AlertCorrelation(BaseModel):
+    """Why one alert is in an incident (ADR-0018). Manual links have no signals."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    alert_id: str
+    method: Literal["auto", "manual"]
+    role: str  # seed | related | supporting | attached | manual
+    matched: str | None = None  # alert id, or incident reference when attached
+    signals: list[CorrelationSignal] = Field(default_factory=list)
+    gap_seconds: int | None = None
+    linked_at: datetime
+
+
 class IncidentOut(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -156,10 +184,32 @@ class IncidentOut(BaseModel):
     closed_at: datetime | None = None
     resolution: ResolutionOut | None = None
     closure: ClosureOut | None = None
+    origin: Literal["manual", "auto"] = "manual"
+    entities: IncidentEntities = Field(default_factory=IncidentEntities)
+    first_alert_at: datetime | None = None
+    last_alert_at: datetime | None = None
+    # An automatic incident that continues an earlier resolved or closed one names it here.
+    related_reference: str | None = None
 
 
 class IncidentDetail(IncidentOut):
     alerts: list[AlertOut]
+    correlation: list[AlertCorrelation] = Field(default_factory=list)
+
+
+class CorrelationSummary(BaseModel):
+    """Result of one correlation run."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    alerts_considered: int
+    alerts_truncated: bool
+    incidents_created: int
+    alerts_attached: int
+    incidents_reopened: int
+    conflicts: int  # lost a race or hit a cap; converges on the next run
+    errors: int
+    left_ungrouped: int
 
 
 class IncidentPage(BaseModel):

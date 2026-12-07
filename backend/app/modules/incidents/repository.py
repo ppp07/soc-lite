@@ -21,6 +21,7 @@ class IncidentFilter:
     priorities: tuple[Priority, ...] = ()
     assignee_id: str | None = None
     unassigned: bool = False
+    origin: str | None = None  # 'auto' or 'manual'
     start: datetime | None = None  # created_at, inclusive
     end: datetime | None = None  # created_at, exclusive
 
@@ -37,6 +38,10 @@ def build_incident_query(flt: IncidentFilter) -> dict[str, Any]:
         query["assignee_id"] = None
     elif flt.assignee_id is not None:
         query["assignee_id"] = flt.assignee_id
+    if flt.origin == "auto":
+        query["origin"] = "auto"
+    elif flt.origin == "manual":
+        query["origin"] = {"$ne": "auto"}
     window: dict[str, datetime] = {}
     if flt.start is not None:
         window["$gte"] = flt.start
@@ -70,6 +75,38 @@ class IncidentsRepository:
         inserted = result.inserted_id
         assert isinstance(inserted, ObjectId)  # noqa: S101
         return inserted
+
+    async def correlation_candidates(self, since: datetime, limit: int) -> list[Document]:
+        """Automatic incidents (any status) that saw an alert at or after ``since``."""
+        cursor = (
+            self._collection.find({"origin": "auto", "last_alert_at": {"$gte": since}})
+            .sort("last_alert_at", DESCENDING)
+            .limit(limit)
+        )
+        return [d async for d in cursor]
+
+    async def set_aggregates(
+        self, incident_id: ObjectId, changes: Document, *, expected_auto_severity: str | None
+    ) -> None:
+        """Refresh derived fields. Severity moves only while it is still what the correlator
+        last set (an analyst's edit is never overwritten); entity and time fields always."""
+        severity_part = {
+            k: changes.pop(k)
+            for k in ("severity", "severity_rank", "auto_severity")
+            if k in changes
+        }
+        await self._collection.update_one(
+            {"_id": incident_id, "status": {"$ne": IncidentStatus.CLOSED.value}}, {"$set": changes}
+        )
+        if severity_part:
+            await self._collection.update_one(
+                {
+                    "_id": incident_id,
+                    "status": {"$ne": IncidentStatus.CLOSED.value},
+                    "severity": expected_auto_severity,
+                },
+                {"$set": severity_part},
+            )
 
     async def delete(self, incident_id: ObjectId) -> None:
         await self._collection.delete_one({"_id": incident_id})

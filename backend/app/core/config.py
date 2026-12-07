@@ -9,7 +9,7 @@ from enum import StrEnum
 from functools import lru_cache
 from ipaddress import IPv4Network, IPv6Network, ip_network
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -144,6 +144,27 @@ class Settings(BaseSettings):
     detection_slow_max_events: int = Field(default=200_000, ge=10_000, le=500_000)
     detection_late_max_age_seconds: int = Field(default=86_400, ge=0, le=604_800)
     detection_late_ingest_window_seconds: int = Field(default=3_600, ge=60, le=86_400)
+
+    # --- Incident auto-grouping (ADR-0018) -----------------------------------------------------
+    # Off by default (like the detection interval): grouping runs after each scheduled detection
+    # run and on demand (POST /incidents/correlate, ``python -m app.cli correlate``). It only
+    # creates and updates incident records; it never acts on anything outside SOC-Lite.
+    incident_correlation_enabled: bool = False
+    # Alerts are related only if they share an entity AND their time ranges are at most this far
+    # apart. Time proximity alone never groups anything.
+    incident_correlation_window_seconds: int = Field(default=3600, ge=60, le=86_400)
+    # How far back unlinked alerts are considered each run.
+    incident_correlation_lookback_seconds: int = Field(default=86_400, ge=3_600, le=604_800)
+    # Alerts below this severity (and the weak rules) can join an incident but never start one.
+    incident_min_severity: Literal["info", "low", "medium", "high", "critical"] = "medium"
+    # A single alert at or above this severity starts an incident by itself.
+    incident_solo_min_severity: Literal["info", "low", "medium", "high", "critical"] = "high"
+    # Otherwise this many related qualifying alerts are needed.
+    incident_min_alerts: int = Field(default=2, ge=1, le=20)
+    # A matching alert reopens a resolved incident within this long after resolution (0 = never;
+    # a new incident is made instead). Closed incidents are never touched.
+    incident_reopen_window_seconds: int = Field(default=86_400, ge=0, le=2_592_000)
+    incident_max_alerts_per_run: int = Field(default=2_000, ge=100, le=20_000)
 
     # --- GeoIP (ADR-0017) ----------------------------------------------------------------------
     # Path to a local MaxMind-format (MMDB) city or country database. Empty = no GeoIP: the geo

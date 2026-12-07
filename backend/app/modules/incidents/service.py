@@ -28,10 +28,12 @@ from app.modules.audit.schemas import AuditAction, AuditOutcome
 from app.modules.audit.service import AuditService
 from app.modules.detection.service import AlertsService
 from app.modules.events.schemas import Severity
+from app.modules.incidents.exclusions import CorrelationExclusions
 from app.modules.incidents.links import IncidentLinks
 from app.modules.incidents.repository import IncidentFilter, IncidentsRepository
 from app.modules.incidents.schemas import (
     MAX_ALERTS_PER_INCIDENT,
+    AlertCorrelation,
     AssignRequest,
     IncidentCreate,
     IncidentDetail,
@@ -69,12 +71,34 @@ def _public(doc: Document, alert_count: int) -> Document:
         "id": str(doc["_id"]),
         **{f: doc.get(f) for f in fields},
         "alert_count": alert_count,
+        "origin": "auto" if doc.get("origin") == "auto" else "manual",
+        "entities": doc.get("entities") if isinstance(doc.get("entities"), dict) else {},
+        "first_alert_at": doc.get("first_alert_at"),
+        "last_alert_at": doc.get("last_alert_at"),
+        "related_reference": doc.get("related_reference"),
         "assignee": (
             {"id": assignee_id, "username": assignee_name}
             if isinstance(assignee_id, str) and isinstance(assignee_name, str)
             else None
         ),
     }
+
+
+def _correlation(alert_id: str, link: Document) -> AlertCorrelation:
+    stored = link.get("correlation")
+    info = stored if isinstance(stored, dict) else {}
+    signals = info.get("signals")
+    return AlertCorrelation.model_validate(
+        {
+            "alert_id": alert_id,
+            "method": "auto" if link.get("method") == "auto" else "manual",
+            "role": info.get("role") if isinstance(info.get("role"), str) else "manual",
+            "matched": info.get("matched"),
+            "signals": signals if isinstance(signals, list) else [],
+            "gap_seconds": info.get("gap_seconds"),
+            "linked_at": link.get("linked_at"),
+        }
+    )
 
 
 class IncidentsService:
@@ -86,7 +110,9 @@ class IncidentsService:
         users: UsersService,
         activity: ActivityService,
         audit: AuditService,
+        exclusions: CorrelationExclusions | None = None,
     ) -> None:
+        self._exclusions = exclusions
         self._incidents = incidents
         self._links = links
         self._alerts = alerts
@@ -135,8 +161,20 @@ class IncidentsService:
         alerts = await self._alerts.get_many(alert_ids)
         # The count is always the true number of links, never the length of a fetched page.
         count = await self._links.count_for(incident_id)
+        link_docs = await self._links.links_for(incident_id, MAX_ALERTS_PER_INCIDENT)
+        by_alert = {str(d["alert_id"]): d for d in link_docs}
+        # Chronological, as the analyst reads an attack unfold; ties broken by id.
+        alerts.sort(key=lambda a: (a.first_seen, a.id))
         return IncidentDetail.model_validate(
-            {**_public(doc, count), "alerts": [a.model_dump() for a in alerts]}
+            {
+                **_public(doc, count),
+                "alerts": [a.model_dump() for a in alerts],
+                "correlation": [
+                    _correlation(a.id, by_alert[a.id]).model_dump()
+                    for a in alerts
+                    if a.id in by_alert
+                ],
+            }
         )
 
     async def _still_open(self, incident_id: ObjectId, undo: Callable[[], Awaitable[None]]) -> None:
@@ -517,7 +555,17 @@ class IncidentsService:
             # (restore() is idempotent if the closed-incident guard already restored it.)
             await self._cleanup(*self._discard_steps(written), lambda: self._links.restore(removed))
             raise
-        await self._audit_ok(ctx, AuditAction.INCIDENT_ALERT_UNLINK, incident_id, {"alerts": 1})
+        if removed.get("method") == "auto" and self._exclusions is not None:
+            # Analyst override: the next correlation run must not put this alert back.
+            await self._exclusions.add(
+                alert_oid, incident_reference=str(doc["reference"]), by=ctx.actor.id
+            )
+        await self._audit_ok(
+            ctx,
+            AuditAction.INCIDENT_ALERT_UNLINK,
+            incident_id,
+            {"alerts": 1, "excluded_from_auto_grouping": removed.get("method") == "auto"},
+        )
         return detail
 
     # --- notes / timeline -------------------------------------------------------------------

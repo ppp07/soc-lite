@@ -1,12 +1,13 @@
 """Application factory."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 import structlog
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from pymongo import AsyncMongoClient
 
 from app import __version__
 from app.common.ratelimit import RateLimiter
@@ -15,10 +16,14 @@ from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.request_id import REQUEST_ID_HEADER, RequestContextMiddleware
-from app.db.client import create_client, ping
+from app.db.client import Document, create_client, ping
 from app.db.indexes import ensure_indexes
+from app.modules.activity.repository import ActivityRepository
+from app.modules.activity.service import ActivityService
 from app.modules.api_keys.router import router as api_keys_router
+from app.modules.audit.repository import AuditRepository
 from app.modules.audit.router import router as audit_router
+from app.modules.audit.service import AuditService
 from app.modules.auth.router import router as auth_router
 from app.modules.dashboard.router import router as dashboard_router
 from app.modules.detection.router import alerts_router, rules_router, run_router
@@ -27,6 +32,10 @@ from app.modules.detection.workflow_router import router as alert_workflow_route
 from app.modules.events.router import router as events_router
 from app.modules.health.router import system_router, v1_router
 from app.modules.health.service import ReadinessCheck
+from app.modules.incidents.auto_grouping import (
+    build_correlation_service,
+    make_after_detection_hook,
+)
 from app.modules.incidents.router import router as incidents_router
 from app.modules.ingestion.router import router as ingestion_router
 from app.modules.ml.deps import build_scoring_service
@@ -50,6 +59,27 @@ CORS_ALLOWED_HEADERS = [
     "X-Requested-With",
     REQUEST_ID_HEADER,
 ]
+
+
+def _correlation_hook(
+    app: FastAPI, settings: Settings, client: AsyncMongoClient[Document]
+) -> Callable[[], Awaitable[None]] | None:
+    """Incident grouping after each scheduled detection run, only when enabled (ADR-0018)."""
+    if not settings.incident_correlation_enabled:
+        return None
+    database = client[settings.mongodb_db]
+    return make_after_detection_hook(
+        build_correlation_service(
+            settings,
+            database,
+            ActivityService(ActivityRepository(database)),
+            AuditService(AuditRepository(database)),
+        ),
+        app.state.correlation_lock,
+        on_change=lambda: app.state.realtime.publish(
+            Topic.INCIDENTS, Topic.ALERTS, Topic.DASHBOARD
+        ),
+    )
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -102,6 +132,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     settings.detection_interval_seconds,
                     app.state.detection_lock,
                     on_alerts=lambda: app.state.realtime.publish(Topic.ALERTS, Topic.DASHBOARD),
+                    after_run=_correlation_hook(app, settings, client),
                 )
             )
             logger.info("detection.scheduler_started", interval=settings.detection_interval_seconds)
@@ -148,6 +179,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.admin_lock = asyncio.Lock()
     app.state.realtime = RealtimeHub(settings.sse_max_subscribers, settings.sse_max_per_user)
     app.state.detection_lock = asyncio.Lock()  # one evaluation run at a time per process
+    app.state.correlation_lock = asyncio.Lock()  # one grouping run at a time per process
     app.state.ml_state = MlRuntimeState()  # separate from detection: ML can never block rules
     app.state.login_limiter = RateLimiter(settings.login_rate_limit_per_minute)
     app.state.refresh_limiter = RateLimiter(settings.refresh_rate_limit_per_minute)
