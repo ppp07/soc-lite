@@ -88,7 +88,7 @@ common, not containing the username.
 | POST | `/ingest/logs` | API key | **not built.** Raw-line parsing is planned on the collector side (Days 12–13), which will send structured events to `/ingest/events` |
 | GET | `/ingest/sources`, `/ingest/stats` | analyst | planned |
 
-Request: `{"events": [ {event}, ... ]}`. Each event (unknown fields rejected):
+Request: `{"events": [ {event}, ... ]}`. Each event (unknown fields rejected). For an external web application (authentication, retries, idempotency, privacy rules and e-commerce examples) see [ecommerce-integration-contract.md](ecommerce-integration-contract.md):
 
 | Field | Rules |
 |---|---|
