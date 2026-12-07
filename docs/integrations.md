@@ -5,6 +5,11 @@ SOC-Lite accepts structured security events over one authenticated HTTP endpoint
 keys to it, and reports its health. This page says what exists, how to use it, and, just as
 important, **what has and has not been tested**.
 
+For a web application that reports its own security events (login, checkout, admin activity), the
+conventions, retry behaviour and privacy rules are in
+[ecommerce-integration-contract.md](ecommerce-integration-contract.md). It adds no endpoint; it
+describes how to use this one.
+
 ## Verification status
 
 | Integration | Status |
