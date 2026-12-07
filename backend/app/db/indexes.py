@@ -21,6 +21,8 @@ ACTIVITY = "activity"
 INCIDENTS = "incidents"
 INCIDENT_ALERTS = "incident_alerts"
 CORRELATION_EXCLUSIONS = "correlation_exclusions"
+PLAYBOOKS = "playbooks"
+PLAYBOOK_EXECUTIONS = "playbook_executions"
 COUNTERS = "counters"
 REFRESH_TOKENS = "refresh_tokens"
 SOURCES = "sources"
@@ -143,6 +145,30 @@ def index_definitions(_settings: Settings) -> dict[str, list[IndexModel]]:
             # also makes the (incident, alert) pair unique.
             IndexModel([("alert_id", ASCENDING)], name="alert_unique", unique=True),
             IndexModel([("incident_id", ASCENDING), ("linked_at", ASCENDING)], name="incident"),
+        ],
+        PLAYBOOKS: [
+            IndexModel([("name_key", ASCENDING)], name="name_unique", unique=True),
+            IndexModel([("enabled", ASCENDING), ("name_key", ASCENDING)], name="enabled_name"),
+        ],
+        PLAYBOOK_EXECUTIONS: [
+            IndexModel([("reference", ASCENDING)], name="reference_unique", unique=True),
+            # Duplicate prevention (ADR-0019): one active execution per incident and playbook,
+            # enforced by the database. ``active`` is true until the execution is final.
+            IndexModel(
+                [("incident_id", ASCENDING), ("playbook_id", ASCENDING)],
+                name="one_active_per_incident_playbook",
+                unique=True,
+                partialFilterExpression={"active": True},
+            ),
+            IndexModel(
+                [("incident_id", ASCENDING), ("requested_at", DESCENDING), ("_id", DESCENDING)],
+                name="incident_requested",
+            ),
+            IndexModel([("requested_at", DESCENDING), ("_id", DESCENDING)], name="requested_id"),
+            IndexModel(
+                [("status", ASCENDING), ("requested_at", DESCENDING)], name="status_requested"
+            ),
+            IndexModel([("playbook_id", ASCENDING), ("requested_at", DESCENDING)], name="playbook"),
         ],
         DETECTION_RULES: [IndexModel([("key", ASCENDING)], name="key_unique", unique=True)],
         ML_MODELS: [

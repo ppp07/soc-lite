@@ -25,6 +25,18 @@ EXCLUDED = {
 }
 RANK = {"viewer": 1, "analyst": 2, "admin": 3}
 EXPECTED = {
+    ("get", "/api/v1/response/actions"): "viewer",
+    ("get", "/api/v1/response/executions"): "viewer",
+    ("get", "/api/v1/response/executions/{execution_id}"): "viewer",
+    ("get", "/api/v1/response/playbooks"): "viewer",
+    ("get", "/api/v1/response/playbooks/{playbook_id}"): "viewer",
+    ("patch", "/api/v1/response/playbooks/{playbook_id}"): "admin",
+    ("post", "/api/v1/response/executions/{execution_id}/approve"): "admin",
+    ("post", "/api/v1/response/executions/{execution_id}/cancel"): "analyst",
+    ("post", "/api/v1/response/executions/{execution_id}/reject"): "admin",
+    ("post", "/api/v1/response/executions/{execution_id}/run"): "analyst",
+    ("post", "/api/v1/response/incidents/{incident_id}/executions"): "analyst",
+    ("post", "/api/v1/response/playbooks"): "admin",
     ("delete", "/api/v1/api-keys/{key_id}"): "admin",
     ("delete", "/api/v1/incidents/{incident_id}/alerts/{alert_id}"): "analyst",
     ("get", "/api/v1/alerts"): "viewer",
@@ -77,7 +89,16 @@ EXPECTED = {
 
 def concrete(path: str) -> str:
     out = path
-    for name in ("event_id", "source_id", "key_id", "user_id", "alert_id", "incident_id"):
+    for name in (
+        "event_id",
+        "source_id",
+        "key_id",
+        "user_id",
+        "alert_id",
+        "incident_id",
+        "execution_id",
+        "playbook_id",
+    ):
         out = out.replace("{" + name + "}", OID)
     return out.replace("{key}", "web.not_found_scan")
 

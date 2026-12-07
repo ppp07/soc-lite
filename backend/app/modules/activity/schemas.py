@@ -27,6 +27,11 @@ class ActivityKind(StrEnum):
     ALERT_UNLINKED = "alert_unlinked"
     INCIDENT_LINKED = "incident_linked"  # recorded on the alert side
     INCIDENT_UNLINKED = "incident_unlinked"
+    RESPONSE_REQUESTED = "response_requested"  # simulated playbook run, incident side
+    RESPONSE_APPROVED = "response_approved"
+    RESPONSE_REJECTED = "response_rejected"
+    RESPONSE_CANCELLED = "response_cancelled"
+    RESPONSE_FINISHED = "response_finished"
 
 
 def _strip_controls(value: object) -> object:

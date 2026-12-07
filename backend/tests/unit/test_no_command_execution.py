@@ -14,6 +14,7 @@ PACKAGES = [
     "modules/detection",
     "modules/geoip",
     "modules/incidents",
+    "modules/response",
     "modules/ml",
 ]
 FORBIDDEN_MODULES = {

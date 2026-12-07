@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -247,3 +248,42 @@ def test_main_reset_admin_password_via_prompt(
     assert "No active administrator" in err
     assert NEW_PW not in err
     assert len(_audit(mongo_uri, db_name)) == 2  # one success, one denied
+
+
+@pytest.mark.anyio
+@pytest.mark.usefixtures("cli_env")
+async def test_seed_playbooks_installs_valid_starters_once_and_needs_an_admin(
+    mongo_uri: str, db_name: str
+) -> None:
+    from app.cli import seed_playbooks
+
+    await create_admin("root", "root@example.com", "a perfectly fine passphrase", force=False)
+    with MongoClient[dict[str, Any]](mongo_uri) as client:
+        client[db_name].users.insert_one(
+            {
+                "email": "v@example.com", "username": "vera", "password_hash": "x",
+                "role": "viewer", "is_active": True, "failed_login_count": 0,
+                "locked_until": None, "created_at": datetime.now(UTC), "last_login_at": None,
+            }
+        )  # fmt: skip
+    with pytest.raises(RuntimeError, match="administrator"):
+        await seed_playbooks("vera")
+    assert await seed_playbooks("root") == (3, 0)
+    assert await seed_playbooks("root") == (0, 3)
+    with MongoClient[dict[str, Any]](mongo_uri) as client:
+        docs = list(client[db_name].playbooks.find({}))
+        audit = client[db_name].audit_logs.count_documents({"action": "playbook.create"})
+    assert len(docs) == 3
+    assert audit == 3
+    impactful = {"block_ip", "disable_account", "isolate_endpoint"}
+    for doc in docs:
+        if any(s["action"] in impactful for s in doc["steps"]):
+            assert doc["requires_approval"] is True
+
+
+@pytest.mark.anyio
+@pytest.mark.usefixtures("cli_env")
+async def test_response_recover_reports_zero_when_nothing_is_stale() -> None:
+    from app.cli import response_recover
+
+    assert await response_recover() == 0
