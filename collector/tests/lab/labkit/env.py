@@ -188,7 +188,14 @@ class Lab:
         args += [*extra, image, *command]
         self.docker.call(*args)
 
-    def start_core(self) -> None:
+    def start_core(
+        self, *, backend_env: dict[str, str] | None = None, backend_extra: tuple[str, ...] = ()
+    ) -> None:
+        """Mongo, the backend (with a first administrator) and the TLS terminator.
+
+        ``backend_env`` and ``backend_extra`` (extra ``docker run`` flags, still checked by the
+        guard) let the Day 19 demonstration mount a synthetic GeoIP database; both default to none.
+        """
         self.run(
             MONGO,
             MONGO_IMAGE,
@@ -206,8 +213,9 @@ class Lab:
                 "SOC_JWT_SECRET": self.jwt_secret,
                 "SOC_LOG_JSON": "true",
                 "SOC_CORS_ALLOWED_ORIGINS": "http://localhost:5173",
+                **(backend_env or {}),
             },
-            extra=("--read-only", "--tmpfs", "/tmp"),  # noqa: S108 - inside the container
+            extra=("--read-only", "--tmpfs", "/tmp", *backend_extra),  # noqa: S108 - in container
         )
         self.wait_for(BACKEND, ["python", "-c", _HEALTH])
         create = self.exec(
