@@ -97,6 +97,25 @@ describe('AppShell: desktop', () => {
   })
 })
 
+describe('AppShell: data-source label', () => {
+  // Pages that show real backend data must not carry the dashboard's "Sample data" label.
+  // /response and /ml were missing from the allow-list (found in the Day 19 browser walkthrough).
+  it.each(['/response', '/ml', '/events', '/incidents', '/rules'])(
+    'does not call %s sample data',
+    async (path) => {
+      renderApp(path, { width: DESKTOP })
+      await screen.findByRole('heading', { level: 1 })
+      expect(within(screen.getByRole('banner')).queryByText('Sample data')).not.toBeInTheDocument()
+    },
+  )
+
+  it('still labels the simulated dashboard as sample data', async () => {
+    renderApp('/dashboard', { width: DESKTOP })
+    await screen.findByRole('heading', { level: 1, name: 'Dashboard' })
+    expect(within(screen.getByRole('banner')).getByText('Sample data')).toBeVisible()
+  })
+})
+
 describe('AppShell: mobile drawer', () => {
   const open = async (path = '/dashboard') => {
     const user = userEvent.setup()

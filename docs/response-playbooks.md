@@ -86,3 +86,10 @@ A recovered run shows the interrupted step as failed with "Interrupted" and unst
 - There is no revert, because nothing real changed.
 - Executions have no retention policy; they keep IPs and account names that were in the incident.
 - Steps run inside the request, which is fine for simulations but not for a future long-running action.
+- Targets come from the incident's alerts and are not checked against any identity source. Usernames in
+  alerts include names an attacker typed (for example probes for accounts that do not exist on the host),
+  so "would disable N account(s)" can count accounts that were never real. The Day 19 lab showed 7 for
+  one real victim plus six probed names. This is harmless while every action is a simulation; a real
+  action layer would first have to validate targets.
+- The simulated `block_ip` never lists private, loopback or reserved addresses as blockable (it reports
+  `not_blockable`), so a lab or internal-network demonstration shows "would block 0".

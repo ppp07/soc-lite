@@ -9,6 +9,9 @@ from an earlier run it says so.
 Nothing here was run against the user's own SOC-Lite stack. The lab has its own network, backend
 image, MongoDB (tmpfs, no volume), TLS proxy and two or three target hosts, all labeled
 `com.soc-lite.lab=collector-day12`, all named `soccollab-*`, and removed at the end of every run.
+(The Day 13 runs use `collector-day13`. The Day 19 demonstration reuses this lab under the label `day19`, keeps
+it running between commands and publishes one frontend on 127.0.0.1: see
+[day19-demonstration-guide.md](day19-demonstration-guide.md).)
 The session fixture snapshots every non-lab container, network and volume first and fails the run
 if any differs afterwards (this is itself a test).
 

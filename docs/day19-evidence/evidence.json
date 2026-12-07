@@ -1,0 +1,1947 @@
+{
+ "meta": {
+  "generated_at": "2026-12-07T12:56:45+00:00",
+  "label": "com.soc-lite.lab=day19",
+  "actors": {
+   "benign_client": "172.20.0.6",
+   "attacker": "172.20.0.7",
+   "attacker2": "172.20.0.8"
+  },
+  "note": "Lab evidence only. Not a statement about production readiness or real-world detection rates."
+ },
+ "scenarios": {
+  "A": {
+   "title": "Normal activity",
+   "verdict": "passed",
+   "error": null,
+   "checks": [
+    {
+     "check": "two ordinary SSH password logins succeeded",
+     "ok": true,
+     "observed": [
+      0,
+      0
+     ],
+     "expected": 0
+    },
+    {
+     "check": "two ordinary sudo commands succeeded",
+     "ok": true,
+     "observed": "uid=0 seen",
+     "expected": "uid=0"
+    },
+    {
+     "check": "the collector delivered both successful SSH logins",
+     "ok": true,
+     "observed": 2,
+     "expected": ">= 2"
+    },
+    {
+     "check": "the collector delivered the sudo activity",
+     "ok": true,
+     "observed": 2,
+     "expected": ">= 1"
+    },
+    {
+     "check": "the backend holds exactly the error responses (default emit policy), not the ordinary ones",
+     "ok": true,
+     "observed": {
+      "events": 1,
+      "requests_with_status_ge_400": 1
+     },
+     "expected": null
+    },
+    {
+     "check": "detection ran without rule errors",
+     "ok": true,
+     "observed": 0,
+     "expected": 0
+    },
+    {
+     "check": "normal activity raised no alert at all",
+     "ok": true,
+     "observed": [],
+     "expected": []
+    }
+   ],
+   "data": {
+    "http_requests_sent": 7,
+    "http_status_histogram": {
+     "200": 5,
+     "301": 1,
+     "404": 1
+    },
+    "detection_run": {
+     "rules_evaluated": 9,
+     "rule_errors": 0,
+     "events_evaluated": 19,
+     "alerts_created": 0,
+     "alerts_updated": 0,
+     "alerts_unchanged": 0,
+     "rules_skipped": [],
+     "detection_errors": 0
+    },
+    "events": [
+     {
+      "id": "6b16ad0e909784078f5a0057",
+      "timestamp": "2026-12-07T12:56:46.078000Z",
+      "category": "authentication",
+      "action": "ssh_login",
+      "outcome": "success",
+      "severity": "info",
+      "source_ip": "172.20.0.6",
+      "source_app": "sshd",
+      "metadata": {
+       "username": "dana5e0dae"
+      }
+     },
+     {
+      "id": "6b16ad0e909784078f5a0058",
+      "timestamp": "2026-12-07T12:56:46.354000Z",
+      "category": "authentication",
+      "action": "ssh_login",
+      "outcome": "success",
+      "severity": "info",
+      "source_ip": "172.20.0.6",
+      "source_app": "sshd",
+      "metadata": {
+       "username": "dana5e0dae"
+      }
+     },
+     {
+      "id": "6b16ad0e909784078f5a0059",
+      "timestamp": "2026-12-07T12:56:46.511000Z",
+      "category": "process",
+      "action": "sudo_command",
+      "outcome": "success",
+      "severity": "info",
+      "source_ip": "172.20.0.5",
+      "source_app": "sudo",
+      "metadata": {
+       "username": "dana5e0dae"
+      }
+     },
+     {
+      "id": "6b16ad0e909784078f5a005a",
+      "timestamp": "2026-12-07T12:56:46.603000Z",
+      "category": "process",
+      "action": "sudo_command",
+      "outcome": "success",
+      "severity": "info",
+      "source_ip": "172.20.0.5",
+      "source_app": "sudo",
+      "metadata": {
+       "username": "dana5e0dae"
+      }
+     },
+     {
+      "id": "6b16ad0e909784078f5a005b",
+      "timestamp": "2026-12-07T12:56:46Z",
+      "category": "web",
+      "action": "http_request",
+      "outcome": "failure",
+      "severity": "info",
+      "source_ip": "172.20.0.6",
+      "source_app": "nginx",
+      "metadata": {
+       "method": "GET",
+       "path": "/old-page.html",
+       "status_code": 404,
+       "user_agent": "Mozilla/5.0 (X11; Linux x86_64) LabBrowser/1.0"
+      }
+     }
+    ],
+    "actors": {
+     "benign_client": "172.20.0.6",
+     "benign_user": "dana5e0dae"
+    }
+   },
+   "notes": [
+    "Ordinary 200/302 responses are not emitted by the collector's default policy; that is a design choice, not a gap in this check."
+   ]
+  },
+  "B": {
+   "title": "Authentication attacks",
+   "verdict": "passed",
+   "error": null,
+   "checks": [
+    {
+     "check": "every guessed password was refused by sshd",
+     "ok": true,
+     "observed": 24,
+     "expected": 24
+    },
+    {
+     "check": "the backend holds the failed-login events",
+     "ok": true,
+     "observed": 24,
+     "expected": ">= 24"
+    },
+    {
+     "check": "repeated failures raised auth.repeated_failed_login",
+     "ok": true,
+     "observed": [
+      "auth.brute_force",
+      "auth.repeated_failed_login"
+     ],
+     "expected": null
+    },
+    {
+     "check": "a burst of >= 20 failures raised auth.brute_force",
+     "ok": true,
+     "observed": [
+      "auth.brute_force",
+      "auth.repeated_failed_login"
+     ],
+     "expected": null
+    },
+    {
+     "check": "the attacker then logged in with the right password",
+     "ok": true,
+     "observed": 0,
+     "expected": 0
+    },
+    {
+     "check": "a success after many failures raised auth.success_after_failures",
+     "ok": true,
+     "observed": [
+      "auth.brute_force",
+      "auth.repeated_failed_login",
+      "auth.success_after_failures"
+     ],
+     "expected": null
+    },
+    {
+     "check": "probing of non-existent accounts produced ssh_invalid_user events",
+     "ok": true,
+     "observed": 6,
+     "expected": ">= 1"
+    },
+    {
+     "check": "detection ran without rule errors",
+     "ok": true,
+     "observed": [
+      0,
+      0
+     ],
+     "expected": [
+      0,
+      0
+     ]
+    }
+   ],
+   "data": {
+    "attacker_ip": "172.20.0.7",
+    "victim": "victim06700d",
+    "detection_runs": [
+     {
+      "rules_evaluated": 9,
+      "rule_errors": 0,
+      "events_evaluated": 163,
+      "alerts_created": 2,
+      "alerts_updated": 0,
+      "alerts_unchanged": 0,
+      "rules_skipped": [],
+      "detection_errors": 0
+     },
+     {
+      "rules_evaluated": 9,
+      "rule_errors": 0,
+      "events_evaluated": 243,
+      "alerts_created": 1,
+      "alerts_updated": 2,
+      "alerts_unchanged": 0,
+      "rules_skipped": [],
+      "detection_errors": 0
+     }
+    ],
+    "alerts": [
+     {
+      "id": "6b16ad49909784078f5a0089",
+      "rule_key": "auth.success_after_failures",
+      "severity": "high",
+      "status": "new",
+      "title": "Successful login from 172.20.0.7 after 24 failures",
+      "ips": [
+       "172.20.0.7"
+      ],
+      "users": [
+       "victim06700d"
+      ],
+      "first_seen": "2026-12-07T12:56:52.759000Z",
+      "last_seen": "2026-12-07T12:57:16.358000Z",
+      "evidence_event_ids": [
+       "6b16ad15909784078f5a0060",
+       "6b16ad15909784078f5a0061",
+       "6b16ad15909784078f5a0062",
+       "6b16ad15909784078f5a0063",
+       "6b16ad19909784078f5a0064",
+       "6b16ad19909784078f5a0065",
+       "6b16ad19909784078f5a0066",
+       "6b16ad19909784078f5a0067",
+       "6b16ad1d909784078f5a0068",
+       "6b16ad1d909784078f5a0069",
+       "6b16ad1d909784078f5a006a",
+       "6b16ad1d909784078f5a006b",
+       "6b16ad20909784078f5a006c",
+       "6b16ad20909784078f5a006d",
+       "6b16ad20909784078f5a006e",
+       "6b16ad20909784078f5a006f",
+       "6b16ad25909784078f5a0070",
+       "6b16ad25909784078f5a0071",
+       "6b16ad25909784078f5a0072",
+       "6b16ad25909784078f5a0073"
+      ],
+      "incident": null
+     },
+     {
+      "id": "6b16ad2b909784078f5a0079",
+      "rule_key": "auth.brute_force",
+      "severity": "high",
+      "status": "new",
+      "title": "30 failed authentications (potential brute force) from 172.20.0.7",
+      "ips": [
+       "172.20.0.7"
+      ],
+      "users": [
+       "admin06700dx",
+       "git06700dx",
+       "oracle06700dx",
+       "postgres06700dx",
+       "test06700dx",
+       "ubuntu06700dx",
+       "victim06700d"
+      ],
+      "first_seen": "2026-12-07T12:56:52.759000Z",
+      "last_seen": "2026-12-07T12:57:34.870000Z",
+      "evidence_event_ids": [
+       "6b16ad15909784078f5a0060",
+       "6b16ad15909784078f5a0061",
+       "6b16ad15909784078f5a0062",
+       "6b16ad15909784078f5a0063",
+       "6b16ad19909784078f5a0064",
+       "6b16ad19909784078f5a0065",
+       "6b16ad19909784078f5a0066",
+       "6b16ad19909784078f5a0067",
+       "6b16ad1d909784078f5a0068",
+       "6b16ad1d909784078f5a0069",
+       "6b16ad1d909784078f5a006a",
+       "6b16ad1d909784078f5a006b",
+       "6b16ad20909784078f5a006c",
+       "6b16ad20909784078f5a006d",
+       "6b16ad20909784078f5a006e",
+       "6b16ad20909784078f5a006f",
+       "6b16ad25909784078f5a0070",
+       "6b16ad25909784078f5a0071",
+       "6b16ad25909784078f5a0072",
+       "6b16ad25909784078f5a0073"
+      ],
+      "incident": null
+     },
+     {
+      "id": "6b16ad2b909784078f5a0078",
+      "rule_key": "auth.repeated_failed_login",
+      "severity": "medium",
+      "status": "new",
+      "title": "30 failed authentications from 172.20.0.7",
+      "ips": [
+       "172.20.0.7"
+      ],
+      "users": [
+       "admin06700dx",
+       "git06700dx",
+       "oracle06700dx",
+       "postgres06700dx",
+       "test06700dx",
+       "ubuntu06700dx",
+       "victim06700d"
+      ],
+      "first_seen": "2026-12-07T12:56:52.759000Z",
+      "last_seen": "2026-12-07T12:57:34.870000Z",
+      "evidence_event_ids": [
+       "6b16ad15909784078f5a0060",
+       "6b16ad15909784078f5a0061",
+       "6b16ad15909784078f5a0062",
+       "6b16ad15909784078f5a0063",
+       "6b16ad19909784078f5a0064",
+       "6b16ad19909784078f5a0065",
+       "6b16ad19909784078f5a0066",
+       "6b16ad19909784078f5a0067",
+       "6b16ad1d909784078f5a0068",
+       "6b16ad1d909784078f5a0069",
+       "6b16ad1d909784078f5a006a",
+       "6b16ad1d909784078f5a006b",
+       "6b16ad20909784078f5a006c",
+       "6b16ad20909784078f5a006d",
+       "6b16ad20909784078f5a006e",
+       "6b16ad20909784078f5a006f",
+       "6b16ad25909784078f5a0070",
+       "6b16ad25909784078f5a0071",
+       "6b16ad25909784078f5a0072",
+       "6b16ad25909784078f5a0073"
+      ],
+      "incident": null
+     }
+    ],
+    "events_sample": [
+     {
+      "id": "6b16ad15909784078f5a0060",
+      "timestamp": "2026-12-07T12:56:52.759000Z",
+      "category": "authentication",
+      "action": "ssh_login",
+      "outcome": "failure",
+      "severity": "low",
+      "source_ip": "172.20.0.7",
+      "source_app": "sshd",
+      "metadata": {
+       "username": "victim06700d"
+      }
+     },
+     {
+      "id": "6b16ad15909784078f5a0061",
+      "timestamp": "2026-12-07T12:56:52.759000Z",
+      "category": "authentication",
+      "action": "ssh_login",
+      "outcome": "failure",
+      "severity": "low",
+      "source_ip": "172.20.0.7",
+      "source_app": "sshd",
+      "metadata": {
+       "username": "victim06700d"
+      }
+     },
+     {
+      "id": "6b16ad15909784078f5a0062",
+      "timestamp": "2026-12-07T12:56:52.759000Z",
+      "category": "authentication",
+      "action": "ssh_login",
+      "outcome": "failure",
+      "severity": "low",
+      "source_ip": "172.20.0.7",
+      "source_app": "sshd",
+      "metadata": {
+       "username": "victim06700d"
+      }
+     },
+     {
+      "id": "6b16ad2c909784078f5a007c",
+      "timestamp": "2026-12-07T12:57:16.859000Z",
+      "category": "authentication",
+      "action": "ssh_invalid_user",
+      "outcome": "unknown",
+      "severity": "info",
+      "source_ip": "172.20.0.7",
+      "source_app": "sshd",
+      "metadata": {
+       "username": "admin06700dx"
+      }
+     },
+     {
+      "id": "6b16ad30909784078f5a007e",
+      "timestamp": "2026-12-07T12:57:20.615000Z",
+      "category": "authentication",
+      "action": "ssh_invalid_user",
+      "outcome": "unknown",
+      "severity": "info",
+      "source_ip": "172.20.0.7",
+      "source_app": "sshd",
+      "metadata": {
+       "username": "oracle06700dx"
+      }
+     }
+    ],
+    "counts": {
+     "failed_login_events": 24,
+     "invalid_user_events": 6
+    }
+   },
+   "notes": []
+  },
+  "C": {
+   "title": "Web attacks",
+   "verdict": "passed",
+   "error": null,
+   "checks": [
+    {
+     "check": "the opt-in rule web.server_errors was enabled through the admin API (a switch, not a threshold)",
+     "ok": true,
+     "observed": 200,
+     "expected": 200
+    },
+    {
+     "check": "the lab nginx really answered the server-error requests with 5xx",
+     "ok": true,
+     "observed": [
+      502
+     ],
+     "expected": ">= 500"
+    },
+    {
+     "check": "the backend holds the attacker's web events",
+     "ok": true,
+     "observed": 48,
+     "expected": ">= 40"
+    },
+    {
+     "check": "the backend holds the server-error events",
+     "ok": true,
+     "observed": 25,
+     "expected": ">= 25"
+    },
+    {
+     "check": "suspicious requests (traversal, secrets, probes, scanner agents) raised web.suspicious_requests",
+     "ok": true,
+     "observed": [
+      "auth.brute_force",
+      "auth.repeated_failed_login",
+      "auth.success_after_failures",
+      "web.not_found_scan",
+      "web.suspicious_requests"
+     ],
+     "expected": null
+    },
+    {
+     "check": "30 distinct missing paths raised web.not_found_scan",
+     "ok": true,
+     "observed": [
+      "auth.brute_force",
+      "auth.repeated_failed_login",
+      "auth.success_after_failures",
+      "web.not_found_scan",
+      "web.suspicious_requests"
+     ],
+     "expected": null
+    },
+    {
+     "check": "25 server errors raised web.server_errors",
+     "ok": true,
+     "observed": [
+      "web.server_errors"
+     ],
+     "expected": null
+    },
+    {
+     "check": "detection ran without rule errors",
+     "ok": true,
+     "observed": 0,
+     "expected": 0
+    }
+   ],
+   "data": {
+    "rule_enabled": {
+     "web.server_errors": true
+    },
+    "attacker_status_histogram": {
+     "200": 8,
+     "400": 3,
+     "404": 45
+    },
+    "server_error_statuses": [
+     502
+    ],
+    "detection_run": {
+     "rules_evaluated": 10,
+     "rule_errors": 0,
+     "events_evaluated": 462,
+     "alerts_created": 3,
+     "alerts_updated": 0,
+     "alerts_unchanged": 3,
+     "rules_skipped": [],
+     "detection_errors": 0
+    },
+    "attacker_ip": "172.20.0.7",
+    "attacker2_ip": "172.20.0.8",
+    "alerts_attacker": [
+     {
+      "id": "6b16ad4c909784078f5a00d6",
+      "rule_key": "web.not_found_scan",
+      "severity": "low",
+      "status": "new",
+      "title": "45 not-found responses across 45 paths for 172.20.0.7",
+      "ips": [
+       "172.20.0.7"
+      ],
+      "users": [],
+      "first_seen": "2026-12-07T12:57:47Z",
+      "last_seen": "2026-12-07T12:57:47Z",
+      "evidence_event_ids": [
+       "6b16ad4b909784078f5a008f",
+       "6b16ad4b909784078f5a0090",
+       "6b16ad4b909784078f5a0091",
+       "6b16ad4b909784078f5a0092",
+       "6b16ad4b909784078f5a0093",
+       "6b16ad4b909784078f5a0094",
+       "6b16ad4b909784078f5a0095",
+       "6b16ad4b909784078f5a0096",
+       "6b16ad4b909784078f5a0097",
+       "6b16ad4b909784078f5a0098",
+       "6b16ad4b909784078f5a0099",
+       "6b16ad4b909784078f5a009a",
+       "6b16ad4b909784078f5a009b",
+       "6b16ad4b909784078f5a009c",
+       "6b16ad4b909784078f5a009d",
+       "6b16ad4b909784078f5a009e",
+       "6b16ad4b909784078f5a009f",
+       "6b16ad4b909784078f5a00a0",
+       "6b16ad4b909784078f5a00a1",
+       "6b16ad4b909784078f5a00a2"
+      ],
+      "incident": null
+     },
+     {
+      "id": "6b16ad4c909784078f5a00d5",
+      "rule_key": "web.suspicious_requests",
+      "severity": "medium",
+      "status": "new",
+      "title": "18 suspicious web requests from 172.20.0.7",
+      "ips": [
+       "172.20.0.7"
+      ],
+      "users": [],
+      "first_seen": "2026-12-07T12:57:47Z",
+      "last_seen": "2026-12-07T12:57:47Z",
+      "evidence_event_ids": [
+       "6b16ad4b909784078f5a008c",
+       "6b16ad4b909784078f5a008d",
+       "6b16ad4b909784078f5a008e",
+       "6b16ad4b909784078f5a008f",
+       "6b16ad4b909784078f5a0090",
+       "6b16ad4b909784078f5a0091",
+       "6b16ad4b909784078f5a0092",
+       "6b16ad4b909784078f5a0093",
+       "6b16ad4b909784078f5a0094",
+       "6b16ad4b909784078f5a0095",
+       "6b16ad4b909784078f5a0096",
+       "6b16ad4b909784078f5a0097",
+       "6b16ad4b909784078f5a0098",
+       "6b16ad4b909784078f5a0099",
+       "6b16ad4b909784078f5a009a",
+       "6b16ad4b909784078f5a009b",
+       "6b16ad4b909784078f5a009c",
+       "6b16ad4b909784078f5a009d"
+      ],
+      "incident": null
+     }
+    ],
+    "alerts_attacker2": [
+     {
+      "id": "6b16ad4c909784078f5a00d7",
+      "rule_key": "web.server_errors",
+      "severity": "low",
+      "status": "new",
+      "title": "25 server error responses from 172.20.0.8",
+      "ips": [
+       "172.20.0.8"
+      ],
+      "users": [],
+      "first_seen": "2026-12-07T12:57:47Z",
+      "last_seen": "2026-12-07T12:57:47Z",
+      "evidence_event_ids": [
+       "6b16ad4c909784078f5a00bc",
+       "6b16ad4c909784078f5a00bd",
+       "6b16ad4c909784078f5a00be",
+       "6b16ad4c909784078f5a00bf",
+       "6b16ad4c909784078f5a00c0",
+       "6b16ad4c909784078f5a00c1",
+       "6b16ad4c909784078f5a00c2",
+       "6b16ad4c909784078f5a00c3",
+       "6b16ad4c909784078f5a00c4",
+       "6b16ad4c909784078f5a00c5",
+       "6b16ad4c909784078f5a00c6",
+       "6b16ad4c909784078f5a00c7",
+       "6b16ad4c909784078f5a00c8",
+       "6b16ad4c909784078f5a00c9",
+       "6b16ad4c909784078f5a00ca",
+       "6b16ad4c909784078f5a00cb",
+       "6b16ad4c909784078f5a00cc",
+       "6b16ad4c909784078f5a00cd",
+       "6b16ad4c909784078f5a00ce",
+       "6b16ad4c909784078f5a00cf"
+      ],
+      "incident": null
+     }
+    ],
+    "events_sample": [
+     {
+      "id": "6b16ad4b909784078f5a008c",
+      "timestamp": "2026-12-07T12:57:47Z",
+      "category": "web",
+      "action": "http_request",
+      "outcome": "failure",
+      "severity": "info",
+      "source_ip": "172.20.0.7",
+      "source_app": "nginx",
+      "metadata": {
+       "method": "GET",
+       "path": "/../../etc/passwd",
+       "status_code": 400
+      }
+     },
+     {
+      "id": "6b16ad4b909784078f5a008d",
+      "timestamp": "2026-12-07T12:57:47Z",
+      "category": "web",
+      "action": "http_request",
+      "outcome": "failure",
+      "severity": "info",
+      "source_ip": "172.20.0.7",
+      "source_app": "nginx",
+      "metadata": {
+       "method": "GET",
+       "path": "/%2e%2e/%2e%2e/etc/passwd",
+       "status_code": 400
+      }
+     },
+     {
+      "id": "6b16ad4b909784078f5a008e",
+      "timestamp": "2026-12-07T12:57:47Z",
+      "category": "web",
+      "action": "http_request",
+      "outcome": "failure",
+      "severity": "info",
+      "source_ip": "172.20.0.7",
+      "source_app": "nginx",
+      "metadata": {
+       "method": "GET",
+       "path": "/a/..%2f..%2fetc/shadow",
+       "status_code": 400
+      }
+     },
+     {
+      "id": "6b16ad4c909784078f5a00bc",
+      "timestamp": "2026-12-07T12:57:47Z",
+      "category": "web",
+      "action": "http_request",
+      "outcome": "failure",
+      "severity": "low",
+      "source_ip": "172.20.0.8",
+      "source_app": "nginx",
+      "metadata": {
+       "method": "GET",
+       "path": "/boom",
+       "status_code": 502,
+       "user_agent": "Mozilla/5.0 (X11; Linux x86_64) LabBrowser/1.0"
+      }
+     },
+     {
+      "id": "6b16ad4c909784078f5a00bd",
+      "timestamp": "2026-12-07T12:57:47Z",
+      "category": "web",
+      "action": "http_request",
+      "outcome": "failure",
+      "severity": "low",
+      "source_ip": "172.20.0.8",
+      "source_app": "nginx",
+      "metadata": {
+       "method": "GET",
+       "path": "/boom",
+       "status_code": 502,
+       "user_agent": "Mozilla/5.0 (X11; Linux x86_64) LabBrowser/1.0"
+      }
+     }
+    ],
+    "counts": {
+     "attacker_web_events": 48,
+     "server_error_events": 25
+    }
+   },
+   "notes": []
+  },
+  "D": {
+   "title": "GeoIP (synthetic data) and missing database",
+   "verdict": "passed",
+   "error": null,
+   "checks": [
+    {
+     "check": "opt-in rule auth.impossible_travel enabled through the admin API",
+     "ok": true,
+     "observed": 200,
+     "expected": 200
+    },
+    {
+     "check": "opt-in rule auth.new_country_login enabled through the admin API",
+     "ok": true,
+     "observed": 200,
+     "expected": 200
+    },
+    {
+     "check": "with NO GeoIP database both geo rules are reported as skipped, not silently idle",
+     "ok": true,
+     "observed": [
+      {
+       "rule_key": "auth.new_country_login",
+       "reason": "geoip_unavailable",
+       "span_seconds": 2596500,
+       "event_limit": null
+      },
+      {
+       "rule_key": "auth.impossible_travel",
+       "reason": "geoip_unavailable",
+       "span_seconds": 44100,
+       "event_limit": null
+      }
+     ],
+     "expected": null
+    },
+    {
+     "check": "the real collector delivered the four injected syslog lines",
+     "ok": true,
+     "observed": 4,
+     "expected": ">= 4"
+    },
+    {
+     "check": "with the database present neither geo rule is skipped",
+     "ok": true,
+     "observed": [],
+     "expected": []
+    },
+    {
+     "check": "London then Tokyo seconds apart raised auth.impossible_travel for that account",
+     "ok": true,
+     "observed": 1,
+     "expected": 1
+    },
+    {
+     "check": "two logins from the same city raised nothing (negative control)",
+     "ok": true,
+     "observed": 0,
+     "expected": 0
+    }
+   ],
+   "data": {
+    "without_database": {
+     "rules_evaluated": 10,
+     "rule_errors": 0,
+     "events_evaluated": 540,
+     "alerts_created": 0,
+     "alerts_updated": 0,
+     "alerts_unchanged": 6,
+     "rules_skipped": [
+      {
+       "rule_key": "auth.new_country_login",
+       "reason": "geoip_unavailable",
+       "span_seconds": 2596500,
+       "event_limit": null
+      },
+      {
+       "rule_key": "auth.impossible_travel",
+       "reason": "geoip_unavailable",
+       "span_seconds": 44100,
+       "event_limit": null
+      }
+     ],
+     "detection_errors": 0
+    },
+    "with_database": {
+     "rules_evaluated": 12,
+     "rule_errors": 0,
+     "events_evaluated": 572,
+     "alerts_created": 1,
+     "alerts_updated": 0,
+     "alerts_unchanged": 6,
+     "rules_skipped": [],
+     "detection_errors": 0
+    },
+    "impossible_travel_alert": {
+     "id": "6b16ad56c4a0719c2289b43a",
+     "rule_key": "auth.impossible_travel",
+     "severity": "medium",
+     "status": "new",
+     "title": "erin8fa743: logins from GB and JP 0 min apart (~9559 km)",
+     "ips": [
+      "202.196.224.5",
+      "81.2.69.10"
+     ],
+     "users": [
+      "erin8fa743"
+     ],
+     "first_seen": "2026-12-07T12:57:55.699000Z",
+     "last_seen": "2026-12-07T12:57:57.857000Z",
+     "evidence_event_ids": [
+      "6b16ad53c4a0719c2289b433",
+      "6b16ad56c4a0719c2289b435"
+     ],
+     "incident": null
+    },
+    "impossible_travel_details": {
+     "from_country": "GB",
+     "to_country": "JP",
+     "distance_km": 9559,
+     "effective_distance_km": 9519,
+     "elapsed_minutes": 0,
+     "implied_speed_kmh": 571114,
+     "max_speed_kmh": 900,
+     "accuracy_assumed_km": 40,
+     "failures_before_success": 0,
+     "geoip_db_build": "2026-12-07"
+    },
+    "injected_lines": [
+     {
+      "user": "erin8fa743",
+      "ip": "81.2.69.10",
+      "claimed_place": "London (synthetic)"
+     },
+     {
+      "user": "erin8fa743",
+      "ip": "202.196.224.5",
+      "claimed_place": "Tokyo (synthetic)"
+     },
+     {
+      "user": "finn8fa743",
+      "ip": "81.2.69.10",
+      "claimed_place": "London (synthetic)"
+     },
+     {
+      "user": "finn8fa743",
+      "ip": "81.2.69.10",
+      "claimed_place": "London (synthetic)"
+     }
+    ],
+    "new_country_login": "not demonstrated: it needs about six days of login history for a baseline, which cannot be generated honestly in a one-session lab (covered by backend integration tests with seeded history)"
+   },
+   "notes": [
+    "The backend container was re-created with a read-only synthetic GeoIP file mounted; MongoDB and its data were not touched.",
+    "The countries come from a synthetic database with invented places; the public addresses are only lookup keys. This shows the rule logic and the enrichment path, not geographic accuracy. No address was sent to any lookup service (the backend has no such code path).",
+    "The four SSH lines were written through the target's real syslog daemon with `logger`; they are NOT real SSH sessions. A private lab network cannot produce public source addresses."
+   ]
+  },
+  "E": {
+   "title": "Incident correlation",
+   "verdict": "passed",
+   "error": null,
+   "checks": [
+    {
+     "check": "the correlation run succeeded",
+     "ok": true,
+     "observed": 200,
+     "expected": 200
+    },
+    {
+     "check": "the correlation run reported no errors or conflicts",
+     "ok": true,
+     "observed": {
+      "alerts_considered": 7,
+      "alerts_truncated": false,
+      "incidents_created": 1,
+      "alerts_attached": 0,
+      "incidents_reopened": 0,
+      "conflicts": 0,
+      "errors": 0,
+      "left_ungrouped": 2
+     },
+     "expected": null
+    },
+    {
+     "check": "the attacker's related alerts formed exactly one incident",
+     "ok": true,
+     "observed": 1,
+     "expected": 1
+    },
+    {
+     "check": "that incident groups authentication AND web alerts",
+     "ok": true,
+     "observed": [
+      "auth.brute_force",
+      "auth.repeated_failed_login",
+      "auth.success_after_failures",
+      "web.not_found_scan",
+      "web.suspicious_requests"
+     ],
+     "expected": null
+    },
+    {
+     "check": "every grouped alert is the attacker's (shared source IP)",
+     "ok": true,
+     "observed": "all share the IP",
+     "expected": null
+    },
+    {
+     "check": "each auto-grouped alert carries a stored explanation with the shared signal",
+     "ok": true,
+     "observed": [
+      {
+       "role": "supporting",
+       "signals": [
+        {
+         "type": "source_ip",
+         "value": "172.20.0.7"
+        },
+        {
+         "type": "account",
+         "value": "admin06700dx"
+        },
+        {
+         "type": "account",
+         "value": "git06700dx"
+        },
+        {
+         "type": "account",
+         "value": "oracle06700dx"
+        },
+        {
+         "type": "account",
+         "value": "postgres06700dx"
+        },
+        {
+         "type": "account",
+         "value": "test06700dx"
+        },
+        {
+         "type": "account",
+         "value": "ubuntu06700dx"
+        },
+        {
+         "type": "account",
+         "value": "victim06700d"
+        }
+       ],
+       "gap_seconds": 0
+      },
+      {
+       "role": "seed",
+       "signals": [],
+       "gap_seconds": 0
+      },
+      {
+       "role": "related",
+       "signals": [
+        {
+         "type": "source_ip",
+         "value": "172.20.0.7"
+        },
+        {
+         "type": "account",
+         "value": "victim06700d"
+        }
+       ],
+       "gap_seconds": 0
+      },
+      {
+       "role": "related",
+       "signals": [
+        {
+         "type": "source_ip",
+         "value": "172.20.0.7"
+        }
+       ],
+       "gap_seconds": 12
+      },
+      {
+       "role": "supporting",
+       "signals": [
+        {
+         "type": "source_ip",
+         "value": "172.20.0.7"
+        }
+       ],
+       "gap_seconds": 12
+      }
+     ],
+     "expected": null
+    },
+    {
+     "check": "the incident timeline records its creation",
+     "ok": true,
+     "observed": 1,
+     "expected": null
+    },
+    {
+     "check": "the unrelated auth.impossible_travel alert (medium) stayed out of the attacker's incident and out of any incident",
+     "ok": true,
+     "observed": {
+      "incident_link": null
+     },
+     "expected": null
+    },
+    {
+     "check": "the unrelated web.server_errors alert (low) stayed out of the attacker's incident and out of any incident",
+     "ok": true,
+     "observed": {
+      "incident_link": null
+     },
+     "expected": null
+    },
+    {
+     "check": "at least one unrelated, below-high alert existed to prove separation",
+     "ok": true,
+     "observed": 2,
+     "expected": ">= 1"
+    },
+    {
+     "check": "running correlation again created nothing new (idempotent)",
+     "ok": true,
+     "observed": {
+      "alerts_considered": 2,
+      "alerts_truncated": false,
+      "incidents_created": 0,
+      "alerts_attached": 0,
+      "incidents_reopened": 0,
+      "conflicts": 0,
+      "errors": 0,
+      "left_ungrouped": 2
+     },
+     "expected": null
+    }
+   ],
+   "data": {
+    "correlation_run": {
+     "alerts_considered": 7,
+     "alerts_truncated": false,
+     "incidents_created": 1,
+     "alerts_attached": 0,
+     "incidents_reopened": 0,
+     "conflicts": 0,
+     "errors": 0,
+     "left_ungrouped": 2
+    },
+    "incident": {
+     "id": "6b16ad59c4a0719c2289b43c",
+     "reference": "INC-0001",
+     "title": "Activity from 172.20.0.7: 5 related alert(s)",
+     "severity": "high",
+     "priority": "p2",
+     "status": "open",
+     "origin": "auto",
+     "entities": {
+      "ips": [
+       "172.20.0.7"
+      ],
+      "users": [
+       "admin06700dx",
+       "git06700dx",
+       "oracle06700dx",
+       "postgres06700dx",
+       "test06700dx",
+       "ubuntu06700dx",
+       "victim06700d"
+      ]
+     },
+     "alert_count": 5,
+     "alert_rule_keys": [
+      "auth.brute_force",
+      "auth.repeated_failed_login",
+      "auth.success_after_failures",
+      "web.not_found_scan",
+      "web.suspicious_requests"
+     ]
+    },
+    "correlation_explanations": [
+     {
+      "alert_id": "6b16ad2b909784078f5a0078",
+      "method": "auto",
+      "role": "supporting",
+      "matched": "6b16ad2b909784078f5a0079",
+      "signals": [
+       {
+        "type": "source_ip",
+        "value": "172.20.0.7"
+       },
+       {
+        "type": "account",
+        "value": "admin06700dx"
+       },
+       {
+        "type": "account",
+        "value": "git06700dx"
+       },
+       {
+        "type": "account",
+        "value": "oracle06700dx"
+       },
+       {
+        "type": "account",
+        "value": "postgres06700dx"
+       },
+       {
+        "type": "account",
+        "value": "test06700dx"
+       },
+       {
+        "type": "account",
+        "value": "ubuntu06700dx"
+       },
+       {
+        "type": "account",
+        "value": "victim06700d"
+       }
+      ],
+      "gap_seconds": 0,
+      "linked_at": "2026-12-07T12:58:01.091000Z"
+     },
+     {
+      "alert_id": "6b16ad2b909784078f5a0079",
+      "method": "auto",
+      "role": "seed",
+      "matched": null,
+      "signals": [],
+      "gap_seconds": 0,
+      "linked_at": "2026-12-07T12:58:01.091000Z"
+     },
+     {
+      "alert_id": "6b16ad49909784078f5a0089",
+      "method": "auto",
+      "role": "related",
+      "matched": "6b16ad2b909784078f5a0079",
+      "signals": [
+       {
+        "type": "source_ip",
+        "value": "172.20.0.7"
+       },
+       {
+        "type": "account",
+        "value": "victim06700d"
+       }
+      ],
+      "gap_seconds": 0,
+      "linked_at": "2026-12-07T12:58:01.091000Z"
+     },
+     {
+      "alert_id": "6b16ad4c909784078f5a00d5",
+      "method": "auto",
+      "role": "related",
+      "matched": "6b16ad2b909784078f5a0079",
+      "signals": [
+       {
+        "type": "source_ip",
+        "value": "172.20.0.7"
+       }
+      ],
+      "gap_seconds": 12,
+      "linked_at": "2026-12-07T12:58:01.091000Z"
+     },
+     {
+      "alert_id": "6b16ad4c909784078f5a00d6",
+      "method": "auto",
+      "role": "supporting",
+      "matched": "6b16ad2b909784078f5a0079",
+      "signals": [
+       {
+        "type": "source_ip",
+        "value": "172.20.0.7"
+       }
+      ],
+      "gap_seconds": 12,
+      "linked_at": "2026-12-07T12:58:01.091000Z"
+     }
+    ],
+    "timeline": [
+     {
+      "id": "6b16ad59c4a0719c2289b443",
+      "kind": "created",
+      "actor_id": "system",
+      "actor_username": "system",
+      "ts": "2026-12-07T12:58:01.094000Z",
+      "text": null,
+      "data": {
+       "alerts": 5,
+       "severity": "high",
+       "priority": "p2",
+       "auto": true,
+       "follows": null
+      }
+     }
+    ],
+    "unrelated_alerts": [
+     {
+      "id": "6b16ad56c4a0719c2289b43a",
+      "rule_key": "auth.impossible_travel",
+      "severity": "medium",
+      "status": "new",
+      "title": "erin8fa743: logins from GB and JP 0 min apart (~9559 km)",
+      "ips": [
+       "202.196.224.5",
+       "81.2.69.10"
+      ],
+      "users": [
+       "erin8fa743"
+      ],
+      "first_seen": "2026-12-07T12:57:55.699000Z",
+      "last_seen": "2026-12-07T12:57:57.857000Z",
+      "evidence_event_ids": [
+       "6b16ad53c4a0719c2289b433",
+       "6b16ad56c4a0719c2289b435"
+      ],
+      "incident": null
+     },
+     {
+      "id": "6b16ad4c909784078f5a00d7",
+      "rule_key": "web.server_errors",
+      "severity": "low",
+      "status": "new",
+      "title": "25 server error responses from 172.20.0.8",
+      "ips": [
+       "172.20.0.8"
+      ],
+      "users": [],
+      "first_seen": "2026-12-07T12:57:47Z",
+      "last_seen": "2026-12-07T12:57:47Z",
+      "evidence_event_ids": [
+       "6b16ad4c909784078f5a00bc",
+       "6b16ad4c909784078f5a00bd",
+       "6b16ad4c909784078f5a00be",
+       "6b16ad4c909784078f5a00bf",
+       "6b16ad4c909784078f5a00c0",
+       "6b16ad4c909784078f5a00c1",
+       "6b16ad4c909784078f5a00c2",
+       "6b16ad4c909784078f5a00c3",
+       "6b16ad4c909784078f5a00c4",
+       "6b16ad4c909784078f5a00c5",
+       "6b16ad4c909784078f5a00c6",
+       "6b16ad4c909784078f5a00c7",
+       "6b16ad4c909784078f5a00c8",
+       "6b16ad4c909784078f5a00c9",
+       "6b16ad4c909784078f5a00ca",
+       "6b16ad4c909784078f5a00cb",
+       "6b16ad4c909784078f5a00cc",
+       "6b16ad4c909784078f5a00cd",
+       "6b16ad4c909784078f5a00ce",
+       "6b16ad4c909784078f5a00cf"
+      ],
+      "incident": null
+     }
+    ],
+    "all_incidents": [
+     {
+      "reference": "INC-0001",
+      "severity": "high",
+      "origin": "auto",
+      "alert_count": 5,
+      "entities": {
+       "ips": [
+        "172.20.0.7"
+       ],
+       "users": [
+        "admin06700dx",
+        "git06700dx",
+        "oracle06700dx",
+        "postgres06700dx",
+        "test06700dx",
+        "ubuntu06700dx",
+        "victim06700d"
+       ]
+      }
+     }
+    ]
+   },
+   "notes": []
+  },
+  "F": {
+   "title": "Simulated response playbook",
+   "verdict": "passed",
+   "error": null,
+   "checks": [
+    {
+     "check": "playbooks applicable to this incident were listed",
+     "ok": true,
+     "observed": [
+      "Contain a brute-force source",
+      "Evidence summary and analyst notice",
+      "Suspected account compromise"
+     ],
+     "expected": ">= 1"
+    },
+    {
+     "check": "a viewer cannot request a run (403)",
+     "ok": true,
+     "observed": 403,
+     "expected": 403
+    },
+    {
+     "check": "an analyst can request a run (201)",
+     "ok": true,
+     "observed": 201,
+     "expected": 201
+    },
+    {
+     "check": "the new run waits for approval",
+     "ok": true,
+     "observed": "pending_approval",
+     "expected": null
+    },
+    {
+     "check": "an analyst cannot approve (403)",
+     "ok": true,
+     "observed": 403,
+     "expected": 403
+    },
+    {
+     "check": "an unapproved run cannot be executed",
+     "ok": true,
+     "observed": 409,
+     "expected": "403 or 409"
+    },
+    {
+     "check": "a different administrator can approve (200)",
+     "ok": true,
+     "observed": 200,
+     "expected": 200
+    },
+    {
+     "check": "the run is now approved",
+     "ok": true,
+     "observed": "approved",
+     "expected": null
+    },
+    {
+     "check": "an administrator can request a second, different playbook (201)",
+     "ok": true,
+     "observed": 201,
+     "expected": 201
+    },
+    {
+     "check": "an administrator cannot approve their own request (four-eyes)",
+     "ok": true,
+     "observed": 403,
+     "expected": "403 or 409"
+    },
+    {
+     "check": "a pending request can be rejected with a reason",
+     "ok": true,
+     "observed": "rejected",
+     "expected": null
+    },
+    {
+     "check": "the analyst ran the approved execution (200)",
+     "ok": true,
+     "observed": 200,
+     "expected": 200
+    },
+    {
+     "check": "a viewer can read the finished execution",
+     "ok": true,
+     "observed": 200,
+     "expected": 200
+    },
+    {
+     "check": "the execution completed",
+     "ok": true,
+     "observed": "completed",
+     "expected": "completed"
+    },
+    {
+     "check": "every step ended completed or skipped-by-condition (none failed)",
+     "ok": true,
+     "observed": [
+      [
+       "evidence",
+       "collect_evidence",
+       "completed"
+      ],
+      [
+       "block",
+       "block_ip",
+       "completed"
+      ],
+      [
+       "notify",
+       "notify_analyst",
+       "completed"
+      ]
+     ],
+     "expected": null
+    },
+    {
+     "check": "the record states simulated=true and real_world_effect=none",
+     "ok": true,
+     "observed": {
+      "simulated": true,
+      "real_world_effect": "none"
+     },
+     "expected": null
+    },
+    {
+     "check": "every completed step's own result carries simulated=true and real_world_effect=none",
+     "ok": true,
+     "observed": [
+      {
+       "action": "collect_evidence",
+       "simulated": true,
+       "real_world_effect": "none"
+      },
+      {
+       "action": "block_ip",
+       "simulated": true,
+       "real_world_effect": "none"
+      },
+      {
+       "action": "notify_analyst",
+       "simulated": true,
+       "real_world_effect": "none"
+      }
+     ],
+     "expected": null
+    },
+    {
+     "check": "the simulated block_ip declined the lab's private address (not_blockable) instead of claiming a block",
+     "ok": true,
+     "observed": {
+      "would_block": 0,
+      "entries": [
+       {
+        "ip": "172.20.0.7",
+        "outcome": "not_blockable",
+        "reason": "private (internal) address"
+       }
+      ]
+     },
+     "expected": null
+    },
+    {
+     "check": "after the simulated 'block IP' the attacker address can STILL reach sshd and log in",
+     "ok": true,
+     "observed": 0,
+     "expected": 0
+    },
+    {
+     "check": "after the simulated 'disable account' the account is NOT locked (passwd -S status P)",
+     "ok": true,
+     "observed": "P",
+     "expected": null
+    },
+    {
+     "check": "the audit trail records the request",
+     "ok": true,
+     "observed": [
+      "response.finish",
+      "response.run",
+      "response.approve",
+      "response.request"
+     ],
+     "expected": null
+    },
+    {
+     "check": "the audit trail records the approval",
+     "ok": true,
+     "observed": [
+      "response.finish",
+      "response.run",
+      "response.approve",
+      "response.request"
+     ],
+     "expected": null
+    },
+    {
+     "check": "the audit trail records the run and its finish",
+     "ok": true,
+     "observed": [
+      "response.finish",
+      "response.run",
+      "response.approve",
+      "response.request"
+     ],
+     "expected": null
+    },
+    {
+     "check": "the audit trail holds no password, token or key material",
+     "ok": true,
+     "observed": "none found",
+     "expected": null
+    }
+   ],
+   "data": {
+    "seed_playbooks": [
+     "{\"created\": 3, \"skipped_existing\": 0}"
+    ],
+    "rejected_execution_id": "6b16ad60c4a0719c2289b45c",
+    "execution": {
+     "id": "6b16ad5ec4a0719c2289b453",
+     "reference": "RSP-000001",
+     "status": "completed",
+     "playbook": {
+      "id": "6b16ad5dd92a6d2eed9941ea",
+      "name": "Contain a brute-force source",
+      "version": 1,
+      "definition_hash": "5d8dba8c93d4974c35ed6655c77bc0b988ecb88e2c9e03dde5ce7c50122ee5d9"
+     },
+     "requested_by": {
+      "id": "6b16acfd909784078f5a0053",
+      "username": "demo-analyst"
+     },
+     "approval": {
+      "required": true,
+      "decision": "approved",
+      "decided_by": {
+       "id": "6b16acfd909784078f5a0055",
+       "username": "demo-approver"
+      },
+      "decided_at": "2026-12-07T12:58:07.826000Z",
+      "note": "Reviewed; simulation only."
+     },
+     "summary": {
+      "total": 3,
+      "completed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0
+     },
+     "simulated": true,
+     "real_world_effect": "none",
+     "steps": [
+      {
+       "id": "evidence",
+       "action": "collect_evidence",
+       "label": "Collect evidence summary",
+       "status": "completed",
+       "skipped_reason": null,
+       "started_at": "2026-12-07T12:58:08.798000Z",
+       "finished_at": "2026-12-07T12:58:08.798000Z",
+       "result": {
+        "simulated": true,
+        "real_world_effect": "none",
+        "action": "collect_evidence",
+        "summary": "Summarised 5 linked alert(s) and 148 referenced event(s). No raw log content is copied.",
+        "alert_count": 5,
+        "evidence_event_count": 148,
+        "alerts_by_severity": {
+         "high": 2,
+         "low": 1,
+         "medium": 2
+        },
+        "rules": {
+         "auth.brute_force": 1,
+         "auth.repeated_failed_login": 1,
+         "auth.success_after_failures": 1,
+         "web.not_found_scan": 1,
+         "web.suspicious_requests": 1
+        },
+        "source_ips": [
+         "172.20.0.7"
+        ],
+        "accounts": [
+         "admin06700dx",
+         "git06700dx",
+         "oracle06700dx",
+         "postgres06700dx",
+         "test06700dx",
+         "ubuntu06700dx",
+         "victim06700d"
+        ],
+        "alerts": [
+         {
+          "id": "6b16ad2b909784078f5a0078",
+          "title": "30 failed authentications from 172.20.0.7",
+          "rule_key": "auth.repeated_failed_login",
+          "severity": "medium",
+          "status": "new",
+          "first_seen": "2026-12-07T12:56:52.759000+00:00",
+          "last_seen": "2026-12-07T12:57:34.870000+00:00"
+         },
+         {
+          "id": "6b16ad2b909784078f5a0079",
+          "title": "30 failed authentications (potential brute force) from 172.20.0.7",
+          "rule_key": "auth.brute_force",
+          "severity": "high",
+          "status": "new",
+          "first_seen": "2026-12-07T12:56:52.759000+00:00",
+          "last_seen": "2026-12-07T12:57:34.870000+00:00"
+         },
+         {
+          "id": "6b16ad49909784078f5a0089",
+          "title": "Successful login from 172.20.0.7 after 24 failures",
+          "rule_key": "auth.success_after_failures",
+          "severity": "high",
+          "status": "new",
+          "first_seen": "2026-12-07T12:56:52.759000+00:00",
+          "last_seen": "2026-12-07T12:57:16.358000+00:00"
+         },
+         {
+          "id": "6b16ad4c909784078f5a00d5",
+          "title": "18 suspicious web requests from 172.20.0.7",
+          "rule_key": "web.suspicious_requests",
+          "severity": "medium",
+          "status": "new",
+          "first_seen": "2026-12-07T12:57:47+00:00",
+          "last_seen": "2026-12-07T12:57:47+00:00"
+         },
+         {
+          "id": "6b16ad4c909784078f5a00d6",
+          "title": "45 not-found responses across 45 paths for 172.20.0.7",
+          "rule_key": "web.not_found_scan",
+          "severity": "low",
+          "status": "new",
+          "first_seen": "2026-12-07T12:57:47+00:00",
+          "last_seen": "2026-12-07T12:57:47+00:00"
+         }
+        ]
+       }
+      },
+      {
+       "id": "block",
+       "action": "block_ip",
+       "label": "Block suspicious IP",
+       "status": "completed",
+       "skipped_reason": null,
+       "started_at": "2026-12-07T12:58:08.799000Z",
+       "finished_at": "2026-12-07T12:58:08.800000Z",
+       "result": {
+        "simulated": true,
+        "real_world_effect": "none",
+        "action": "block_ip",
+        "summary": "Simulated: would block 0 of 1 source IP address(es) for 60 minutes.",
+        "duration_minutes": 60,
+        "entries": [
+         {
+          "ip": "172.20.0.7",
+          "outcome": "not_blockable",
+          "reason": "private (internal) address"
+         }
+        ],
+        "would_block": 0,
+        "reversible": true
+       }
+      },
+      {
+       "id": "notify",
+       "action": "notify_analyst",
+       "label": "Notify analyst",
+       "status": "completed",
+       "skipped_reason": null,
+       "started_at": "2026-12-07T12:58:08.801000Z",
+       "finished_at": "2026-12-07T12:58:08.801000Z",
+       "result": {
+        "simulated": true,
+        "real_world_effect": "none",
+        "action": "notify_analyst",
+        "summary": "Simulated: would notify on-call analysts (simulated roster) via in_app. No message was sent.",
+        "channel": "in_app",
+        "template": "containment_review",
+        "message": "Review proposed containment for INC-0001 (high): Activity from 172.20.0.7: 5 related alert(s)",
+        "recipients": [
+         "on-call analysts (simulated roster)"
+        ],
+        "delivered": false
+       }
+      }
+     ]
+    },
+    "target_firewall_probe": "sh: 1: iptables: not found\nsh: 1: nft: not found",
+    "audit_entries": [
+     {
+      "id": "6b16ad60c4a0719c2289b464",
+      "ts": "2026-12-07T12:58:08.802000Z",
+      "actor_id": "6b16acfd909784078f5a0053",
+      "actor_role": "analyst",
+      "action": "response.finish",
+      "outcome": "success",
+      "target_type": "execution",
+      "target_id": "6b16ad5ec4a0719c2289b453",
+      "details": {
+       "reference": "RSP-000001",
+       "status": "completed",
+       "summary": {
+        "total": 3,
+        "completed": 3,
+        "failed": 0,
+        "skipped": 0,
+        "cancelled": 0
+       }
+      }
+     },
+     {
+      "id": "6b16ad60c4a0719c2289b462",
+      "ts": "2026-12-07T12:58:08.795000Z",
+      "actor_id": "6b16acfd909784078f5a0053",
+      "actor_role": "analyst",
+      "action": "response.run",
+      "outcome": "success",
+      "target_type": "execution",
+      "target_id": "6b16ad5ec4a0719c2289b453",
+      "details": {
+       "reference": "RSP-000001"
+      }
+     },
+     {
+      "id": "6b16ad60c4a0719c2289b461",
+      "ts": "2026-12-07T12:58:08.549000Z",
+      "actor_id": "6b16acfd909784078f5a0055",
+      "actor_role": "admin",
+      "action": "response.reject",
+      "outcome": "success",
+      "target_type": "execution",
+      "target_id": "6b16ad60c4a0719c2289b45c",
+      "details": {
+       "reference": "RSP-000002"
+      }
+     },
+     {
+      "id": "6b16ad60c4a0719c2289b45e",
+      "ts": "2026-12-07T12:58:08.076000Z",
+      "actor_id": "6b16acfd909784078f5a0055",
+      "actor_role": "admin",
+      "action": "response.request",
+      "outcome": "success",
+      "target_type": "execution",
+      "target_id": "6b16ad60c4a0719c2289b45c",
+      "details": {
+       "reference": "RSP-000002",
+       "incident": "INC-0001",
+       "playbook": "Suspected account compromise",
+       "needs_approval": true
+      }
+     },
+     {
+      "id": "6b16ad5fc4a0719c2289b45b",
+      "ts": "2026-12-07T12:58:07.827000Z",
+      "actor_id": "6b16acfd909784078f5a0055",
+      "actor_role": "admin",
+      "action": "response.approve",
+      "outcome": "success",
+      "target_type": "execution",
+      "target_id": "6b16ad5ec4a0719c2289b453",
+      "details": {
+       "reference": "RSP-000001",
+       "self_approval": false
+      }
+     },
+     {
+      "id": "6b16ad5ec4a0719c2289b455",
+      "ts": "2026-12-07T12:58:06.807000Z",
+      "actor_id": "6b16acfd909784078f5a0053",
+      "actor_role": "analyst",
+      "action": "response.request",
+      "outcome": "success",
+      "target_type": "execution",
+      "target_id": "6b16ad5ec4a0719c2289b453",
+      "details": {
+       "reference": "RSP-000001",
+       "incident": "INC-0001",
+       "playbook": "Contain a brute-force source",
+       "needs_approval": true
+      }
+     },
+     {
+      "id": "6b16ad5dd92a6d2eed9941ef",
+      "ts": "2026-12-07T12:58:05.386000Z",
+      "actor_id": "6b16acf559f9d663530962ff",
+      "actor_role": "admin",
+      "action": "playbook.create",
+      "outcome": "success",
+      "target_type": "playbook",
+      "target_id": "6b16ad5dd92a6d2eed9941ee",
+      "details": {
+       "name": "Evidence summary and analyst notice",
+       "steps": 2,
+       "enabled": true
+      }
+     },
+     {
+      "id": "6b16ad5dd92a6d2eed9941ed",
+      "ts": "2026-12-07T12:58:05.385000Z",
+      "actor_id": "6b16acf559f9d663530962ff",
+      "actor_role": "admin",
+      "action": "playbook.create",
+      "outcome": "success",
+      "target_type": "playbook",
+      "target_id": "6b16ad5dd92a6d2eed9941ec",
+      "details": {
+       "name": "Suspected account compromise",
+       "steps": 3,
+       "enabled": true
+      }
+     },
+     {
+      "id": "6b16ad5dd92a6d2eed9941eb",
+      "ts": "2026-12-07T12:58:05.385000Z",
+      "actor_id": "6b16acf559f9d663530962ff",
+      "actor_role": "admin",
+      "action": "playbook.create",
+      "outcome": "success",
+      "target_type": "playbook",
+      "target_id": "6b16ad5dd92a6d2eed9941ea",
+      "details": {
+       "name": "Contain a brute-force source",
+       "steps": 3,
+       "enabled": true
+      }
+     }
+    ],
+    "incident_timeline_after_response": [
+     {
+      "id": "6b16ad60c4a0719c2289b463",
+      "kind": "response_finished",
+      "actor_id": "6b16acfd909784078f5a0053",
+      "actor_username": "demo-analyst",
+      "ts": "2026-12-07T12:58:08.802000Z",
+      "text": "Simulated playbook run RSP-000001 finished: completed.",
+      "data": {
+       "execution_id": "6b16ad5ec4a0719c2289b453",
+       "reference": "RSP-000001",
+       "status": "completed",
+       "simulated": true
+      }
+     },
+     {
+      "id": "6b16ad60c4a0719c2289b460",
+      "kind": "response_rejected",
+      "actor_id": "6b16acfd909784078f5a0055",
+      "actor_username": "demo-approver",
+      "ts": "2026-12-07T12:58:08.549000Z",
+      "text": "Rejected simulated playbook run RSP-000002: Demonstration of the reject path; not needed.",
+      "data": {
+       "execution_id": "6b16ad60c4a0719c2289b45c",
+       "reference": "RSP-000002",
+       "simulated": true
+      }
+     },
+     {
+      "id": "6b16ad60c4a0719c2289b45d",
+      "kind": "response_requested",
+      "actor_id": "6b16acfd909784078f5a0055",
+      "actor_username": "demo-approver",
+      "ts": "2026-12-07T12:58:08.075000Z",
+      "text": "Requested simulated playbook 'Suspected account compromise' (RSP-000002).",
+      "data": {
+       "execution_id": "6b16ad60c4a0719c2289b45c",
+       "reference": "RSP-000002",
+       "simulated": true
+      }
+     },
+     {
+      "id": "6b16ad5fc4a0719c2289b45a",
+      "kind": "response_approved",
+      "actor_id": "6b16acfd909784078f5a0055",
+      "actor_username": "demo-approver",
+      "ts": "2026-12-07T12:58:07.827000Z",
+      "text": "Approved simulated playbook run RSP-000001.",
+      "data": {
+       "execution_id": "6b16ad5ec4a0719c2289b453",
+       "reference": "RSP-000001",
+       "simulated": true
+      }
+     },
+     {
+      "id": "6b16ad5ec4a0719c2289b454",
+      "kind": "response_requested",
+      "actor_id": "6b16acfd909784078f5a0053",
+      "actor_username": "demo-analyst",
+      "ts": "2026-12-07T12:58:06.806000Z",
+      "text": "Requested simulated playbook 'Contain a brute-force source' (RSP-000001).",
+      "data": {
+       "execution_id": "6b16ad5ec4a0719c2289b453",
+       "reference": "RSP-000001",
+       "simulated": true
+      }
+     },
+     {
+      "id": "6b16ad59c4a0719c2289b443",
+      "kind": "created",
+      "actor_id": "system",
+      "actor_username": "system",
+      "ts": "2026-12-07T12:58:01.094000Z",
+      "text": null,
+      "data": {
+       "alerts": 5,
+       "severity": "high",
+       "priority": "p2",
+       "auto": true,
+       "follows": null
+      }
+     }
+    ]
+   },
+   "notes": [
+    "Every address in this lab is private, so the simulated block_ip correctly reported 'would block 0 of 1' (private addresses are never blockable). The positive path (would_block > 0 for a public address) is covered by the Day 17 backend tests, not by this demonstration."
+   ]
+  }
+ }
+}

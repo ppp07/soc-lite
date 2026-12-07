@@ -20,9 +20,10 @@ PREFIX = "soccollab-"
 LABEL_KEY = "com.soc-lite.lab"
 # The lab is parameterised by ONE label value, chosen per run through the environment. Only the two
 # known values are accepted, so a typo can never point the guard at another label. Day 12 is the
-# default; Day 13 runs set SOC_LAB_LABEL_VALUE=collector-day13. Every identification, snapshot and
+# default; Day 13 runs set SOC_LAB_LABEL_VALUE=collector-day13; the Day 19 demonstration sets
+# SOC_LAB_LABEL_VALUE=day19. Every identification, snapshot and
 # cleanup rule below applies to whichever value is active, exactly as before.
-_KNOWN_LABEL_VALUES = ("collector-day12", "collector-day13")
+_KNOWN_LABEL_VALUES = ("collector-day12", "collector-day13", "day19")
 LABEL_VALUE = os.environ.get("SOC_LAB_LABEL_VALUE", "collector-day12")
 if LABEL_VALUE not in _KNOWN_LABEL_VALUES:
     _msg = f"SOC_LAB_LABEL_VALUE must be one of {_KNOWN_LABEL_VALUES}"
