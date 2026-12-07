@@ -184,6 +184,31 @@ See [ADR-0004](adr/0004-jwt-with-rotating-refresh-tokens.md).
 - Privacy: incidents copy only IPs and account names already present in alerts (capped at 50 per kind)
   and retain them as long as the incident exists. Incidents have no retention policy yet.
 
+### 6.3 Simulated response playbooks (Day 17, [ADR-0019](adr/0019-simulated-response-playbooks.md))
+
+- **Nothing real happens.** The five actions are pure functions over data already in SOC-Lite; their
+  results are stamped `simulated: true` and `real_world_effect: "none"` by the engine, which refuses a
+  handler that sets those keys. The `response` package is covered by the no-network/no-process static
+  test, there is no real mode or flag, and adding a real action is a new ADR and a new module.
+- **Parameters never become commands.** Strict per-action models reject unknown keys; IPs go through
+  `ipaddress`, names through narrow patterns, notes are plain text without control characters and are only
+  formatted into a fixed template. The UI renders every value (including stored notes and results) as
+  text.
+- **Separate permissions.** Reading is viewer; requesting and running are analyst; approving, rejecting and
+  editing playbooks are admin. Every route has a role dependency (denials audited as `authz.denied`),
+  and the service re-checks ownership and four-eyes: you cannot approve your own request unless
+  `SOC_RESPONSE_ALLOW_SELF_APPROVAL=true`, and a self-approval is recorded as such.
+- **Server-side state machine.** Every transition is validated and applied by compare-and-set; terminal
+  states never change; the incident is re-validated at approval, before the run and before each step.
+- **Integrity.** An execution runs the frozen snapshot of its playbook, so editing or disabling a playbook
+  cannot alter an approved run (the approver sees the definition hash).
+- **Audit.** `playbook.create`, `playbook.update`, `response.request`, `.approve`, `.reject`, `.cancel`,
+  `.run`, `.finish`, `.recover`. Details carry references, counts and statuses, not step results or target
+  lists; results are not secrets-bearing because no handler is given a credential.
+- **Residual risks.** A malicious admin can create playbooks and approve a colleague's request, but still
+  only produces simulated records. Executions have no retention policy, and results copy IPs and account
+  names already present in alerts.
+
 ## 7. Audit logging
 
 Every security-relevant action writes an append-only record to `audit_logs`
@@ -196,6 +221,7 @@ Audit writes happen in the service layer so they cannot be bypassed by a new rou
 |---|---|
 | Auth | `auth.login.success`, `auth.login.failure`, `auth.lockout`, `auth.logout`, `auth.refresh.success`, `auth.refresh.failure`, `auth.refresh.reuse_detected`, `auth.sessions_revoked` |
 | Authorization | `authz.denied` |
+| Response (Day 17) | `playbook.create`, `playbook.update`, `response.request`, `response.approve`, `response.reject`, `response.cancel`, `response.run`, `response.finish`, `response.recover` |
 | Audit | `audit.read` (an admin started an audit query: filters used and row count; written after the read, once per query, never for follow-up pages; Day 14) |
 | Users | `user.create`, `user.update`, `user.role_change`, `user.email_change`, `user.deactivate`, `user.delete`, `user.password_change`, `system.admin_password_recovery` (CLI recovery) |
 | API keys | `apikey.create`, `apikey.revoke`, `apikey.auth.failure` |

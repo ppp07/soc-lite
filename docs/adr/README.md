@@ -24,6 +24,7 @@ the old one.
 | [0016](0016-operator-visibility.md) | Operator visibility: audit read API, event filters, operator UI and secret handling | Accepted (Day 14) |
 | [0017](0017-geoip-and-suspicious-login.md) | GeoIP enrichment (offline MMDB) and suspicious-login rules | Accepted (Day 15, experimental) |
 | [0018](0018-incident-auto-grouping.md) | Incident auto-grouping: correlation rule, lifecycle, idempotency and override | Accepted (Day 16) |
+| [0019](0019-simulated-response-playbooks.md) | Simulated response playbooks: closed registry, approval lifecycle, immutable snapshots, recovery | Accepted (Day 17) |
 
 ## Template
 

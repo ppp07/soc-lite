@@ -10,6 +10,7 @@
 | [day11-reliability.md](day11-reliability.md) | Day 11 reliability work: version-based alert merging, failure visibility, ML startup, limitations, test coverage |
 | [day12-collector-lab.md](day12-collector-lab.md) | Day 12 Linux authentication collector: lab results and known gaps |
 | [day13-nginx-lab.md](day13-nginx-lab.md) | Day 13 Nginx collector: lab results, deployment requirements (permissions, capabilities), threshold evidence, limitations |
+| [response-playbooks.md](response-playbooks.md) | Operator guide to simulated response playbooks: safety boundary, roles, writing and running playbooks, recovery |
 | [mitre-attack.md](mitre-attack.md) | MITRE ATT&CK mapping for detection rules |
 | [simulation.md](simulation.md) | Synthetic datasets and planned attack scenarios (status banner inside) |
 | [frontend.md](frontend.md) | Frontend architecture, design system, pages and current limitations |

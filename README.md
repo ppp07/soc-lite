@@ -21,9 +21,11 @@ response playbooks are planned.
 refresh tokens, RBAC, audit, API keys, source registry, event ingestion and search), a 10-rule
 detection engine with MITRE ATT&CK mapping, Isolation Forest anomaly scoring, alert and incident
 management, a live dashboard with Server-Sent Events updates, and Alerts, Incidents, ML and
-Dashboard pages. Only the Response page is still a placeholder.
+Dashboard pages.
 
 **Day 15 branch (in progress):** offline GeoIP and two experimental suspicious-login rules (new country, impossible travel), disabled by default; see [ADR-0017](docs/adr/0017-geoip-and-suspicious-login.md) and [docs/geoip-and-suspicious-login.md](docs/geoip-and-suspicious-login.md).
+
+**Day 17 branch (in progress):** simulated incident response playbooks with analyst approval, step history and an incident response card. Every action is a simulation contained in SOC-Lite; see [ADR-0019](docs/adr/0019-simulated-response-playbooks.md) and [docs/response-playbooks.md](docs/response-playbooks.md).
 
 **Day 16 branch (in progress):** automatic incident grouping with stored, explainable reasons and an analyst override; see [ADR-0018](docs/adr/0018-incident-auto-grouping.md).
 

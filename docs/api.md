@@ -245,18 +245,33 @@ Incident fields: `id`, `reference` (`INC-0001`), `title`, `description`, `severi
 |---|---|---|---|
 | GET | `/users/assignable` | analyst | Active analysts and admins as `{id, username, role}` only (no email or login state) |
 
-### Response (simulated) — planned, not built
+### Response (simulated)
 
-| Method | Path | Auth |
-|---|---|---|
-| GET, POST | `/playbooks` | analyst / admin |
-| PATCH, DELETE | `/playbooks/{id}` | admin |
-| GET | `/response/actions` | analyst |
-| POST | `/response/actions/{id}/approve` | analyst |
-| POST | `/response/actions/{id}/reject` | analyst |
-| POST | `/response/actions/{id}/revert` | analyst |
-| GET | `/blocklist` | analyst |
-| DELETE | `/blocklist/{id}` | analyst |
+Day 17, [ADR-0019](adr/0019-simulated-response-playbooks.md). **Every action is a simulation**: each
+execution carries `simulated: true`, `real_world_effect: "none"` and a `notice`, and every step result
+repeats the first two. Nothing here changes a firewall, account or endpoint or sends a message.
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/response/actions` | viewer | The closed action catalog `{items[{type, label, description, impactful, simulated, params_schema}], notice}` |
+| GET | `/response/playbooks` | viewer | `enabled` (bool), `applicable_to` (incident id: only enabled playbooks matching its severity and status). Returns `{items[]}` |
+| POST | `/response/playbooks` | admin | Body `{name, description?, enabled?, severities[], incident_statuses?, requires_approval?, steps[]}`. `422` for any invalid definition (duplicate or forward step reference, unknown action, bad parameters, `requires_approval: false` with an impactful step); `409` for a duplicate name |
+| GET | `/response/playbooks/{id}` | viewer | One playbook with `version` and `definition_hash` |
+| PATCH | `/response/playbooks/{id}` | admin | Body `{expected_version, ...fields}`. `409` if the version moved. Past executions are unaffected |
+| GET | `/response/executions` | viewer | `incident_id`, `playbook_id`, `status` (repeatable), `limit`, `cursor`; newest first |
+| POST | `/response/incidents/{id}/executions` | analyst | Body `{playbook_id, note?}`. `201` with the execution; `409` if the playbook is disabled or does not apply, the incident is not open/investigating/contained, or an active execution of this playbook already exists for it |
+| GET | `/response/executions/{id}` | viewer | Execution with `steps[]`, `summary` and the frozen `playbook_snapshot` |
+| POST | `/response/executions/{id}/approve` | admin | Body `{note?}`. `403` (audited) if you requested it, unless self-approval is enabled; `409` if not pending or the incident is no longer open |
+| POST | `/response/executions/{id}/reject` | admin | Body `{note}` (required) |
+| POST | `/response/executions/{id}/run` | analyst | Runs an `approved` execution and returns the finished record. `409` if it is in any other state, including already running |
+| POST | `/response/executions/{id}/cancel` | analyst | The requester or an admin (`403` otherwise). Before running: immediate. While running: sets `cancel_requested` and stops before the next step |
+
+Statuses: `pending_approval`, `approved`, `rejected`, `running`, `completed`, `partially_completed`,
+`failed`, `cancelled`. Step statuses: `pending`, `running`, `completed`, `failed`, `skipped`,
+`cancelled`; a skipped or cancelled step has a `skipped_reason`. Incident timelines gain
+`response_requested`, `response_approved`, `response_rejected`, `response_cancelled` and
+`response_finished` entries. The request and response shapes are pinned by
+`backend/tests/contract_shapes/response_playbooks.json`.
 
 ### Machine learning
 
