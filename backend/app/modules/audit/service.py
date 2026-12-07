@@ -22,13 +22,32 @@ _FORBIDDEN_FRAGMENTS = ("password", "secret", "token", "key", "hash", "authoriza
 _logger = structlog.get_logger(__name__)
 
 
-def sanitize_details(details: dict[str, Any]) -> Document:
-    """Drop sensitive-looking keys and truncate values; audit details are never trusted."""
+def _sanitize_value(value: Any, depth: int) -> Any:
+    if isinstance(value, str):
+        return value[:200]
+    if depth >= _WRITE_MAX_DEPTH:
+        return value if value is None or isinstance(value, bool | int | float) else "[truncated]"
+    if isinstance(value, dict):
+        return sanitize_details(value, _depth=depth + 1)
+    if isinstance(value, list | tuple):
+        return [_sanitize_value(item, depth + 1) for item in value]
+    return value
+
+
+_WRITE_MAX_DEPTH = 6
+
+
+def sanitize_details(details: dict[str, Any], _depth: int = 0) -> Document:
+    """Drop sensitive-looking keys at every nesting level and truncate strings.
+
+    Audit details are never trusted: a nested ``{"request": {"token": ...}}`` is cleaned on
+    write, not only when it is read back (``redact_for_read`` stays as a second layer).
+    """
     clean: Document = {}
     for key, value in details.items():
-        if any(fragment in key.lower() for fragment in _FORBIDDEN_FRAGMENTS):
+        if any(fragment in str(key).lower() for fragment in _FORBIDDEN_FRAGMENTS):
             continue
-        clean[key] = value[:200] if isinstance(value, str) else value
+        clean[key] = _sanitize_value(value, _depth)
     return clean
 
 

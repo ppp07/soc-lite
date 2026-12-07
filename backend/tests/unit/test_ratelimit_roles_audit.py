@@ -1,3 +1,5 @@
+from typing import Any
+
 from app.common.ratelimit import RateLimiter
 from app.modules.audit.service import sanitize_details
 from app.modules.users.schemas import Role
@@ -64,3 +66,33 @@ def test_audit_details_drop_sensitive_keys_and_truncate() -> None:
     assert set(clean) == {"reason", "role"}
     assert isinstance(clean["reason"], str)
     assert len(clean["reason"]) == 200
+
+
+def test_audit_details_are_sanitized_at_every_nesting_level_on_write() -> None:
+    clean: Any = sanitize_details(
+        {
+            "request": {"token": "t", "user": "alice", "nested": {"api_key": "k", "ok": "y" * 500}},
+            "items": [{"password": "p", "name": "n"}, "z" * 500, 3],
+            "ok": 1,
+        }
+    )
+    assert clean["request"]["user"] == "alice"
+    assert "token" not in clean["request"]
+    assert "api_key" not in clean["request"]["nested"]
+    assert len(clean["request"]["nested"]["ok"]) == 200
+    assert clean["items"][0] == {"name": "n"}
+    assert len(clean["items"][1]) == 200
+    assert clean["items"][2] == 3
+    assert clean["ok"] == 1
+
+
+def test_audit_details_nesting_depth_is_bounded() -> None:
+    deep: dict[str, Any] = {"leaf": "x"}
+    for _ in range(20):
+        deep = {"d": deep}
+    node: Any = sanitize_details(deep)
+    depth = 0
+    while isinstance(node, dict) and "d" in node:
+        node = node["d"]
+        depth += 1
+    assert depth <= 7  # bounded, and never a RecursionError
