@@ -287,6 +287,13 @@ appear so no one over-trusts the detector.
 - Containers run as non-root with dropped capabilities; MongoDB is never published to the host (see [architecture §7](architecture.md#7-deployment-local-docker)).
 - Branch protection on `main` (required PR + passing CI) once CI is green.
 
+### 9.1 Day 18 hardening review
+
+A focused read-only review plus runtime checks produced no Critical or High findings. Two defects were
+fixed (backend egress, missing API-path headers), a third (audit write-time sanitizer) was tightened, and the
+rest are documented limitations. The full classification is in
+[day18-hardening-report.md](day18-hardening-report.md#security-findings).
+
 ## 10. Security testing
 
 | Type | Examples |
@@ -297,7 +304,8 @@ appear so no one over-trusts the detector.
 | Input tests | oversized bodies/lines rejected; unknown fields rejected |
 | Response safety tests | no forbidden imports in response package; `simulated` always true |
 | Secrets | gitleaks in CI; startup refuses placeholder secrets in production mode |
-| Headers | security headers present on responses |
+| Headers | security headers present on responses, including API responses (`Cache-Control: no-store`, `nosniff`); checked end to end by `scripts/docker-resilience.sh` |
+| Network isolation | the backend has no route to the internet and the frontend cannot reach MongoDB (`scripts/docker-resilience.sh`) |
 
 ## 11. Threat model summary (STRIDE)
 
