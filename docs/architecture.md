@@ -46,7 +46,7 @@ flowchart LR
 | In-process event bus | Not implemented ([ADR-0002](adr/0002-in-process-event-bus.md) is a design that was not adopted) |
 | GeoIP enrichment | Planned, provider to be chosen on Day 15 |
 | Incident auto-grouping | Implemented (Day 16) |
-| Response engine | Planned (Day 17) |
+| Response engine | Implemented (Day 17, simulated only) |
 | Attack and traffic simulator | Planned in a different shape (see [simulation.md](simulation.md)) |
 
 ## 3. Container view
@@ -252,7 +252,8 @@ because every search is itself recorded (`audit.read`).
 
 The browser talks to a single origin (nginx), so no CORS round-trip is needed and the
 backend URL never appears in the public bundle. The nginx proxy disables buffering for the SSE route. Networks: `data` (internal; mongo and
-backend) and `web` (backend and frontend). Start-up order is enforced with health checks
+backend), `app` (internal; backend and frontend) and `public` (frontend only, the only network with a
+route out). The backend has no route to the internet (Day 18: it never calls out, GeoIP is offline). Start-up order is enforced with health checks
 (`mongo` → `backend` → `frontend`). Configuration comes from environment variables;
 `.env.example` documents them with placeholders. TLS termination and a hosted production
 deployment are out of scope for now; the backend's production mode (https-only CORS)

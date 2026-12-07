@@ -69,8 +69,8 @@ only ever pointed at systems we own and run in a sandbox.
 | **Response playbooks** | Day 17: simulated only ([ADR-0019](adr/0019-simulated-response-playbooks.md)). Five closed actions, an approval lifecycle (four-eyes), immutable execution snapshots, a Response page, a playbook editor and an incident response card. Nothing leaves SOC-Lite. No scheduled or automatic triggers, no revert, no retention policy |
 | **Attack simulator** | Not built as designed in [simulation.md](simulation.md). Only the ML synthetic generators and a detection benchmark corpus exist |
 | **Operator UI** | Events, Rules, Sources, Administration and Audit pages are live (Day 14). Remaining gaps are listed in [day14-operator-visibility.md](day14-operator-visibility.md) |
-| **Hardening** | nginx security headers, rate limits and a route-security test exist; no HSTS/TLS guidance, no security test pass, no branch protection |
-| **End-to-end tests** | A backend end-to-end test, a curl smoke script and Vitest/MSW frontend tests exist; no browser end-to-end tests |
+| **Hardening** | Day 18 ran a focused security review, Docker resilience checks, scenario and performance baselines and a browser pass; findings and limits are in [day18-hardening-report.md](day18-hardening-report.md). Still open: no HSTS/TLS guidance, no branch protection, audit records are not tamper-evident against a compromised database credential |
+| **End-to-end tests** | Day 18 added a real-pipeline test (collector output through ingestion, detection, GeoIP, alerts, correlation, incident, simulated playbook and audit), a labelled detection-scenario test, a Docker resilience script and a performance baseline script. Browser checks were run by hand with `playwright-cli`; there is no automated browser suite |
 | **Installation / deployment docs** | The README quick start and the developer guide only; no deployment, backup or upgrade guide |
 | **ML run outcome in the audit trail** | The `ml.run` audit record is written when a run is accepted and never updated with the outcome |
 
