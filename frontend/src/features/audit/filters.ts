@@ -72,6 +72,10 @@ export const KNOWN_ACTIONS = [
   'detection.run',
   'alert.status_change',
   'incident.create',
+  'incident.auto_create',
+  'incident.auto_link',
+  'incident.auto_reopen',
+  'incident.correlate',
   'audit.read',
 ] as const
 
