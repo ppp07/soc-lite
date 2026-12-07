@@ -60,12 +60,18 @@ services:
       # X-Forwarded-For; trust it only from private address ranges.
       SOC_TRUSTED_PROXIES: ${SOC_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       SOC_DETECTION_INTERVAL_SECONDS: ${SOC_DETECTION_INTERVAL_SECONDS:-60}
+      # GeoIP is optional and offline (ADR-0017): point this at a MaxMind-format database file
+      # you mount into the container (see the commented volume below). Empty = geo rules skip.
+      SOC_GEOIP_DB_PATH: ${SOC_GEOIP_DB_PATH:-}
       # ML anomaly detection is advisory and off by default (docs/ml-anomaly-detection.md).
       SOC_ML_ENABLED: ${SOC_ML_ENABLED:-false}
       SOC_ML_INTERVAL_SECONDS: ${SOC_ML_INTERVAL_SECONDS:-0}
       SOC_ML_MODEL_DIR: /var/lib/soc-lite/models
     volumes:
       - ml-models:/var/lib/soc-lite/models
+      # GeoIP database (you supply it; nothing is downloaded): uncomment and set
+      # SOC_GEOIP_DB_PATH=/var/lib/soc-lite/geoip/city.mmdb
+      # - ./geoip/city.mmdb:/var/lib/soc-lite/geoip/city.mmdb:ro
     depends_on:
       mongo:
         condition: service_healthy

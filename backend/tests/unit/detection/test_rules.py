@@ -347,7 +347,8 @@ def web_req(at: float, *, path: str, status: int = 404) -> NormalizedEvent:
     )
 
 
-@pytest.mark.parametrize("key", sorted(RULES_BY_KEY))
+# Geo rules need a GeoIP database; their well-formedness is checked in test_geo_rules.py.
+@pytest.mark.parametrize("key", sorted(k for k, r in RULES_BY_KEY.items() if not r.uses_geo))
 def test_detections_are_well_formed(key: str) -> None:
     pools = {
         "auth.repeated_failed_login": fails(30),

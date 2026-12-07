@@ -128,7 +128,8 @@ def test_rules_listing_exposes_config_and_mitre(
     }
     web_on = {"web.suspicious_requests", "web.not_found_scan"}
     web_off = {"web.server_errors"}
-    assert {r["key"] for r in items} == original | long_horizon | web_on | web_off
+    geo = {"auth.new_country_login", "auth.impossible_travel"}
+    assert {r["key"] for r in items} == original | long_horizon | web_on | web_off | geo
     # The original and default-on web rules are enabled; the long-horizon rules and the 5xx rule
     # ship disabled until an admin opts in.
     assert all(r["enabled"] for r in items if r["key"] in original | web_on)
@@ -144,6 +145,10 @@ def test_rules_listing_exposes_config_and_mitre(
     for r in (r for r in items if r["key"] in long_horizon):
         assert r["enabled"] is False
         assert r["lookback_seconds"] == 86_400
+        assert r["mitre"]
+        assert r["params"] == r["default_params"]
+    for r in (r for r in items if r["key"] in geo):  # need a GeoIP database: off until enabled
+        assert r["enabled"] is False
         assert r["mitre"]
         assert r["params"] == r["default_params"]
     brute = next(r for r in items if r["key"] == "auth.brute_force")

@@ -1561,6 +1561,214 @@
       },
       "updated_at": null,
       "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "baseline_days": 30,
+        "escalated_severity": "high",
+        "failure_window_seconds": 600,
+        "failures_before_escalation": 5,
+        "min_baseline_logins": 5,
+        "severity": "low",
+        "window_seconds": 3600
+      },
+      "description": "A successful login for an established account from a country not seen for that account in the baseline period. Needs a GeoIP database. Locations are estimates and VPNs, travel and mobile networks cause benign hits; a single new country is a weak signal and is Low unless failed logins from the same IP came first.",
+      "enabled": false,
+      "key": "auth.new_country_login",
+      "lookback_seconds": 2595600,
+      "mitre": [
+        {
+          "explanation": "A login from a country never seen for an established account can indicate use of stolen credentials. GeoIP is an estimate and VPNs, travel and mobile networks make it frequently benign.",
+          "tactic": "Initial Access",
+          "tactic_id": "TA0001",
+          "technique": "Valid Accounts",
+          "technique_id": "T1078"
+        }
+      ],
+      "mitre_unmapped_reason": null,
+      "name": "Login from a new country",
+      "params": {
+        "baseline_days": 30,
+        "escalated_severity": "high",
+        "failure_window_seconds": 600,
+        "failures_before_escalation": 5,
+        "min_baseline_logins": 5,
+        "severity": "low",
+        "window_seconds": 3600
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "baseline_days": {
+            "default": 30,
+            "maximum": 90,
+            "minimum": 1,
+            "title": "Baseline Days",
+            "type": "integer"
+          },
+          "escalated_severity": {
+            "$ref": "#/$defs/Severity",
+            "default": "high"
+          },
+          "failure_window_seconds": {
+            "default": 600,
+            "description": "How far before the success those failures are counted.",
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Failure Window Seconds",
+            "type": "integer"
+          },
+          "failures_before_escalation": {
+            "default": 5,
+            "description": "Failed logins from the same source IP, shortly before the success, that raise the alert to the escalated severity.",
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "Failures Before Escalation",
+            "type": "integer"
+          },
+          "min_baseline_logins": {
+            "default": 5,
+            "description": "Earlier logins with a known location needed before an account counts as established.",
+            "maximum": 10000,
+            "minimum": 1,
+            "title": "Min Baseline Logins",
+            "type": "integer"
+          },
+          "severity": {
+            "$ref": "#/$defs/Severity",
+            "default": "low"
+          },
+          "window_seconds": {
+            "default": 3600,
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Window Seconds",
+            "type": "integer"
+          }
+        },
+        "title": "NewCountryLoginParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "default_accuracy_km": 100,
+        "escalated_severity": "high",
+        "failure_window_seconds": 600,
+        "failures_before_escalation": 5,
+        "max_speed_kmh": 900,
+        "min_distance_km": 500,
+        "severity": "medium",
+        "window_seconds": 43200
+      },
+      "description": "Two consecutive successful logins for one account from places so far apart that the implied speed exceeds an airliner's, after subtracting each location's estimated accuracy radius. Needs a GeoIP database. VPNs, proxies, mobile carriers and wrong records produce benign hits; treat it as a prompt to ask the user, not as proof.",
+      "enabled": false,
+      "key": "auth.impossible_travel",
+      "lookback_seconds": 43200,
+      "mitre": [
+        {
+          "explanation": "Consecutive logins too far apart to be one person can indicate that someone else is using the account. VPNs, proxies and inaccurate GeoIP records produce the same pattern, so it is a prompt to verify, not evidence.",
+          "tactic": "Initial Access",
+          "tactic_id": "TA0001",
+          "technique": "Valid Accounts",
+          "technique_id": "T1078"
+        }
+      ],
+      "mitre_unmapped_reason": null,
+      "name": "Impossible travel between logins",
+      "params": {
+        "default_accuracy_km": 100,
+        "escalated_severity": "high",
+        "failure_window_seconds": 600,
+        "failures_before_escalation": 5,
+        "max_speed_kmh": 900,
+        "min_distance_km": 500,
+        "severity": "medium",
+        "window_seconds": 43200
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "default_accuracy_km": {
+            "default": 100,
+            "description": "Location uncertainty assumed when the database gives no accuracy radius. Each location's radius is subtracted from the distance before the speed is computed.",
+            "maximum": 1000,
+            "minimum": 0,
+            "title": "Default Accuracy Km",
+            "type": "integer"
+          },
+          "escalated_severity": {
+            "$ref": "#/$defs/Severity",
+            "default": "high"
+          },
+          "failure_window_seconds": {
+            "default": 600,
+            "description": "How far before the success those failures are counted.",
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Failure Window Seconds",
+            "type": "integer"
+          },
+          "failures_before_escalation": {
+            "default": 5,
+            "description": "Failed logins from the same source IP, shortly before the success, that raise the alert to the escalated severity.",
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "Failures Before Escalation",
+            "type": "integer"
+          },
+          "max_speed_kmh": {
+            "default": 900,
+            "description": "Implied speed above this is 'impossible' (airliner cruising speed).",
+            "maximum": 2000,
+            "minimum": 100,
+            "title": "Max Speed Kmh",
+            "type": "integer"
+          },
+          "min_distance_km": {
+            "default": 500,
+            "description": "Pairs closer than this are ignored: city-level GeoIP error is larger.",
+            "maximum": 20000,
+            "minimum": 50,
+            "title": "Min Distance Km",
+            "type": "integer"
+          },
+          "severity": {
+            "$ref": "#/$defs/Severity",
+            "default": "medium"
+          },
+          "window_seconds": {
+            "default": 43200,
+            "description": "Only consecutive logins at most this far apart are compared.",
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Window Seconds",
+            "type": "integer"
+          }
+        },
+        "title": "ImpossibleTravelParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
     }
   ]
 }

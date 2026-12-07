@@ -30,6 +30,8 @@ See [ADR-0007](adr/0007-mitre-attack-mapping.md).
 | `auth.success_after_failures` | Credential Access (TA0006); Initial Access (TA0001) | T1110 Brute Force; T1078 Valid Accounts | A success after a failure burst may be a guess that worked |
 | `auth.multiple_source_ips` | Initial Access (TA0001) | T1078 Valid Accounts | Can be benign (VPN, NAT) |
 | `auth.unusual_source_ip` | Initial Access (TA0001) | T1078 Valid Accounts | Can be benign (new device) |
+| `auth.new_country_login` | Initial Access (TA0001) | T1078 Valid Accounts | Often benign (VPN, travel, mobile network); GeoIP is an estimate |
+| `auth.impossible_travel` | Initial Access (TA0001) | T1078 Valid Accounts | Often benign (VPN, proxy, wrong record); a prompt to verify, not evidence |
 | `auth.repeated_failed_login` | unmapped | n/a | A few failures are usually a typo; volume is covered by `auth.brute_force` |
 | `events.high_volume` | unmapped | n/a | Volume alone is not adversary behaviour |
 | `access.repeated_denied` | unmapped | n/a | Denials do not show what the actor is trying to do |

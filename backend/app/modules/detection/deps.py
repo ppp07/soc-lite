@@ -16,6 +16,7 @@ from app.modules.detection.service import AlertsService, DetectionService, Rules
 from app.modules.detection.workflow import AlertWorkflowService
 from app.modules.events.repository import EventsRepository
 from app.modules.events.service import EventsService
+from app.modules.geoip import shared_resolver
 from app.modules.incidents.links import IncidentLinks
 from app.modules.users.deps import get_users_service
 from app.modules.users.service import UsersService
@@ -53,4 +54,10 @@ def get_detection_service(
     database: Annotated[AsyncDatabase[Document], Depends(get_database)],
     rules: Annotated[RulesService, Depends(get_rules_service)],
 ) -> DetectionService:
-    return DetectionService(settings, EventsRepository(database), AlertsRepository(database), rules)
+    return DetectionService(
+        settings,
+        EventsRepository(database),
+        AlertsRepository(database),
+        rules,
+        shared_resolver(settings.geoip_db_path),
+    )

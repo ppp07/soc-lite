@@ -5,7 +5,7 @@ import { server } from './server'
 import raw from './ruleFixtures.json'
 
 /**
- * The real rules as the backend serves them with nothing changed (13 rules, their real
+ * The real rules as the backend serves them with nothing changed (15 rules, their real
  * `params_schema`). Regenerate with the snippet in docs/day14-operator-visibility.md when the
  * backend's rules change; `rules.contract.test.ts` and `paramSchema.test.ts` then show what moved.
  */

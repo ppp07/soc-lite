@@ -9,6 +9,7 @@ from app.modules.detection.rules.auth_failures import (
 )
 from app.modules.detection.rules.auth_sources import MultipleSourceIps, UnusualSourceIp
 from app.modules.detection.rules.base import Detection, Rule, RuleParams
+from app.modules.detection.rules.geo_auth import ImpossibleTravel, NewCountryLogin
 from app.modules.detection.rules.slow_auth import (
     DistributedBruteForce,
     PasswordSpray,
@@ -31,6 +32,8 @@ ALL_RULES: tuple[Rule[Any], ...] = (
     SuspiciousRequests(),
     NotFoundScan(),
     ServerErrors(),
+    NewCountryLogin(),
+    ImpossibleTravel(),
 )
 RULES_BY_KEY: dict[str, Rule[Any]] = {rule.key: rule for rule in ALL_RULES}
 

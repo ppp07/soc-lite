@@ -83,6 +83,9 @@ class Rule[P: RuleParams](ABC):
     # False = registered but off until an admin enables it (no stored config means disabled).
     enabled_by_default: ClassVar[bool] = True
     scan_profile: ClassVar[ScanProfile] = ScanProfile.STANDARD
+    # True = needs ``NormalizedEvent.geo``. The service enriches only for such rules and reports
+    # them skipped (``geoip_unavailable``) when no GeoIP database is configured.
+    uses_geo: ClassVar[bool] = False
 
     @abstractmethod
     def default_params(self) -> P: ...

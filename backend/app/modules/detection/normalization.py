@@ -8,16 +8,18 @@ exactly as stored; alerts reference events by id.
 Enrichment is limited to facts derivable from the event itself and the standard library:
 IP address scope (private/loopback/...), an optional account name, HTTP status, method, path and
 user agent read from ``metadata``, and flags classifying authentication and denial outcomes.
-There is no GeoIP, reputation or other external intelligence.
+There is no reputation or other external intelligence. Geographic enrichment is a separate,
+optional step (``enrich_geo``) that reads a local database; normalization itself stays pure.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from ipaddress import ip_address, ip_network
 from typing import Any
 
 from app.modules.events.schemas import Category, Outcome, Severity, strip_control_chars
+from app.modules.geoip import GeoLocation, GeoResolver
 
 # Documented metadata conventions (the schema has no first-class user/status fields).
 META_USERNAME = "username"
@@ -105,6 +107,9 @@ class NormalizedEvent:
     http_method: str | None = None
     http_path: str | None = None
     user_agent: str | None = None
+    # Set only by ``enrich_geo`` (never by normalization), and only for public source IPs that
+    # the GeoIP database resolves. None = unknown, which is never evidence of anything.
+    geo: GeoLocation | None = None
 
 
 def _aware_utc(value: object) -> datetime | None:
@@ -241,3 +246,18 @@ def normalize_events(
     events = [e for d in docs if (e := normalize_event(d, vocabulary)) is not None]
     events.sort(key=lambda e: (e.timestamp, e.id))
     return events, len(docs) - len(events)
+
+
+def enrich_geo(events: list[NormalizedEvent], resolver: GeoResolver) -> list[NormalizedEvent]:
+    """Copies of ``events`` with ``geo`` set where the resolver knows the (public) source IP.
+
+    Private, reserved and unresolvable addresses keep ``geo=None``; nothing is ever raised or
+    guessed. The input events are not modified.
+    """
+    if not resolver.available:
+        return events
+    out: list[NormalizedEvent] = []
+    for event in events:
+        geo = resolver.lookup(event.source_ip) if event.source_scope is IpScope.GLOBAL else None
+        out.append(replace(event, geo=geo) if geo is not None else event)
+    return out

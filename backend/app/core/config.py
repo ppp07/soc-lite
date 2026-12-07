@@ -8,6 +8,7 @@ import secrets
 from enum import StrEnum
 from functools import lru_cache
 from ipaddress import IPv4Network, IPv6Network, ip_network
+from pathlib import Path
 from typing import Annotated, Self
 from urllib.parse import urlsplit
 
@@ -144,6 +145,11 @@ class Settings(BaseSettings):
     detection_late_max_age_seconds: int = Field(default=86_400, ge=0, le=604_800)
     detection_late_ingest_window_seconds: int = Field(default=3_600, ge=60, le=86_400)
 
+    # --- GeoIP (ADR-0017) ----------------------------------------------------------------------
+    # Path to a local MaxMind-format (MMDB) city or country database. Empty = no GeoIP: the geo
+    # rules report themselves skipped. The file is read locally; addresses are never sent out.
+    geoip_db_path: Path | None = None
+
     # --- ML anomaly detection (advisory; ADR-0006) ---------------------------------------------
     # Master switch for scoring. Scoring never runs inside a request: it is a background task,
     # a CLI command, or an admin-triggered background run. Off by default.
@@ -163,6 +169,11 @@ class Settings(BaseSettings):
     ml_inference_timeout_seconds: int = Field(default=30, ge=1, le=600)
     # Training refuses to produce a model from fewer feature windows than this.
     ml_min_training_windows: int = Field(default=300, ge=50, le=1_000_000)
+
+    @field_validator("geoip_db_path", mode="before")
+    @classmethod
+    def _empty_geoip_path_is_none(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("cors_allowed_origins", mode="before")
     @classmethod

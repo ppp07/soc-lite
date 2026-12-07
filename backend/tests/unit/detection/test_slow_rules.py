@@ -50,7 +50,9 @@ def test_new_rules_are_registered_disabled_by_default_with_the_long_scan(key: st
 
 def test_original_rules_keep_defaults_and_scan_profile() -> None:
     originals = [
-        r for r in ALL_RULES if r.key not in {SLOW, SPRAY, DIST} and not r.key.startswith("web.")
+        r
+        for r in ALL_RULES
+        if r.key not in {SLOW, SPRAY, DIST} and not r.key.startswith("web.") and not r.uses_geo
     ]
     assert len(originals) == 7
     assert all(r.enabled_by_default and r.scan_profile is ScanProfile.STANDARD for r in originals)
