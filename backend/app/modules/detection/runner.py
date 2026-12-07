@@ -18,6 +18,7 @@ from app.modules.audit.service import AuditService
 from app.modules.detection.repository import AlertsRepository, RuleConfigRepository
 from app.modules.detection.service import DetectionService, RulesService
 from app.modules.events.repository import EventsRepository
+from app.modules.geoip import shared_resolver
 
 _logger = structlog.get_logger(__name__)
 
@@ -26,7 +27,13 @@ def build_detection_service(
     settings: Settings, database: AsyncDatabase[Document]
 ) -> DetectionService:
     rules = RulesService(RuleConfigRepository(database), AuditService(AuditRepository(database)))
-    return DetectionService(settings, EventsRepository(database), AlertsRepository(database), rules)
+    return DetectionService(
+        settings,
+        EventsRepository(database),
+        AlertsRepository(database),
+        rules,
+        shared_resolver(settings.geoip_db_path),
+    )
 
 
 async def run_periodically(

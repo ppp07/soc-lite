@@ -25,6 +25,7 @@ from app.modules.audit.service import AuditService
 from app.modules.detection.mitre import ATTACK_VERSION, mitre_for, unmapped_reason
 from app.modules.detection.normalization import (
     NormalizedEvent,
+    enrich_geo,
     normalize_event,
     normalize_events,
 )
@@ -57,6 +58,7 @@ from app.modules.detection.windows import bucket_start
 from app.modules.events.repository import EventsRepository
 from app.modules.events.schemas import Category
 from app.modules.events.service import EventsService
+from app.modules.geoip import GeoResolver, NullResolver
 from app.modules.incidents.links import IncidentLinks
 from app.modules.users.schemas import UserRecord
 
@@ -319,11 +321,13 @@ class DetectionService:
         events: EventsRepository,
         alerts: AlertsRepository,
         rules: RulesService,
+        geo: GeoResolver | None = None,
     ) -> None:
         self._settings = settings
         self._events = events
         self._alerts = alerts
         self._rules = rules
+        self._geo: GeoResolver = geo if geo is not None else NullResolver()
 
     async def run(self, now: datetime | None = None) -> RunSummary:
         """Evaluate every enabled rule over recent stored events and persist alerts."""
@@ -335,6 +339,7 @@ class DetectionService:
             tuple[list[NormalizedEvent], bool],
         ] = {}
         skipped_rules: list[SkippedRule] = []
+        geo_scans: dict[tuple[Any, str], list[NormalizedEvent]] = {}
         truncated = skipped = evaluated = incomplete = 0
         late_ids: set[str] = set()  # distinct late arrivals, however many scans reused them
         summary: dict[str, int] = dict.fromkeys(
@@ -390,6 +395,23 @@ class DetectionService:
                     )
                 )
                 continue
+            if eff.rule.uses_geo:
+                if not self._geo.available:
+                    # No database: say so. Never evaluate as if every location were unknown.
+                    _logger.warning("detection.rule_skipped_no_geoip", rule=eff.rule.key)
+                    skipped_rules.append(
+                        SkippedRule(
+                            rule_key=eff.rule.key,
+                            reason="geoip_unavailable",
+                            span_seconds=int(span.total_seconds()),
+                        )
+                    )
+                    continue
+                if (scan_key, "geo") not in geo_scans:
+                    geo_scans[(scan_key, "geo")] = await asyncio.to_thread(
+                        enrich_geo, events, self._geo
+                    )
+                events = geo_scans[(scan_key, "geo")]
             try:
                 if profile is ScanProfile.AUTH_HORIZON:
                     # Pure CPU over up to the event cap: keep it off the event loop.
@@ -413,6 +435,9 @@ class DetectionService:
                 continue
             for detection in detections:
                 summary["detections"] += 1
+                if eff.rule.uses_geo and self._geo.build_date:
+                    # Evidence of how old the location data behind this alert may be.
+                    detection.details["geoip_db_build"] = self._geo.build_date
                 try:
                     outcome = await self._persist(detection, eff, now)
                 except Exception:

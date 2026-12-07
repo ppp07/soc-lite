@@ -111,6 +111,26 @@ MAPPINGS: dict[str, tuple[MitreMapping, ...]] = {
             "of stolen credentials. It can also be benign (new device or network).",
         ),
     ),
+    "auth.new_country_login": (
+        _m(
+            _INITIAL_ACCESS,
+            "T1078",
+            "Valid Accounts",
+            "A login from a country never seen for an established account can indicate use of "
+            "stolen credentials. GeoIP is an estimate and VPNs, travel and mobile networks make "
+            "it frequently benign.",
+        ),
+    ),
+    "auth.impossible_travel": (
+        _m(
+            _INITIAL_ACCESS,
+            "T1078",
+            "Valid Accounts",
+            "Consecutive logins too far apart to be one person can indicate that someone else "
+            "is using the account. VPNs, proxies and inaccurate GeoIP records produce the same "
+            "pattern, so it is a prompt to verify, not evidence.",
+        ),
+    ),
     "web.suspicious_requests": (
         _m(
             _INITIAL_ACCESS,

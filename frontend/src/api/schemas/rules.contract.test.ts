@@ -28,7 +28,7 @@ describe('rule schemas against the backend', () => {
 
   it('accepts every rule as the backend serves it', () => {
     const parsed = ruleListSchema.parse(fixtures)
-    expect(parsed.items).toHaveLength(13)
+    expect(parsed.items).toHaveLength(15)
   })
 
   it('rejects a response that lost a field', () => {
