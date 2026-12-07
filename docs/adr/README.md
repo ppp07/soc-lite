@@ -23,6 +23,7 @@ the old one.
 | [0015](0015-nginx-collector.md) | Nginx access and error log collection | Accepted, implemented Day 13 |
 | [0016](0016-operator-visibility.md) | Operator visibility: audit read API, event filters, operator UI and secret handling | Accepted (Day 14) |
 | [0017](0017-geoip-and-suspicious-login.md) | GeoIP enrichment (offline MMDB) and suspicious-login rules | Accepted (Day 15, experimental) |
+| [0018](0018-incident-auto-grouping.md) | Incident auto-grouping: correlation rule, lifecycle, idempotency and override | Accepted (Day 16) |
 
 ## Template
 

@@ -167,6 +167,23 @@ See [ADR-0004](adr/0004-jwt-with-rotating-refresh-tokens.md).
 - GeoIP is inaccurate (see the ADR's limitations): alerts are prompts to ask the user, not proof,
   and nothing blocks an account or address.
 
+### 6.2 Automatic incident grouping (Day 16, [ADR-0018](adr/0018-incident-auto-grouping.md))
+
+- Grouping only writes SOC-Lite's own records (incidents, links, history, audit). It never blocks,
+  contains or changes anything outside the application; the `incidents` package is covered by the
+  no-network/no-process static test.
+- RBAC: `POST /incidents/correlate` is admin only; reads viewer; every change analyst (reopening a
+  closed incident stays admin only). Automatic changes are attributed to `system`
+  (`incident.auto_create`, `incident.auto_link`, `incident.auto_reopen`), admin runs to the admin
+  (`incident.correlate`); analyst unlinks record the exclusion in the audit details.
+- Integrity: unique alert links, claim-before-create, a closed-incident guard after the write, and a
+  compare-and-set reopen; closed incidents are never modified. Alerts are never edited.
+- Inputs are stored alert documents (a trust boundary): malformed ones are skipped, strings come from
+  validated fields, and the UI renders every value (titles, entities, reasons) as text; only valid IPs
+  become links, built through URLSearchParams.
+- Privacy: incidents copy only IPs and account names already present in alerts (capped at 50 per kind)
+  and retain them as long as the incident exists. Incidents have no retention policy yet.
+
 ## 7. Audit logging
 
 Every security-relevant action writes an append-only record to `audit_logs`

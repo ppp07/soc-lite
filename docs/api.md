@@ -206,9 +206,10 @@ closing an incident never modifies its alerts.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/incidents` | viewer | Filters: `status`, `severity`, `priority` (repeatable), `assignee` (user id or `unassigned`), `from`/`to` (created), `sort`, `limit`, `cursor` |
+| GET | `/incidents` | viewer | Filters: `status`, `severity`, `priority` (repeatable), `assignee` (user id or `unassigned`), `from`/`to` (created), `origin` (`auto` or `manual`), `sort`, `limit`, `cursor` |
+| POST | `/incidents/correlate` | admin | Group related alerts into incidents now (ADR-0018). Returns `{alerts_considered, alerts_truncated, incidents_created, alerts_attached, incidents_reopened, conflicts, errors, left_ungrouped}`; audited as `incident.correlate`; `409` if a run is in progress. Works whether or not scheduled grouping is enabled. Writes incident records only |
 | POST | `/incidents` | analyst | Body `{title, description?, severity?, priority?, alert_ids[]}` (0-50 alerts, no duplicates). Severity defaults to the highest alert severity, priority (`p1`-`p4`) to a mapping from severity. `409` if any alert already belongs to an incident; `422` if an alert does not exist. All-or-nothing: if any step fails, no incident, link or history entry is left behind |
-| GET | `/incidents/{id}` | viewer | Incident with its linked `alerts` |
+| GET | `/incidents/{id}` | viewer | Incident with its linked `alerts` (oldest first) and `correlation`: per alert `{method, role, matched, signals[{type, value}], gap_seconds, linked_at}` explaining an automatic link. Incident fields added in Day 16: `origin`, `entities{ips,users}`, `first_alert_at`, `last_alert_at`, `related_reference` |
 | PATCH | `/incidents/{id}` | analyst | `title`, `description`, `severity`, `priority` (at least one). Not on closed incidents. `409` if another request changed one of the same fields meanwhile; edits to other fields do not conflict |
 | PUT | `/incidents/{id}/assignee` | analyst | Same rules as alerts, including `409` on a concurrent reassignment |
 | POST | `/incidents/{id}/status` | analyst | Body `{status, resolution?, note?}` |

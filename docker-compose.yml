@@ -60,6 +60,9 @@ services:
       # X-Forwarded-For; trust it only from private address ranges.
       SOC_TRUSTED_PROXIES: ${SOC_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       SOC_DETECTION_INTERVAL_SECONDS: ${SOC_DETECTION_INTERVAL_SECONDS:-60}
+      # Group related alerts into incidents after each detection run (ADR-0018). Records only;
+      # nothing is blocked or changed outside SOC-Lite.
+      SOC_INCIDENT_CORRELATION_ENABLED: ${SOC_INCIDENT_CORRELATION_ENABLED:-true}
       # GeoIP is optional and offline (ADR-0017): point this at a MaxMind-format database file
       # you mount into the container (see the commented volume below). Empty = geo rules skip.
       SOC_GEOIP_DB_PATH: ${SOC_GEOIP_DB_PATH:-}

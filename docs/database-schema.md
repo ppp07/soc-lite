@@ -108,6 +108,12 @@ erDiagram
     `text` (notes, reasons), `data` (small structured detail), `ts`. Index `target_ts`.
     The repository exposes insert and read only.
   - `counters`: `{_id: "incident", seq}` for atomic reference numbers.
+  - Day 16 ([ADR-0018](adr/0018-incident-auto-grouping.md)), all optional, no migration: `incidents`
+    gain `origin` (`auto`; absent = manual), `entities{ips,users}`, `first_alert_at`, `last_alert_at`,
+    `auto_severity`, `related_reference`; index `origin_last_alert`. `incident_alerts` gain `method`
+    (`auto`|`manual`) and `correlation{role, matched, signals, gap_seconds}`. New collection
+    `correlation_exclusions` (`alert_id` unique, `incident_reference`, `excluded_by`, `excluded_at`):
+    alerts an analyst removed from an automatic incident. Alerts gain index `status_last_seen`.
 - Not created (as of Day 11): `raw_logs` (no raw-line store is planned), `playbooks`, `response_actions`, `blocklist` (response is planned, Day 17). `refresh_tokens` and `sources` arrived on Day 8, `ml_models` and `ml_feedback` on Day 9.
 
 ## Collections

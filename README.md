@@ -25,6 +25,8 @@ Dashboard pages. Only the Response page is still a placeholder.
 
 **Day 15 branch (in progress):** offline GeoIP and two experimental suspicious-login rules (new country, impossible travel), disabled by default; see [ADR-0017](docs/adr/0017-geoip-and-suspicious-login.md) and [docs/geoip-and-suspicious-login.md](docs/geoip-and-suspicious-login.md).
 
+**Day 16 branch (in progress):** automatic incident grouping with stored, explainable reasons and an analyst override; see [ADR-0018](docs/adr/0018-incident-auto-grouping.md).
+
 **Merged on Day 14:** operator visibility. Live Events, Rules, Sources, Administration and Audit pages, an admin-only audit read API (`GET /audit`), event filters and rule parameter forms generated from the server's schema; see [day14-operator-visibility.md](docs/day14-operator-visibility.md).
 
 **Built, pending merge:** a separate collector reads Linux authentication logs (Day 12) and Nginx access and
