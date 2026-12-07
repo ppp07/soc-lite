@@ -297,3 +297,6 @@ docs/ml-evaluation-v2/results.json
 
 # Local MCP client configuration (may hold tokens); never committed
 .mcp.json
+
+# GeoIP databases are third-party licensed files: never commit them
+*.mmdb
