@@ -129,7 +129,17 @@ def test_rules_listing_exposes_config_and_mitre(
     web_on = {"web.suspicious_requests", "web.not_found_scan"}
     web_off = {"web.server_errors"}
     geo = {"auth.new_country_login", "auth.impossible_travel"}
-    assert {r["key"] for r in items} == original | long_horizon | web_on | web_off | geo
+    ecommerce = {
+        "ecommerce.checkout_failure_burst",
+        "ecommerce.checkout_flagged",
+        "ecommerce.inventory_manipulation",
+        "ecommerce.order_transition_abuse",
+        "ecommerce.admin_access_abuse",
+        "ecommerce.resource_access_probing",
+        "ecommerce.auth_rate_limit_abuse",
+    }
+    assert {r["key"] for r in items} == original | long_horizon | web_on | web_off | geo | ecommerce
+    assert all(r["enabled"] for r in items if r["key"] in ecommerce)
     # The original and default-on web rules are enabled; the long-horizon rules and the 5xx rule
     # ship disabled until an admin opts in.
     assert all(r["enabled"] for r in items if r["key"] in original | web_on)
@@ -302,7 +312,7 @@ def test_disabled_rule_produces_no_new_alerts(
     key = create_api_key(db_client, tokens["admin"])
     assert ingest(db_client, key, failed_logins(25)).status_code == 201
     run = db_client.post(f"{API}/detection/run", headers=tokens["admin"]).json()
-    assert run["rules_evaluated"] == 8
+    assert run["rules_evaluated"] == 15
     rules = {
         a["rule_key"]
         for a in db_client.get(f"{API}/alerts", headers=tokens["viewer"]).json()["items"]
