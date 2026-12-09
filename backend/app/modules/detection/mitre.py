@@ -184,6 +184,40 @@ UNMAPPED: dict[str, str] = {
         "Repeated denials show something is being refused but not what the actor is trying "
         "to do; mapping to a discovery or access technique would be guesswork."
     ),
+    "ecommerce.checkout_failure_burst": (
+        "Repeated failed checkouts show an account trying and failing to order, not what it is "
+        "after: a changing price, a stock race and card or price probing all look the same. The "
+        "events carry no information that selects a technique."
+    ),
+    "ecommerce.checkout_flagged": (
+        "A storefront risk heuristic (for example a large first order from a new account) is a "
+        "fraud-review signal, not an observed adversary technique; ATT&CK describes intrusion "
+        "behaviour and has no technique for order fraud."
+    ),
+    "ecommerce.inventory_manipulation": (
+        "Refused requests with impossible quantities show hand-made requests but not intent; "
+        "ATT&CK's data-manipulation techniques describe changes that succeeded, and these were "
+        "refused. Mapping would be guesswork."
+    ),
+    "ecommerce.order_transition_abuse": (
+        "Refused order-status changes are as often a stale page or a double click as abuse; they "
+        "show neither success nor intent, so no technique is attached."
+    ),
+    "ecommerce.admin_access_abuse": (
+        "Repeated refusals on administrative pages show something is being refused but not "
+        "what the actor is attempting (discovery, privilege misuse or a confused user). Same "
+        "reasoning as access.repeated_denied: mapping would be guesswork."
+    ),
+    "ecommerce.resource_access_probing": (
+        "Requests for other customers' orders or addresses are identifier enumeration against the "
+        "application's own access control. ATT&CK has no technique for insecure direct object "
+        "references and the refused requests disclosed nothing, so none is attached."
+    ),
+    "ecommerce.auth_rate_limit_abuse": (
+        "Rate-limit refusals do not say which endpoint was hammered (sign-in guessing, account "
+        "creation and password-reset spam all produce them), so a credential-access technique "
+        "would be a guess. Sustained sign-in guessing is covered by the auth.* rules (T1110)."
+    ),
 }
 
 

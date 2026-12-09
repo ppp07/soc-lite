@@ -27,10 +27,12 @@ META_STATUS_CODE = "status_code"
 META_HTTP_METHOD = "method"
 META_HTTP_PATH = "path"
 META_USER_AGENT = "user_agent"
+META_REASON = "reason"  # machine-readable cause code set by the producing application
 MAX_USERNAME = 64
 MAX_HTTP_METHOD = 16
 MAX_HTTP_PATH = 512  # the collector bounds it too; re-checked because the database is not trusted
 MAX_USER_AGENT = 256
+MAX_REASON = 40
 
 
 class IpScope(StrEnum):
@@ -107,6 +109,10 @@ class NormalizedEvent:
     http_method: str | None = None
     http_path: str | None = None
     user_agent: str | None = None
+    # ``metadata.reason``: a short lower-case code (``[a-z0-9_]``, at most 40 characters) such as
+    # ``repeated_failures``. Anything else is dropped, never cleaned up. Used to tell apart
+    # events that share an action but differ in cause.
+    reason: str | None = None
     # Set only by ``enrich_geo`` (never by normalization), and only for public source IPs that
     # the GeoIP database resolves. None = unknown, which is never evidence of anything.
     geo: GeoLocation | None = None
@@ -176,6 +182,19 @@ def _is_method_token(value: str) -> bool:
     return all(c.isascii() and (c.isalnum() or c in "_-") for c in value)
 
 
+def _reason(metadata: object) -> str | None:
+    if not isinstance(metadata, dict):
+        return None
+    value = metadata.get(META_REASON)
+    if not isinstance(value, str) or not 0 < len(value) <= MAX_REASON:
+        return None
+    return (
+        value
+        if all(c.isascii() and (c.islower() or c.isdigit() or c == "_") for c in value)
+        else None
+    )
+
+
 def normalize_event(
     doc: dict[str, Any], vocabulary: Vocabulary = DEFAULT_VOCABULARY
 ) -> NormalizedEvent | None:
@@ -234,6 +253,7 @@ def normalize_event(
             http_method=_http_method(metadata),
             http_path=_meta_text(metadata, META_HTTP_PATH, MAX_HTTP_PATH),
             user_agent=_meta_text(metadata, META_USER_AGENT, MAX_USER_AGENT),
+            reason=_reason(metadata),
         )
     except (TypeError, ValueError, OverflowError):
         return None

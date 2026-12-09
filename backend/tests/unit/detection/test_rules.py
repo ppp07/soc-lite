@@ -347,6 +347,20 @@ def web_req(at: float, *, path: str, status: int = 404) -> NormalizedEvent:
     )
 
 
+def shop(action: str, n: int, *, category: str = "other") -> list[NormalizedEvent]:
+    return [
+        ev(
+            i,
+            category=category,
+            action=action,
+            outcome="failure",
+            app="aporia-web",
+            user="acct-0123456789abcdef",
+        )
+        for i in range(n)
+    ]
+
+
 # Geo rules need a GeoIP database; their well-formedness is checked in test_geo_rules.py.
 @pytest.mark.parametrize("key", sorted(k for k, r in RULES_BY_KEY.items() if not r.uses_geo))
 def test_detections_are_well_formed(key: str) -> None:
@@ -367,6 +381,15 @@ def test_detections_are_well_formed(key: str) -> None:
         "web.suspicious_requests": [web_req(i, path="/.env") for i in range(5)],
         "web.not_found_scan": [web_req(i, path=f"/p{i}") for i in range(20)],
         "web.server_errors": [web_req(i, path="/api", status=502) for i in range(25)],
+        "ecommerce.checkout_failure_burst": shop("checkout_failed", 4),
+        "ecommerce.checkout_flagged": shop("checkout_flagged", 1),
+        "ecommerce.inventory_manipulation": shop("inventory_manipulation_attempt", 3),
+        "ecommerce.order_transition_abuse": shop("order_transition_rejected", 4),
+        "ecommerce.admin_access_abuse": shop("admin_access_denied", 4, category="web"),
+        "ecommerce.resource_access_probing": shop(
+            "customer_resource_access_denied", 4, category="web"
+        ),
+        "ecommerce.auth_rate_limit_abuse": shop("auth_rate_limited", 4, category="web"),
     }
     [d] = run(
         key,

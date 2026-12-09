@@ -74,6 +74,26 @@ describe('AlertDetailPage', () => {
     expect(screen.getByText('More than 20 failures')).toBeVisible()
   })
 
+  it('explains a pseudonymous account handle and keeps the advisory description visible', async () => {
+    backend(
+      makeAlertDetail({
+        entities: { ips: ['203.0.113.9'], users: ['acct-0123456789abcdef'] },
+        description:
+          '3 refused administrative requests for account acct-0123456789abcdef. Confirm the account role. Nothing is locked automatically.',
+      }),
+    )
+    await open()
+    expect(screen.getByText('acct-0123456789abcdef')).toBeVisible()
+    expect(screen.getByText(/pseudonym for a customer account/)).toBeVisible()
+    expect(screen.getByText(/Nothing is locked automatically/)).toBeVisible()
+  })
+
+  it('shows no pseudonym note for an ordinary account name', async () => {
+    backend(makeAlertDetail({ entities: { ips: ['203.0.113.9'], users: ['root'] } }))
+    await open()
+    expect(screen.queryByText(/pseudonym for a customer account/)).not.toBeInTheDocument()
+  })
+
   it('acknowledges the alert and shows the new status', async () => {
     const calls = backend()
     const user = await open()

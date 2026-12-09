@@ -372,7 +372,12 @@ def test_documented_events_reach_the_real_detection_rules(
     assert "access.repeated_denied" in by_rule
     assert any("203.0.113.77" in a["entities"]["ips"] for a in by_rule["auth.brute_force"])
     assert any("203.0.113.66" in a["entities"]["ips"] for a in by_rule["access.repeated_denied"])
-    # The shopping events came from 198.51.100.88 / 203.0.113.45 / .90 / .200 and alert nothing.
-    quiet = {"198.51.100.88", "203.0.113.45", "203.0.113.90", "203.0.113.200"}
+    # The other shopping events came from 198.51.100.88 / .90 / .200 and alert nothing.
+    quiet = {"198.51.100.88", "203.0.113.90", "203.0.113.200"}
     alerted_ips = {ip for a in alerts for ip in a["entities"]["ips"]}
     assert not quiet & alerted_ips, alerted_ips
+    # Since Day 24 the documented "unusual checkout" (a flagged order, no repeated-failure reason)
+    # is the one example that alerts: one medium e-commerce alert, nothing else from 203.0.113.45.
+    from_45 = [a for a in alerts if "203.0.113.45" in a["entities"]["ips"]]
+    assert [a["rule_key"] for a in from_45] == ["ecommerce.checkout_flagged"]
+    assert from_45[0]["severity"] == "medium"

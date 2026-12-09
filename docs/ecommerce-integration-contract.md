@@ -156,7 +156,8 @@ carelessly can create false alerts or hide real ones.
 | Successful authentication | `category = authentication`, `outcome = success`, and the action not containing `logout`, `logoff`, `signout`, `sign-out` or `log-out` | Feeds `auth.success_after_failures`, `auth.multiple_source_ips`, `auth.unusual_source_ip` and the geographic rules. **Do not label account registration or password change as authentication success** (use `category = other`). |
 | Denied access | not `authentication`, `outcome` is not `success`, and `status_code` is 401 or 403 **or** the action contains `denied`, `deny`, `forbidden`, `unauthorized` or `unauthorised` | Feeds `access.repeated_denied` (10 per IP in 5 min and up). Set `outcome` to `failure` for these. A denial event with `outcome = success` is not counted. |
 | Web request rules | `category = web` **and** `action = http_request` | The `web.*` rules (traversal, scanning, 404 and 5xx bursts) are defined over nginx access-log requests. **Do not use `http_request` for business events**; use a specific action. Query strings never reach these rules. |
-| Everything else | stored, searchable, charted | Checkout, payment, coupon, inventory and admin events are **recorded and visible in Events, with no dedicated rule**. Only the generic `events.high_volume` rule (default 300 events per IP per minute) looks at them. Dedicated e-commerce rules are not part of this milestone. |
+| E-commerce rules (Day 24) | `action` equal to one of the names in [ecommerce-detection-coverage.md](ecommerce-detection-coverage.md) (`checkout_failed`, `checkout_flagged`, `inventory_manipulation_attempt`, `order_transition_rejected`, `admin_access_denied`, `admin_action_denied`, `customer_resource_access_denied`, `auth_rate_limited`), grouped by `metadata.username` (else `source_ip`); `metadata.reason` is read to tell apart events that share an action | The seven `ecommerce.*` rules count these per account within a window. **Additive**: events with other actions are unaffected, and an application that does not use these action names simply never triggers them. `reason` must be `[a-z0-9_]`, at most 40 characters, or it is ignored. |
+| Everything else | stored, searchable, charted | Registration, verification, password-reset, admin-change and connectivity events are **recorded and visible in Events, with no dedicated rule** (by design, see the coverage matrix). Only the generic `events.high_volume` rule (default 300 events per IP per minute) looks at them. |
 
 ## 4. Event IDs and idempotency
 
@@ -394,7 +395,7 @@ is not counted as a login:
 }
 ```
 
-### Shopping activity (stored and searchable; no dedicated rules yet)
+### Shopping activity (stored and searchable; dedicated rules for a subset, see 3.5)
 
 Unusual checkout:
 
@@ -596,9 +597,11 @@ Additional rules:
 
 ## 11. Limitations (what this contract does not give you)
 
-- No e-commerce-specific detection. Checkout, payment, coupon, inventory and admin events are
-  stored and searchable but only the authentication, denial and (generic) volume rules react to
-  them. Adding rules is future work, to be driven by real traffic from Day 21.
+- E-commerce detection is limited to the seven `ecommerce.*` rules of Day 24 (3.5). Payment, coupon
+  and session-anomaly events are stored and searchable but have no rule. Of the examples in section 7,
+  only "Unusual checkout" (action `checkout_flagged`, no `reason`) is matched by an e-commerce rule: it raises
+  one medium `ecommerce.checkout_flagged` alert; the other generic action names are deliberately not matched.
+  Further rules should be driven by real traffic.
 - No first-class user, session or route fields. Context lives in `metadata`; only the keys marked
   **R** in 3.3 are read by rules.
 - `source_ip` is mandatory, and its trustworthiness is the application's responsibility (3.4).
