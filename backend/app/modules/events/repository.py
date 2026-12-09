@@ -25,6 +25,8 @@ _SCAN_PROJECTION = {
     "metadata.username": 1, "metadata.status_code": 1,
     # The web rules (ADR-0015). Only these three scalars, never the whole metadata document.
     "metadata.method": 1, "metadata.path": 1, "metadata.user_agent": 1,
+    # The e-commerce rules (Day 24): a short, validated machine reason (see normalization._reason).
+    "metadata.reason": 1,
 }  # fmt: skip
 
 

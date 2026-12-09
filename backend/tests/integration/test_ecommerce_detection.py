@@ -164,6 +164,22 @@ def test_suspicious_pattern_raises_the_right_alert_with_stored_evidence(
     assert all(stored[i]["metadata"]["username"] == ALICE for i in alert["evidence_event_ids"])
 
 
+def test_the_storefronts_repeated_failure_flag_is_not_reported_a_second_time(flow: Flow) -> None:
+    """Regression for the scan projection: ``metadata.reason`` must survive the trip through
+    MongoDB, or the flag would raise an alert on top of the failures it summarises."""
+    events = burst("checkout_failed", ALICE, 3)
+    events.append(aporia("checkout_flagged", ALICE, ago=10, meta={"reason": "repeated_failures"}))
+    assert flow.send(events)["accepted"] == 4
+    flow.detect()
+    alerts = flow.alerts()
+    assert only(alerts, "ecommerce.checkout_failure_burst", ALICE)["count"] == 3
+    assert [a for a in alerts if a["rule_key"] == "ecommerce.checkout_flagged"] == []
+    # a flag for any other reason is still reported
+    flow.send([aporia("checkout_flagged", BOB, meta={"reason": "new_account_high_value"})])
+    flow.detect()
+    assert only(flow.alerts(), "ecommerce.checkout_flagged", BOB)["severity"] == "medium"
+
+
 def test_unauthenticated_rate_limit_abuse_is_attributed_to_the_address(flow: Flow) -> None:
     flow.send(burst("auth_rate_limited", None, 12, ip="198.51.100.77"))
     flow.detect()
