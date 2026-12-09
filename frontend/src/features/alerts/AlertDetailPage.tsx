@@ -128,6 +128,13 @@ function AlertBody({ alert }: { alert: AlertDetail }) {
               </Item>
               <Item label="Users">
                 <span className="type-data">{alert.entities.users.join(', ') || '—'}</span>
+                {alert.entities.users.some((u) => PSEUDONYM.test(u)) ? (
+                  <span className="mt-1 block text-xs text-text-muted">
+                    An acct- name is a pseudonym for a customer account of the reporting
+                    application, never an email address. Ask that application&rsquo;s team to
+                    resolve it.
+                  </span>
+                ) : null}
               </Item>
             </dl>
             {alert.resolution ? (
@@ -249,6 +256,9 @@ function AlertBody({ alert }: { alert: AlertDetail }) {
     </div>
   )
 }
+
+/** Account handles sent by the APORIA storefront: `acct-` plus 16 hex characters. */
+const PSEUDONYM = /^acct-[0-9a-f]{16}$/
 
 function Item({ label, children }: { label: string; children: React.ReactNode }) {
   return (

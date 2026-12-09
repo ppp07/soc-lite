@@ -1769,6 +1769,752 @@
       },
       "updated_at": null,
       "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 3,
+              "severity": "low"
+            },
+            {
+              "min_count": 6,
+              "severity": "medium"
+            },
+            {
+              "min_count": 12,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 600
+      },
+      "description": "One account failing to place an order several times within a short window (APORIA action checkout_failed). One or two failures are ordinary (a price changed, an item sold out); a run of them can be card or price probing, or a scripted client.",
+      "enabled": true,
+      "key": "ecommerce.checkout_failure_burst",
+      "lookback_seconds": 600,
+      "mitre": [],
+      "mitre_unmapped_reason": "Repeated failed checkouts show an account trying and failing to order, not what it is after: a changing price, a stock race and card or price probing all look the same. The events carry no information that selects a technique.",
+      "name": "Repeated checkout failures",
+      "params": {
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 3,
+              "severity": "low"
+            },
+            {
+              "min_count": 6,
+              "severity": "medium"
+            },
+            {
+              "min_count": 12,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 600
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          },
+          "SeverityPolicy": {
+            "additionalProperties": false,
+            "description": "Tiers must be strictly increasing in both ``min_count`` and severity.",
+            "properties": {
+              "tiers": {
+                "items": {
+                  "$ref": "#/$defs/SeverityTier"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "title": "Tiers",
+                "type": "array"
+              }
+            },
+            "required": ["tiers"],
+            "title": "SeverityPolicy",
+            "type": "object"
+          },
+          "SeverityTier": {
+            "additionalProperties": false,
+            "properties": {
+              "min_count": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "title": "Min Count",
+                "type": "integer"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              }
+            },
+            "required": ["min_count", "severity"],
+            "title": "SeverityTier",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "severity": {
+            "$ref": "#/$defs/SeverityPolicy"
+          },
+          "window_seconds": {
+            "default": 600,
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Window Seconds",
+            "type": "integer"
+          }
+        },
+        "required": ["severity"],
+        "title": "EcommerceParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 1,
+              "severity": "medium"
+            },
+            {
+              "min_count": 3,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 1800
+      },
+      "description": "APORIA's own checks flagged an order (action checkout_flagged), for example a large first order from a brand-new account. Flags whose reason is repeated_failures are excluded: that behaviour is detected from the underlying failures by ecommerce.checkout_failure_burst, so one episode is not reported twice.",
+      "enabled": true,
+      "key": "ecommerce.checkout_flagged",
+      "lookback_seconds": 1800,
+      "mitre": [],
+      "mitre_unmapped_reason": "A storefront risk heuristic (for example a large first order from a new account) is a fraud-review signal, not an observed adversary technique; ATT&CK describes intrusion behaviour and has no technique for order fraud.",
+      "name": "Checkout flagged by the storefront",
+      "params": {
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 1,
+              "severity": "medium"
+            },
+            {
+              "min_count": 3,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 1800
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          },
+          "SeverityPolicy": {
+            "additionalProperties": false,
+            "description": "Tiers must be strictly increasing in both ``min_count`` and severity.",
+            "properties": {
+              "tiers": {
+                "items": {
+                  "$ref": "#/$defs/SeverityTier"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "title": "Tiers",
+                "type": "array"
+              }
+            },
+            "required": ["tiers"],
+            "title": "SeverityPolicy",
+            "type": "object"
+          },
+          "SeverityTier": {
+            "additionalProperties": false,
+            "properties": {
+              "min_count": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "title": "Min Count",
+                "type": "integer"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              }
+            },
+            "required": ["min_count", "severity"],
+            "title": "SeverityTier",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "severity": {
+            "$ref": "#/$defs/SeverityPolicy"
+          },
+          "window_seconds": {
+            "default": 600,
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Window Seconds",
+            "type": "integer"
+          }
+        },
+        "required": ["severity"],
+        "title": "EcommerceParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 2,
+              "severity": "low"
+            },
+            {
+              "min_count": 5,
+              "severity": "medium"
+            },
+            {
+              "min_count": 15,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 600
+      },
+      "description": "Cart requests with quantities the storefront cannot produce (fractions, negatives, above the per-line limit; APORIA action inventory_manipulation_attempt). The shop UI never sends these, so repetition indicates hand-made requests probing stock or price logic.",
+      "enabled": true,
+      "key": "ecommerce.inventory_manipulation",
+      "lookback_seconds": 600,
+      "mitre": [],
+      "mitre_unmapped_reason": "Refused requests with impossible quantities show hand-made requests but not intent; ATT&CK's data-manipulation techniques describe changes that succeeded, and these were refused. Mapping would be guesswork.",
+      "name": "Repeated impossible cart quantities",
+      "params": {
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 2,
+              "severity": "low"
+            },
+            {
+              "min_count": 5,
+              "severity": "medium"
+            },
+            {
+              "min_count": 15,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 600
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          },
+          "SeverityPolicy": {
+            "additionalProperties": false,
+            "description": "Tiers must be strictly increasing in both ``min_count`` and severity.",
+            "properties": {
+              "tiers": {
+                "items": {
+                  "$ref": "#/$defs/SeverityTier"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "title": "Tiers",
+                "type": "array"
+              }
+            },
+            "required": ["tiers"],
+            "title": "SeverityPolicy",
+            "type": "object"
+          },
+          "SeverityTier": {
+            "additionalProperties": false,
+            "properties": {
+              "min_count": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "title": "Min Count",
+                "type": "integer"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              }
+            },
+            "required": ["min_count", "severity"],
+            "title": "SeverityTier",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "severity": {
+            "$ref": "#/$defs/SeverityPolicy"
+          },
+          "window_seconds": {
+            "default": 600,
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Window Seconds",
+            "type": "integer"
+          }
+        },
+        "required": ["severity"],
+        "title": "EcommerceParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 3,
+              "severity": "low"
+            },
+            {
+              "min_count": 6,
+              "severity": "medium"
+            },
+            {
+              "min_count": 15,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 600
+      },
+      "description": "Several order status changes refused within a short window (APORIA action order_transition_rejected): illegal transitions, or a customer attempting a staff-only change. A single refusal is usually a stale page or a double click.",
+      "enabled": true,
+      "key": "ecommerce.order_transition_abuse",
+      "lookback_seconds": 600,
+      "mitre": [],
+      "mitre_unmapped_reason": "Refused order-status changes are as often a stale page or a double click as abuse; they show neither success nor intent, so no technique is attached.",
+      "name": "Repeated rejected order-status changes",
+      "params": {
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 3,
+              "severity": "low"
+            },
+            {
+              "min_count": 6,
+              "severity": "medium"
+            },
+            {
+              "min_count": 15,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 600
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          },
+          "SeverityPolicy": {
+            "additionalProperties": false,
+            "description": "Tiers must be strictly increasing in both ``min_count`` and severity.",
+            "properties": {
+              "tiers": {
+                "items": {
+                  "$ref": "#/$defs/SeverityTier"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "title": "Tiers",
+                "type": "array"
+              }
+            },
+            "required": ["tiers"],
+            "title": "SeverityPolicy",
+            "type": "object"
+          },
+          "SeverityTier": {
+            "additionalProperties": false,
+            "properties": {
+              "min_count": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "title": "Min Count",
+                "type": "integer"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              }
+            },
+            "required": ["min_count", "severity"],
+            "title": "SeverityTier",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "severity": {
+            "$ref": "#/$defs/SeverityPolicy"
+          },
+          "window_seconds": {
+            "default": 600,
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Window Seconds",
+            "type": "integer"
+          }
+        },
+        "required": ["severity"],
+        "title": "EcommerceParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 3,
+              "severity": "medium"
+            },
+            {
+              "min_count": 10,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 600
+      },
+      "description": "An account or address repeatedly refused on administrative pages or actions (APORIA actions admin_access_denied and admin_action_denied). Customers have no reason to request these; repetition suggests probing for an administrative interface or privilege misuse. access.repeated_denied covers the same events per source address at a much higher volume.",
+      "enabled": true,
+      "key": "ecommerce.admin_access_abuse",
+      "lookback_seconds": 600,
+      "mitre": [],
+      "mitre_unmapped_reason": "Repeated refusals on administrative pages show something is being refused but not what the actor is attempting (discovery, privilege misuse or a confused user). Same reasoning as access.repeated_denied: mapping would be guesswork.",
+      "name": "Repeated refused administrative access",
+      "params": {
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 3,
+              "severity": "medium"
+            },
+            {
+              "min_count": 10,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 600
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          },
+          "SeverityPolicy": {
+            "additionalProperties": false,
+            "description": "Tiers must be strictly increasing in both ``min_count`` and severity.",
+            "properties": {
+              "tiers": {
+                "items": {
+                  "$ref": "#/$defs/SeverityTier"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "title": "Tiers",
+                "type": "array"
+              }
+            },
+            "required": ["tiers"],
+            "title": "SeverityPolicy",
+            "type": "object"
+          },
+          "SeverityTier": {
+            "additionalProperties": false,
+            "properties": {
+              "min_count": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "title": "Min Count",
+                "type": "integer"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              }
+            },
+            "required": ["min_count", "severity"],
+            "title": "SeverityTier",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "severity": {
+            "$ref": "#/$defs/SeverityPolicy"
+          },
+          "window_seconds": {
+            "default": 600,
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Window Seconds",
+            "type": "integer"
+          }
+        },
+        "required": ["severity"],
+        "title": "EcommerceParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 3,
+              "severity": "medium"
+            },
+            {
+              "min_count": 10,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 600
+      },
+      "description": "An account repeatedly requesting orders or addresses that belong to someone else (APORIA action customer_resource_access_denied). APORIA only reports ids that exist under another account, so each event is a real foreign-record request: enumeration of identifiers.",
+      "enabled": true,
+      "key": "ecommerce.resource_access_probing",
+      "lookback_seconds": 600,
+      "mitre": [],
+      "mitre_unmapped_reason": "Requests for other customers' orders or addresses are identifier enumeration against the application's own access control. ATT&CK has no technique for insecure direct object references and the refused requests disclosed nothing, so none is attached.",
+      "name": "Repeated access to other customers' records",
+      "params": {
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 3,
+              "severity": "medium"
+            },
+            {
+              "min_count": 10,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 600
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          },
+          "SeverityPolicy": {
+            "additionalProperties": false,
+            "description": "Tiers must be strictly increasing in both ``min_count`` and severity.",
+            "properties": {
+              "tiers": {
+                "items": {
+                  "$ref": "#/$defs/SeverityTier"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "title": "Tiers",
+                "type": "array"
+              }
+            },
+            "required": ["tiers"],
+            "title": "SeverityPolicy",
+            "type": "object"
+          },
+          "SeverityTier": {
+            "additionalProperties": false,
+            "properties": {
+              "min_count": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "title": "Min Count",
+                "type": "integer"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              }
+            },
+            "required": ["min_count", "severity"],
+            "title": "SeverityTier",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "severity": {
+            "$ref": "#/$defs/SeverityPolicy"
+          },
+          "window_seconds": {
+            "default": 600,
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Window Seconds",
+            "type": "integer"
+          }
+        },
+        "required": ["severity"],
+        "title": "EcommerceParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
+    },
+    {
+      "attack_version": "20.1",
+      "default_params": {
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 3,
+              "severity": "low"
+            },
+            {
+              "min_count": 10,
+              "severity": "medium"
+            },
+            {
+              "min_count": 30,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 600
+      },
+      "description": "One source repeatedly hitting APORIA's authentication rate limiter (action auth_rate_limited, HTTP 429): automated sign-in guessing, account creation or password-reset spam. It also covers endpoints that raise no failed-login events. One refusal is a user retrying too fast.",
+      "enabled": true,
+      "key": "ecommerce.auth_rate_limit_abuse",
+      "lookback_seconds": 600,
+      "mitre": [],
+      "mitre_unmapped_reason": "Rate-limit refusals do not say which endpoint was hammered (sign-in guessing, account creation and password-reset spam all produce them), so a credential-access technique would be a guess. Sustained sign-in guessing is covered by the auth.* rules (T1110).",
+      "name": "Repeated authentication rate limiting",
+      "params": {
+        "severity": {
+          "tiers": [
+            {
+              "min_count": 3,
+              "severity": "low"
+            },
+            {
+              "min_count": 10,
+              "severity": "medium"
+            },
+            {
+              "min_count": 30,
+              "severity": "high"
+            }
+          ]
+        },
+        "window_seconds": 600
+      },
+      "params_schema": {
+        "$defs": {
+          "Severity": {
+            "enum": ["info", "low", "medium", "high", "critical"],
+            "title": "Severity",
+            "type": "string"
+          },
+          "SeverityPolicy": {
+            "additionalProperties": false,
+            "description": "Tiers must be strictly increasing in both ``min_count`` and severity.",
+            "properties": {
+              "tiers": {
+                "items": {
+                  "$ref": "#/$defs/SeverityTier"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "title": "Tiers",
+                "type": "array"
+              }
+            },
+            "required": ["tiers"],
+            "title": "SeverityPolicy",
+            "type": "object"
+          },
+          "SeverityTier": {
+            "additionalProperties": false,
+            "properties": {
+              "min_count": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "title": "Min Count",
+                "type": "integer"
+              },
+              "severity": {
+                "$ref": "#/$defs/Severity"
+              }
+            },
+            "required": ["min_count", "severity"],
+            "title": "SeverityTier",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "severity": {
+            "$ref": "#/$defs/SeverityPolicy"
+          },
+          "window_seconds": {
+            "default": 600,
+            "maximum": 86400,
+            "minimum": 10,
+            "title": "Window Seconds",
+            "type": "integer"
+          }
+        },
+        "required": ["severity"],
+        "title": "EcommerceParams",
+        "type": "object"
+      },
+      "updated_at": null,
+      "updated_by": null
     }
   ]
 }
