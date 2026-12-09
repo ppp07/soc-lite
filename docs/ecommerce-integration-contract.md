@@ -598,9 +598,10 @@ Additional rules:
 ## 11. Limitations (what this contract does not give you)
 
 - E-commerce detection is limited to the seven `ecommerce.*` rules of Day 24 (3.5). Payment, coupon
-  and session-anomaly events are stored and searchable but have no rule; the examples in section 7
-  use generic action names that the e-commerce rules deliberately do not match. Further rules
-  should be driven by real traffic.
+  and session-anomaly events are stored and searchable but have no rule. Of the examples in section 7,
+  only "Unusual checkout" (action `checkout_flagged`, no `reason`) is matched by an e-commerce rule: it raises
+  one medium `ecommerce.checkout_flagged` alert; the other generic action names are deliberately not matched.
+  Further rules should be driven by real traffic.
 - No first-class user, session or route fields. Context lives in `metadata`; only the keys marked
   **R** in 3.3 are read by rules.
 - `source_ip` is mandatory, and its trustworthiness is the application's responsibility (3.4).
