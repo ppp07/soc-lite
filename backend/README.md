@@ -62,7 +62,7 @@ backend/
 ```
 
 New feature modules follow the layering in
-[architecture §5.1](../docs/architecture.md#51-layering): `router.py`, `service.py`,
+[architecture §2.2](../docs/architecture.md#22-module-layering): `router.py`, `service.py`,
 `repository.py`, `schemas.py`, `deps.py`. Routers contain no business logic.
 
 ## Configuration
@@ -101,11 +101,11 @@ All settings are environment variables prefixed `SOC_` (read from the process en
 | `SOC_DETECTION_LATE_INGEST_WINDOW_SECONDS` | `3600` | How recently an event must have been stored to count as a late arrival; keep it above the run interval plus slack |
 
 Invalid configuration fails fast at startup. Secrets (`SOC_MONGODB_URI`, `SOC_JWT_SECRET`) never have
-committed defaults and are masked in settings output ([security §6](../docs/security.md#6-secrets-management)).
+committed defaults and are masked in settings output ([security §9](../docs/security.md#9-secrets-management)).
 
 ## Endpoints
 
-Full contract: [api.md](../docs/api.md) (live OpenAPI at `/docs` outside production).
+Full endpoint reference: [api-reference.md](../docs/api-reference.md) (conventions: [api.md](../docs/api.md)) (live OpenAPI at `/docs` outside production).
 
 | Method | Path | Auth | Description |
 |---|---|---|---|

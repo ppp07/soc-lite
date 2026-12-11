@@ -1,84 +1,76 @@
 # SOC-Lite
 
-**SOC-Lite (Security Operations Center Lite)** is a real-time security event monitoring,
-threat detection and simulated incident response platform built with **Python FastAPI**,
-**React + TypeScript**, **MongoDB** and **Scikit-learn**.
+**SOC-Lite (Security Operations Center Lite)** is a security event monitoring, threat detection and
+simulated incident response platform built with **Python FastAPI**, **React + TypeScript**,
+**MongoDB** and **Scikit-learn**.
 
-It ingests structured security events through an API-key-protected HTTP endpoint, detects
-threats with MITRE ATT&CK-mapped rules and advisory machine-learning anomaly detection, manages
-alerts and incidents, and shows them on a SOC dashboard that updates live. Simulated automated
-response playbooks are planned.
+It ingests structured security events through an API-key-protected HTTP endpoint, detects threats with
+22 rules (16 on by default; MITRE ATT&CK mapping for the generic authentication and web rules) plus
+advisory machine-learning anomaly detection, turns detections into alerts, groups related alerts into
+incidents, and shows everything on an analyst dashboard that updates live. Events come from a file
+collector for Linux authentication and Nginx logs, or from any application that follows the
+[integration contract](docs/ecommerce-integration-contract.md); the APORIA e-commerce storefront is the
+first such application.
 
-> ⚠️ **Learning and demonstration platform, not production-ready.** Automated response is
-> **simulated only**: it will never execute commands, block real IPs or disable real accounts
-> ([ADR-0003](docs/adr/0003-simulated-response-only.md)). Machine-learning evaluation figures in
-> this repository come from **synthetic** data only, and ML alerts are advisory. SOC-Lite has no
-> log collectors yet: events must be sent to the ingest API as structured JSON.
+> ⚠️ **Learning and demonstration platform, not production-ready.** Response is **simulated only**: SOC-Lite
+> never executes commands, blocks real IPs or disables real accounts
+> ([ADR-0003](docs/adr/0003-simulated-response-only.md)). The Compose stack serves plain HTTP on
+> `127.0.0.1`. Machine-learning figures come from **synthetic** data only, and ML alerts are advisory.
 
 ## Project status
 
-🚧 **In development. Through build-log Day 11 (merged):** backend core (MongoDB, auth with rotating
-refresh tokens, RBAC, audit, API keys, source registry, event ingestion and search), a 10-rule
-detection engine with MITRE ATT&CK mapping, Isolation Forest anomaly scoring, alert and incident
-management, a live dashboard with Server-Sent Events updates, and Alerts, Incidents, ML and
-Dashboard pages.
+Days 1 to 27 are merged. Built: backend core (MongoDB, rotating refresh tokens, RBAC, audit, API keys,
+source registry), ingestion and search, the detection engine, alerts and incidents with automatic
+grouping, simulated response playbooks, offline GeoIP rules (off by default), ML anomaly scoring, the
+Linux authentication and Nginx collector, operator pages (Events, Rules, Sources, Audit, Administration),
+the APORIA integration with its seven e-commerce rules, and validation by controlled attacks. See the
+[roadmap](docs/roadmap.md) for the day-by-day record.
 
-**Day 15 branch (in progress):** offline GeoIP and two experimental suspicious-login rules (new country, impossible travel), disabled by default; see [ADR-0017](docs/adr/0017-geoip-and-suspicious-login.md) and [docs/geoip-and-suspicious-login.md](docs/geoip-and-suspicious-login.md).
-
-**Day 17 branch (in progress):** simulated incident response playbooks with analyst approval, step history and an incident response card. Every action is a simulation contained in SOC-Lite; see [ADR-0019](docs/adr/0019-simulated-response-playbooks.md) and [docs/response-playbooks.md](docs/response-playbooks.md).
-
-**Day 16 branch (in progress):** automatic incident grouping with stored, explainable reasons and an analyst override; see [ADR-0018](docs/adr/0018-incident-auto-grouping.md).
-
-**Merged on Day 14:** operator visibility. Live Events, Rules, Sources, Administration and Audit pages, an admin-only audit read API (`GET /audit`), event filters and rule parameter forms generated from the server's schema; see [day14-operator-visibility.md](docs/day14-operator-visibility.md).
-
-**Built, pending merge:** a separate collector reads Linux authentication logs (Day 12) and Nginx access and
-error logs (Day 13; [lab report](docs/day13-nginx-lab.md)).
-
-**Not built yet:** syslog and journald collection,
-GeoIP and geographic rules, incident auto-grouping, response playbooks and the attack simulator.
-Track progress in the [roadmap](docs/roadmap.md).
+**Not built / known limits:** collection from journald or syslog over the network; a MITRE heatmap on the
+dashboard; incident-level recommendations; correlation across different accounts and addresses; a
+working dashboard time-range selector (the control is a disabled placeholder). The full list, with the
+detection limitations, is in [detection-rules.md](docs/detection-rules.md) and
+[alerts-and-incidents.md](docs/alerts-and-incidents.md).
 
 ## Features
 
-Status: ✅ built · 🟡 partly built · ⏳ planned.
-
 | # | Feature | Status | Highlights |
 |---|---|---|---|
-| 1 | Log collection | 🟡 | HTTP ingest with API keys and per-source keys is built; a file collector for Linux auth and Nginx logs exists in `collector/` (Days 12–13); syslog and journald are not built |
-| 2 | Parsing & normalization | 🟡 | Structured JSON is validated into a common event schema; raw SSH/auth and Nginx lines are parsed by the collector, outside the backend |
-| 3 | Threat detection engine | ✅ | 13 rules (9 on by default) with **MITRE ATT&CK** mapping, scan-based with fingerprint de-duplication |
-| 4 | Suspicious login detection | 🟡 | Success-after-failures and unusual source IP are built; impossible travel, new country and off-hours need GeoIP (planned) |
-| 5 | Brute-force detection | ✅ | Classic, slow, password spraying and distributed (the three long-horizon rules are off by default) |
-| 6 | Alert management | ✅ | Dedup, lifecycle, assignment, notes, evidence |
-| 7 | SOC dashboard | 🟡 | Live KPIs, time series and top-N over real data via SSE; MITRE heatmap and live feed panel are planned |
-| 8 | Incident tracking | 🟡 | Manual alert linking, timeline and MTTR; automatic grouping and MTTA are planned |
-| 9 | Automated response (simulated) | ⏳ | Playbooks, approval, dry-run, revert, simulated blocklist |
-| 10 | ML anomaly detection | ✅ | Isolation Forest, verified model registry, advisory `source=ml` alerts, feedback; evaluated on synthetic data only |
-| + | Audit logging | 🟡 | Security-relevant actions are written to an append-only collection; a read API and Audit page are planned |
+| 1 | Event ingestion | ✅ | `POST /api/v1/ingest/events`, per-source API keys with allow-listed applications, batching, de-duplication ([api-reference.md](docs/api-reference.md)) |
+| 2 | Collectors | 🟡 | One collector program: Linux authentication (sshd, sudo, su, PAM) and Nginx access/error logs; no journald or syslog ([collectors.md](docs/collectors.md)) |
+| 3 | Detection engine | ✅ | 22 rules, 16 on by default; sliding windows, severity tiers, evidence and fingerprint de-duplication ([detection-rules.md](docs/detection-rules.md)) |
+| 4 | E-commerce detections | ✅ | Seven rules for APORIA events: checkout, inventory, order-transition, admin-access, resource-probing and rate-limit abuse ([aporia-integration.md](docs/aporia-integration.md)) |
+| 5 | Alerts | ✅ | Lifecycle, assignment, notes, history, evidence ([alerts-and-incidents.md](docs/alerts-and-incidents.md)) |
+| 6 | Incidents | ✅ | Manual and automatic grouping with stored reasons, lifecycle open to closed, audit trail |
+| 7 | Dashboard | 🟡 | Live KPIs, time series, top sources and users, recent alerts and incidents; no MITRE heatmap |
+| 8 | Response (simulated) | ✅ | Playbooks with approval and step history; nothing leaves SOC-Lite |
+| 9 | ML anomaly detection | ✅ | Isolation Forest, advisory alerts, feedback; synthetic evaluation only |
+| 10 | Audit logging | ✅ | Append-only audit collection with an admin-only read API and Audit page |
+
+Status: ✅ built · 🟡 partly built.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    SRC[Event sources<br/>any application or script<br/>collectors are planned] -->|"POST /ingest/events<br/>(API key, JSON)"| ING[Ingestion & validation]
-    ING --> DB[(MongoDB)]
-    DB -->|scan| DET[Detection rules<br/>MITRE ATT&CK]
-    DB -->|scan| ML[ML anomaly detection<br/>advisory]
+    COL[Collector<br/>Linux auth, Nginx logs] -->|"POST /api/v1/ingest/events<br/>(X-API-Key)"| ING
+    APP[External application<br/>for example APORIA] -->|"same endpoint"| ING
+    ING[Authentication, validation,<br/>normalisation] --> DB[(MongoDB)]
+    DB -->|scan| DET[Detection rules]
+    DB -->|scan| ML[ML anomaly scoring<br/>advisory]
     DET --> ALR[Alerts]
     ML --> ALR
-    ALR -->|manual linking by analysts| INC[Incidents]
+    ALR -->|correlation| INC[Incidents]
     ALR & INC --> DB
     API[REST API] <--> DB
-    UI[React SOC dashboard] <-->|REST| API
+    UI[React analyst dashboard] <-->|REST| API
     ING & ALR & INC -.->|invalidation hints| SSE[SSE stream]
     SSE -.-> UI
 ```
 
-Detection is **store-then-scan** (interval loop, API or CLI), and the live stream only tells the
-dashboard what to refetch. Log collectors, GeoIP enrichment, incident auto-grouping and simulated
-response are planned and not in the diagram because they do not exist yet.
-
-Full details: [docs/architecture.md](docs/architecture.md).
+Detection is store-then-scan (a scheduled loop, `POST /api/v1/detection/run`, or the CLI), and the live
+stream only tells the dashboard what to refetch. Full details and the Docker topology:
+[docs/architecture.md](docs/architecture.md).
 
 ## Tech stack
 
@@ -95,16 +87,20 @@ Full details: [docs/architecture.md](docs/architecture.md).
 
 | Topic | Link |
 |---|---|
-| Architecture & modules | [docs/architecture.md](docs/architecture.md) |
-| Database schema | [docs/database-schema.md](docs/database-schema.md) |
-| API design | [docs/api.md](docs/api.md) |
-| Security architecture & audit logging | [docs/security.md](docs/security.md) |
-| MITRE ATT&CK mapping | [docs/mitre-attack.md](docs/mitre-attack.md) |
-| Simulated data & attack scenarios (partly planned) | [docs/simulation.md](docs/simulation.md) |
-| Dashboard design | [docs/frontend.md](docs/frontend.md) |
-| Developer guide | [docs/development.md](docs/development.md) |
-| Roadmap | [docs/roadmap.md](docs/roadmap.md) |
-| Decision records | [docs/adr/](docs/adr/README.md) |
+| Architecture (system, backend, frontend, data flow, infrastructure) | [docs/architecture.md](docs/architecture.md) |
+| Setup (prerequisites, local development, Docker, troubleshooting) | [docs/setup.md](docs/setup.md) |
+| API reference (every endpoint) and API conventions | [docs/api-reference.md](docs/api-reference.md), [docs/api.md](docs/api.md) |
+| Collectors | [docs/collectors.md](docs/collectors.md) |
+| Detection rules | [docs/detection-rules.md](docs/detection-rules.md) |
+| Alerts and incidents | [docs/alerts-and-incidents.md](docs/alerts-and-incidents.md) |
+| Security | [docs/security.md](docs/security.md) |
+| Configuration reference | [docs/configuration.md](docs/configuration.md) |
+| APORIA integration | [docs/aporia-integration.md](docs/aporia-integration.md), [contract](docs/ecommerce-integration-contract.md) |
+| Testing | [docs/development.md](docs/development.md#testing), [setup.md §2.6](docs/setup.md#26-tests-lint-types-formatting) |
+| Deployment (Docker Compose, limits of the deployment) | [docs/setup.md §3](docs/setup.md#3-docker-setup), [architecture.md §5](docs/architecture.md#5-infrastructure) |
+| Database schema, MITRE mapping, frontend, ML, response | [database-schema](docs/database-schema.md), [mitre-attack](docs/mitre-attack.md), [frontend](docs/frontend.md), [ml-anomaly-detection](docs/ml-anomaly-detection.md), [response-playbooks](docs/response-playbooks.md) |
+| Roadmap and decision records | [docs/roadmap.md](docs/roadmap.md), [docs/adr/](docs/adr/README.md) |
+| All documents | [docs/README.md](docs/README.md) |
 
 ## Getting started
 
@@ -116,9 +112,10 @@ cp .env.example .env              # then fill the blank secrets in .env (see com
 docker compose up --build         # UI at http://localhost:8080
 ```
 
-Only the web UI is published, on `127.0.0.1`; MongoDB is never exposed to the host. Native
-development commands, Docker details and troubleshooting are in the
-[developer guide](docs/development.md).
+Only the web UI is published, on `127.0.0.1`; MongoDB is never exposed to the host. Creating the first
+administrator and an ingestion source, native development, and troubleshooting are in
+[docs/setup.md](docs/setup.md); every setting is in [docs/configuration.md](docs/configuration.md); the
+contribution workflow is in the [developer guide](docs/development.md).
 
 ## Contributing
 

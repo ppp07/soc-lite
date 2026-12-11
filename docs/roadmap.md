@@ -1,6 +1,6 @@
 # Roadmap
 
-> Status: **reconciled with the repository at `c07c301` (Day 13 merged, 2026-12-06).** The original
+> Status: **Days 1 to 13 were reconciled with the repository at `c07c301` (2026-12-06); Days 14 to 27 are summarised from the merged pull requests in [Later milestones](#later-milestones-days-14-to-27), with the technical detail in the documents they link.** The original
 > 30-day plan numbered work differently from how it was built, so this document uses the **build-log
 > day numbers** (one day = one branch = one pull request into `main`) and records what actually
 > exists. Where the old plan and the code disagreed, the code won. Nothing is merged without the
@@ -57,6 +57,27 @@ only ever pointed at systems we own and run in a sandbox.
 | Realtime | Done as **SSE**, not WebSocket (Day 8) |
 | Live dashboard | Done (Day 8); the MITRE heatmap and live feed panels are not |
 | ML anomaly detection | Done (Day 9); drift analysis is evaluation-only, and scheduled retraining and per-user/host entities are not built |
+
+## Later milestones (Days 14 to 27)
+
+Merged into `main` (pull request numbers from the repository history). The pre-Day-14 tables below keep their original
+wording; where they say a feature is "not built", check this list first.
+
+| Day | PR | What shipped | Documentation |
+|---|---|---|---|
+| 14 | #41 | Operator visibility: live Events, Rules, Sources, Administration and Audit pages, `GET /audit` | [day14-operator-visibility.md](day14-operator-visibility.md) |
+| 15 | #42 | Offline GeoIP and two suspicious-login rules (off by default) | [geoip-and-suspicious-login.md](geoip-and-suspicious-login.md) |
+| 16 | #44 | Incident auto-grouping with stored reasons | [alerts-and-incidents.md](alerts-and-incidents.md), [ADR-0018](adr/0018-incident-auto-grouping.md) |
+| 17 | #45 | Simulated response playbooks | [response-playbooks.md](response-playbooks.md) |
+| 18 | #46 | System hardening and validation | [day18-hardening-report.md](day18-hardening-report.md) |
+| 19 | #47 | Real-system demonstration (sshd, sudo, nginx, collector) | [day19-demonstration-report.md](day19-demonstration-report.md) |
+| 20 | #48 | E-commerce integration contract | [ecommerce-integration-contract.md](ecommerce-integration-contract.md) |
+| 24 | #49 | Seven e-commerce detection rules | [ecommerce-detection-coverage.md](ecommerce-detection-coverage.md) |
+| 26 | #50 | Incident lifecycle validation changes | [alerts-and-incidents.md](alerts-and-incidents.md) |
+
+Days 21 to 23, 25 and 27 were mostly in the APORIA repository (sender, integration, attack simulation and final
+validation); see [aporia-integration.md](aporia-integration.md). Day 28 is this documentation set
+([README.md](README.md)).
 
 ## What is not built (verified against the code)
 

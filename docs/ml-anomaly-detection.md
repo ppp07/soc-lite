@@ -176,7 +176,7 @@ and a different generator would give different figures. Reproduce with `ml-train
 
 ## Model artifacts and integrity
 
-See [security.md §8](security.md#8-ml-model-integrity). In short: artifacts are written only by
+See [security.md §12](security.md#12-ml-model-integrity). In short: artifacts are written only by
 the operator CLI into one fixed owner-only directory; the trusted manifest lives in MongoDB
 (`ml_models`); the SHA-256 of the exact bytes is verified before anything is unpickled; there is
 no upload, train, select or delete endpoint.

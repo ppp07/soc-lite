@@ -348,7 +348,7 @@ Indexes: unique `{name, version}`.
 | `ts` | date | |
 | `actor_id` | ObjectId \| `"system"` | |
 | `actor_role` | string | |
-| `action` | string | from the audit catalog in [security.md](security.md#7-audit-logging) |
+| `action` | string | from the audit catalog in [security.md](security.md#11-audit-logging) |
 | `outcome` | enum | `success` \| `failure` \| `denied` |
 | `target_type`, `target_id` | string | |
 | `ip`, `user_agent`, `request_id` | string | |
