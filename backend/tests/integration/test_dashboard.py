@@ -1,5 +1,6 @@
 """Dashboard aggregates are computed from real stored documents (real MongoDB, no mocks)."""
 
+import time
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from typing import Any
@@ -70,8 +71,21 @@ def get(client: TestClient, team: Team, path: str, role: str = "viewer") -> Any:
     return client.get(f"{API}/dashboard{path}", headers=team.tokens[role])
 
 
-NOW = datetime.now(UTC)
-HOUR = NOW.replace(minute=0, second=0, microsecond=0)
+def clock() -> tuple[datetime, datetime]:
+    """(now, start of the current UTC hour), taken inside each test.
+
+    These used to be module constants fixed at import. The server works out "the current
+    hour" on every request, so a run that crossed an hour boundary after collection (CI's
+    integration job takes about half an hour) had a test hour one behind the server's and
+    failed. Within a few seconds of a boundary this waits for it, so the test and the server
+    cannot disagree on the hour between inserting data and reading the series.
+    """
+    now = datetime.now(UTC)
+    to_boundary = 3600 - (now.minute * 60 + now.second + now.microsecond / 1e6)
+    if to_boundary < 5:
+        time.sleep(to_boundary + 0.2)
+        now = datetime.now(UTC)
+    return now, now.replace(minute=0, second=0, microsecond=0)
 
 
 def test_requires_authentication(db_client: TestClient) -> None:
@@ -92,8 +106,10 @@ def test_empty_database_reports_zero_and_mttr_unavailable(
 
 
 def test_summary_counts(db_client: TestClient, team: Team, data: Data) -> None:
+    now, _ = clock()
+
     def ago(**kw: float) -> datetime:
-        return NOW - timedelta(**kw)
+        return now - timedelta(**kw)
 
     data.events(
         [(ago(hours=1), dict[str, Any]())] * 1440
@@ -141,12 +157,13 @@ def test_summary_counts(db_client: TestClient, team: Team, data: Data) -> None:
 def test_events_series_is_24_zero_filled_hours(
     db_client: TestClient, team: Team, data: Data
 ) -> None:
+    _, hour = clock()
     data.events(
         [
-            (HOUR + timedelta(seconds=1), {}),
-            (HOUR + timedelta(seconds=2), {}),
-            (HOUR - timedelta(hours=3) + timedelta(minutes=30), {}),
-            (HOUR - timedelta(hours=40), {}),  # outside the window
+            (hour + timedelta(seconds=1), {}),
+            (hour + timedelta(seconds=2), {}),
+            (hour - timedelta(hours=3) + timedelta(minutes=30), {}),
+            (hour - timedelta(hours=40), {}),  # outside the window
         ]
     )
     body = get(db_client, team, "/timeseries?metric=events").json()
@@ -156,21 +173,22 @@ def test_events_series_is_24_zero_filled_hours(
     assert len(points) == 24
     stamps = [datetime.fromisoformat(p["ts"]) for p in points]
     assert stamps == sorted(stamps)
-    assert stamps[-1] == HOUR
+    assert stamps[-1] == hour
     assert all(b - a == timedelta(hours=1) for a, b in pairwise(stamps))
     values = {s: p["value"] for s, p in zip(stamps, points, strict=True)}
-    assert values[HOUR] == 2
-    assert values[HOUR - timedelta(hours=3)] == 1
+    assert values[hour] == 2
+    assert values[hour - timedelta(hours=3)] == 1
     assert sum(values.values()) == 3
 
 
 def test_alerts_series_stacks_by_severity(db_client: TestClient, team: Team, data: Data) -> None:
+    _, hour = clock()
     data.alerts(
         [
-            (HOUR + timedelta(seconds=1), "critical", "new"),
-            (HOUR + timedelta(seconds=2), "critical", "new"),
-            (HOUR + timedelta(seconds=3), "medium", "new"),
-            (HOUR - timedelta(hours=1), "info", "new"),
+            (hour + timedelta(seconds=1), "critical", "new"),
+            (hour + timedelta(seconds=2), "critical", "new"),
+            (hour + timedelta(seconds=3), "medium", "new"),
+            (hour - timedelta(hours=1), "info", "new"),
         ]
     )
     points = get(db_client, team, "/timeseries?metric=alerts").json()["points"]
@@ -181,12 +199,13 @@ def test_alerts_series_stacks_by_severity(db_client: TestClient, team: Team, dat
 
 
 def test_top_lists(db_client: TestClient, team: Team, data: Data) -> None:
-    recent = NOW - timedelta(hours=1)
+    now, _ = clock()
+    recent = now - timedelta(hours=1)
     data.events(
         [(recent, {"source_ip": "1.1.1.1", "metadata": {"username": "root"}})] * 3
         + [(recent, {"source_ip": "2.2.2.2", "metadata": {"username": "admin"}})] * 2
         + [(recent, {"source_ip": "3.3.3.3"})]  # no username: never counted under a fake key
-        + [(NOW - timedelta(hours=50), {"source_ip": "9.9.9.9"})] * 9  # outside the window
+        + [(now - timedelta(hours=50), {"source_ip": "9.9.9.9"})] * 9  # outside the window
     )
     ips = get(db_client, team, "/top?field=source_ip&limit=2").json()
     assert ips == {
