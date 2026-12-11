@@ -1082,7 +1082,7 @@ curl -sS -H "Authorization: Bearer $TOKEN" \
 
 ### GET /api/v1/alerts/{alert_id}
 
-Viewer+. `AlertDetail`; abridged example (arrays shortened):
+Viewer+. `AlertDetail`; example with every required field (arrays shortened, values synthetic):
 
 ```json
 {
@@ -1091,11 +1091,26 @@ Viewer+. `AlertDetail`; abridged example (arrays shortened):
   "rule_key": "auth.brute_force",
   "rule_name": "Brute force",
   "title": "Brute force from 203.0.113.10",
+  "description": "25 failed sign-ins from 203.0.113.10 within 300 seconds.",
   "severity": "high",
+  "severity_reason": "25 failed sign-ins met the high tier (>= 20)",
   "status": "new",
+  "first_seen": "2026-12-11T10:00:05Z",
+  "last_seen": "2026-12-11T10:03:41Z",
   "count": 25,
   "entities": {"ips": ["203.0.113.10"], "users": ["demo-user"]},
+  "mitre": [
+    {
+      "tactic_id": "TA0006",
+      "tactic": "Credential Access",
+      "technique_id": "T1110",
+      "technique": "Brute Force",
+      "explanation": "A high rate of failed authentications from one source is consistent with systematic guessing of credentials."
+    }
+  ],
   "evidence_event_ids": ["665f4c2d9a3b4c5d6e7f8d04"],
+  "created_at": "2026-12-11T10:03:42Z",
+  "updated_at": "2026-12-11T10:03:42Z",
   "assignee": null,
   "incident": null,
   "window_seconds": 300,
