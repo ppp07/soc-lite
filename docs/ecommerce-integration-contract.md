@@ -1,16 +1,17 @@
 # External application integration contract (e-commerce)
 
 This is the contract between SOC-Lite and **any external web application** that wants to report
-security events. The first intended sender is the separate technology e-commerce application planned
-for Day 21; nothing here is specific to it, and SOC-Lite contains no e-commerce code.
+security events. The first sender is the separate APORIA e-commerce application (see
+[aporia-integration.md](aporia-integration.md)); nothing here is specific to it, and SOC-Lite
+contains no e-commerce application code.
 
 **Scope and honesty.** SOC-Lite has one ingestion endpoint, `POST /api/v1/ingest/events`. This
 document describes **how that existing endpoint behaves** and the **conventions** an application
 should follow so its events are useful. It adds no endpoint, field or rule. Where a statement is a
 convention (a recommendation, not something SOC-Lite enforces) it says so. Every payload in
 section 7 is run against the real API by `backend/tests/integration/test_ecommerce_contract.py`, so
-the examples cannot drift from what is accepted. Nothing here has been tested against a real
-e-commerce application yet: that is Day 21.
+the examples cannot drift from what is accepted. The examples are synthetic; the real APORIA storefront has
+since been run end to end against this endpoint (see [ecommerce-e2e-validation.md](ecommerce-e2e-validation.md)).
 
 ## 1. Architecture
 
@@ -75,8 +76,7 @@ production data and a compromised key is contained and revocable on its own.
 
 ## 3. Event format
 
-The body is `{"events": [ ... ]}` with 1 to 500 events and at most 1 MiB. **Unknown top-level
-fields are rejected** (`extra="forbid"`): there is no `user_id`, `session_id`, `method`, `route` or
+The body is `{"events": [ ... ]}` with 1 to 500 events and at most 1 MiB (both are configurable defaults: `SOC_INGEST_MAX_BATCH_SIZE`, 1 to 5000, and `SOC_INGEST_MAX_BODY_BYTES`, 1 KiB to 10 MiB; see [configuration.md](configuration.md)). **Unknown fields are rejected** (`extra="forbid"`): inside an event, per event (that event is reported in the `IngestResult` `errors` and the rest of the batch is stored); beside `events` in the request body, as a `422` `application/problem+json` for the whole request: there is no `user_id`, `session_id`, `method`, `route` or
 `status` field. That context goes in `metadata` (section 3.3), and the detection rules read
 specific `metadata` keys by name.
 
@@ -93,7 +93,7 @@ specific `metadata` keys by name.
 | `source_app` | yes | `^[a-z0-9][a-z0-9._-]{0,63}$`, lower-cased. The service inside the application (for example `shop-web`). |
 | `outcome` | no | `success`, `failure`, `unknown` (default `unknown`). Detection depends on it, see 3.5. |
 | `destination_ip` | no | A valid IP. |
-| `metadata` | no | JSON object. At most 3 levels deep, 50 entries in total, strings up to 1024 characters, integers within 64-bit range, finite numbers. **Keys must not start with `$`, contain `.`** or contain control characters, so `cart.id` is rejected and `cart_id` is fine. |
+| `metadata` | no | JSON object. At most 3 levels deep, 50 entries in total, strings up to 1024 characters, integers within 64-bit range, finite numbers. **Keys must be 1 to 64 characters and must not start with `$`, contain `.`** or contain control characters, so `cart.id` is rejected and `cart_id` is fine. |
 | `raw` | no | Up to 8 KB, stored and visible in the event detail. **Do not use it for application events** (section 10). |
 | `fingerprint` | no, but required by this contract | `^[A-Za-z0-9._:-]{1,128}$`. The idempotency key, section 4. |
 
@@ -156,7 +156,7 @@ carelessly can create false alerts or hide real ones.
 | Successful authentication | `category = authentication`, `outcome = success`, and the action not containing `logout`, `logoff`, `signout`, `sign-out` or `log-out` | Feeds `auth.success_after_failures`, `auth.multiple_source_ips`, `auth.unusual_source_ip` and the geographic rules. **Do not label account registration or password change as authentication success** (use `category = other`). |
 | Denied access | not `authentication`, `outcome` is not `success`, and `status_code` is 401 or 403 **or** the action contains `denied`, `deny`, `forbidden`, `unauthorized` or `unauthorised` | Feeds `access.repeated_denied` (10 per IP in 5 min and up). Set `outcome` to `failure` for these. A denial event with `outcome = success` is not counted. |
 | Web request rules | `category = web` **and** `action = http_request` | The `web.*` rules (traversal, scanning, 404 and 5xx bursts) are defined over nginx access-log requests. **Do not use `http_request` for business events**; use a specific action. Query strings never reach these rules. |
-| E-commerce rules (Day 24) | `action` equal to one of the names in [ecommerce-detection-coverage.md](ecommerce-detection-coverage.md) (`checkout_failed`, `checkout_flagged`, `inventory_manipulation_attempt`, `order_transition_rejected`, `admin_access_denied`, `admin_action_denied`, `customer_resource_access_denied`, `auth_rate_limited`), grouped by `metadata.username` (else `source_ip`); `metadata.reason` is read to tell apart events that share an action | The seven `ecommerce.*` rules count these per account within a window. **Additive**: events with other actions are unaffected, and an application that does not use these action names simply never triggers them. `reason` must be `[a-z0-9_]`, at most 40 characters, or it is ignored. |
+| E-commerce rules (Day 24) | `action` equal to one of the names in [ecommerce-detection-coverage.md](ecommerce-detection-coverage.md) (`checkout_failed`, `checkout_flagged`, `inventory_manipulation_attempt`, `order_transition_rejected`, `admin_access_denied`, `admin_action_denied`, `customer_resource_access_denied`, `auth_rate_limited`) **with the category given in that document** (`other` for the checkout, inventory and order-transition actions; `web` for the admin, customer-resource and rate-limit actions; a rule only reads events of its own category), grouped by `metadata.username` (else `source_ip`); `metadata.reason` is read to tell apart events that share an action | The seven `ecommerce.*` rules count these per account within a window. **Additive**: events with other actions are unaffected, and an application that does not use these action names simply never triggers them. `reason` must be `[a-z0-9_]`, at most 40 characters, or it is ignored. |
 | Everything else | stored, searchable, charted | Registration, verification, password-reset, admin-change and connectivity events are **recorded and visible in Events, with no dedicated rule** (by design, see the coverage matrix). Only the generic `events.high_volume` rule (default 300 events per IP per minute) looks at them. |
 
 ## 4. Event IDs and idempotency
@@ -204,11 +204,11 @@ position in your request; at most 100 errors are listed.
 |---|---|---|
 | `201` | Every event was stored or recognized as a duplicate | Remove the batch from the outbox. |
 | `207` | Some stored, some not. `rejected` events are invalid; `failed` events were valid but not stored (storage error) | Remove the stored and duplicate events. **Quarantine `rejected` ones** (resending cannot succeed; fix the code). Resend `failed` ones (listed with the message `not stored (storage error); safe to retry`). Resending the whole batch is also safe, because of fingerprints. |
-| `422` | No event in the batch was valid, or the body is malformed | Do not retry unchanged. Log the error locations (never the values), quarantine, fix. |
+| `422` | No event in the batch was valid (body is the `IngestResult` with per-event `errors`), or the request body itself is malformed or empty (body is `application/problem+json`; the two shapes differ) | Do not retry unchanged. Log the error locations (never the values), quarantine, fix. |
 | `401` | Missing, wrong, revoked or expired key, key without scope, or disabled source (indistinguishable) | Do not retry in a loop (section 2, failed keys). Alert an operator and back off for minutes. |
-| `413` | Body over 1 MiB or more than 500 events | Split the batch. |
+| `413` | Body over the byte limit (default 1 MiB) or more events than the batch limit (default 500) | Split the batch. |
 | `429` | Rate limit, or too many failed key attempts from your IP. `Retry-After` is set | Keep the events and wait at least `Retry-After` seconds. |
-| `503` | Every valid event failed to store. `Retry-After: 5` | Keep the events; retry after the delay. |
+| `503` | Nothing was stored (no event accepted or duplicate) and at least one event failed to store, even if others in the batch were also rejected as invalid. The body is the `IngestResult`. `Retry-After: 5` | Keep the events; retry after the delay. |
 | network error, timeout, `502`, `504` | SOC-Lite or its proxy unreachable. The outcome is unknown | Treat as retryable; safe because of fingerprints. |
 
 ### 6.2 Rate limits and batching
@@ -545,7 +545,7 @@ request returns `429` with a `Retry-After: <seconds>` header and an
 
 | Input | Result |
 |---|---|
-| Unknown top-level field (`user_id`, `session_id`, `route`) | rejected, location is the field |
+| Unknown field inside an event (`user_id`, `session_id`, `route`) | that event is rejected, location is the field; other events in the batch are stored |
 | Naive timestamp | rejected |
 | Timestamp more than 5 minutes ahead | rejected |
 | `source_ip` missing or not an IP | rejected |
@@ -599,8 +599,11 @@ Additional rules:
 
 - E-commerce detection is limited to the seven `ecommerce.*` rules of Day 24 (3.5). Payment, coupon
   and session-anomaly events are stored and searchable but have no rule. Of the examples in section 7,
-  only "Unusual checkout" (action `checkout_flagged`, no `reason`) is matched by an e-commerce rule: it raises
-  one medium `ecommerce.checkout_flagged` alert; the other generic action names are deliberately not matched.
+  only "Unusual checkout" (action `checkout_flagged`, no `reason`) alerts from a single event: it raises
+  one medium `ecommerce.checkout_flagged` alert. The "Inventory manipulation" and "Unauthorized access to a customer
+  resource" examples use action names that Day 24 rules read, so repeated per account they also alert
+  (`ecommerce.inventory_manipulation` from 2 events, `ecommerce.resource_access_probing` from 3, within 10 minutes);
+  the other generic action names (`payment_failed`, `coupon_abuse_suspected`, `session_anomaly`, `admin_bulk_price_change`) are deliberately not matched.
   Further rules should be driven by real traffic.
 - No first-class user, session or route fields. Context lives in `metadata`; only the keys marked
   **R** in 3.3 are read by rules.
@@ -613,14 +616,31 @@ Additional rules:
   response counts, no webhooks back to the application and no pull API for the application.
 - No SDK is provided. A client is about forty lines (batch, POST, branch on the table in 6.1, spool,
   backoff), which the application's language ecosystem already has HTTP and retry libraries for;
-  a maintained, untested copy here would add risk without removing work. Day 21 may build one
-  inside the application itself.
-- Verified only with synthetic payloads against the real backend code and MongoDB in an automated
-  test; not with a real application, real traffic volumes or a TLS deployment.
+  a maintained, untested copy here would add risk without removing work. APORIA built its
+  own sender inside the application (outbox, batching, retries); see [aporia-integration.md](aporia-integration.md).
+- The documented examples are verified with synthetic payloads against the real backend code and MongoDB in an automated
+  test. The APORIA storefront was also run end to end against an isolated stack (Day 23 and 24); real traffic volumes and
+  a TLS deployment have not been verified.
 
 ## 12. Related documents
 
 [integrations.md](integrations.md) (source registry, key management, curl walkthrough) ·
-[api.md](api.md) (ingestion section and error format) ·
+[api-reference.md](api-reference.md#8-ingestion) (ingestion section) and [api.md](api.md) (error format) ·
 [security.md](security.md) (API key controls and known gaps) ·
-[architecture.md](architecture.md) · [roadmap.md](roadmap.md)
+[architecture.md](architecture.md) · [roadmap.md](roadmap.md) ·
+[aporia-integration.md](aporia-integration.md) · [ecommerce-detection-coverage.md](ecommerce-detection-coverage.md)
+
+## 13. Verification against the implementations (Day 28)
+
+Re-verified on 2026-12-11 against SOC-Lite (`backend/app/modules/ingestion`, `events`, `sources`, `api_keys`,
+`detection/normalization.py`, `detection/rules/ecommerce.py`) and against the APORIA sender
+(`src/lib/security-events`, `src/lib/soc`). Every promised behaviour (headers, scope, limits, status codes, idempotency,
+retry guidance, privacy rules) matches the code and was **not** changed. Only descriptions that were factually
+wrong or incomplete were corrected:
+
+| Section | Was | Now |
+|---|---|---|
+| Intro, 1 (scope), 11 | The sender is "planned for Day 21"; "nothing tested against a real application"; "Day 21 may build" an SDK | APORIA is the first sender, was run end to end (Day 23 and 24), and built its own sender |
+| 3.1 `metadata` | Keys only restricted for `$`, `.` and control characters | Keys must also be 1 to 64 characters (`MAX_META_KEY`, `events/schemas.py`) |
+| 3.5 e-commerce row | Rules match by `action` | Rules also require the category (each rule scans only its own category) |
+| 11 | Only "Unusual checkout" is matched by an e-commerce rule | Only it alerts alone; the inventory and customer-resource examples are matched too and alert when repeated |
