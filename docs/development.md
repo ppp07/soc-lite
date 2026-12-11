@@ -1,6 +1,6 @@
 # Developer Guide
 
-> Status: **through build-log Day 11.** Backend (MongoDB, auth, RBAC, ingestion, detection, alerts, incidents, ML, SSE), frontend, Docker Compose and CI are available. Collectors, GeoIP, response and the simulator are not built (see [roadmap.md](roadmap.md)).
+> Status: backend (MongoDB, auth, RBAC, ingestion, detection, alerts, incidents with auto-grouping, ML, simulated response playbooks, offline GeoIP, SSE), frontend, the separate `collector/` package (Linux auth and nginx logs), Docker Compose and CI are available. Syslog and journald collection and the attack simulator are not built (see [roadmap.md](roadmap.md)). Step-by-step setup, the CLI and troubleshooting are in [setup.md](setup.md); every setting is in [configuration.md](configuration.md).
 
 ## Prerequisites
 
@@ -141,6 +141,7 @@ permissions:
 |---|---|
 | `backend` | `ruff check`, `ruff format --check`, `mypy`, `pytest --cov` against a `mongo:8` service container (Mongo tests are required, never skipped), `pip-audit` (runtime lockfile) |
 | `frontend` | Prettier, ESLint, `tsc`, Vitest, production build, `npm audit` (high+) |
+| `collector` | `ruff`, `mypy`, unit and process tests, and contract tests against the real backend code and a `mongo:8` service container |
 | `docker` | `docker compose config`, build of both images (not pushed) |
 | `secrets` | gitleaks over the full git history |
 
@@ -195,8 +196,9 @@ dashboard composition root (enforced by ESLint and a test).
 |---|---|---|
 | Backend unit | pytest | services, parsers, rules, ML features (no DB) |
 | Backend integration | pytest + httpx + MongoDB service | routers + repositories |
-| Security | pytest | authn/authz matrix, injection, response safety (see [security.md](security.md#10-security-testing)) |
-| Scenario (E2E) | pytest + simulator | scenario → expected alerts/incidents |
+| Security | pytest | authn/authz matrix, injection, response safety (see [security.md](security.md#15-security-testing)) |
+| Scenario (E2E) | pytest + synthetic generators | scenario → expected alerts/incidents (there is no separate simulator package; see [simulation.md](simulation.md)) |
+| Collector | pytest | unit and process tests (standard library only), contract tests against the real backend, opt-in Docker labs (see `collector/README.md`) |
 | Frontend | Vitest + Testing Library + MSW (jsdom) | components, hooks, API client, routing, design-token contrast, architecture rules |
 
 A milestone is "done" only when its tests pass locally and in CI.
@@ -217,8 +219,8 @@ in [adr/README.md](adr/README.md).
 cd backend
 uv run pytest tests/unit/ml -q                # features, model, secure loading, evaluation protocol
 uv run pytest tests/integration/test_ml_*.py  # scoring, alerts, API, CLI (needs TEST_MONGODB_URI)
-python -m app.cli ml-train --data synthetic   # demo model on SIMULATED data
-python -m app.cli ml-score                    # one scoring pass
+uv run python -m app.cli ml-train --data synthetic   # demo model on SIMULATED data
+uv run python -m app.cli ml-score                    # one scoring pass
 ```
 
 Settings are `SOC_ML_*` (see `app/core/config.py` and `docs/ml-anomaly-detection.md`). ML is off

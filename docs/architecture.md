@@ -1,270 +1,550 @@
 # Architecture
 
-> Status: **reconciled with the code at build-log Day 13.** Diagrams 2–4 show what is
-> **implemented**; planned components are listed in §2.1 and are not drawn as if they existed. The
-> original Day 1 design assumed an in-process event bus, a raw-log store and parsing inside the
-> backend; the implementation chose structured-JSON ingestion, store-then-scan detection and
-> Server-Sent Events invalidation instead ([ADR-0012](adr/0012-realtime-sse-invalidation.md)).
-> Progress is tracked in [roadmap.md](roadmap.md).
+> Status: audited against the source tree (backend `app/`, `frontend/src/`, `collector/src/`,
+> `docker-compose.yml`, `frontend/nginx/`) on the `docs/day-28-technical-documentation` branch. Every
+> statement below was checked in code; where a design document describes something that was not built, this
+> page says so. Progress and history are in [roadmap.md](roadmap.md); decisions are in [adr/](adr/README.md).
 
-## 1. Goals and non-goals
+Related reading: [setup.md](setup.md) (run it), [configuration.md](configuration.md) (every setting),
+[database-schema.md](database-schema.md) (collections and indexes), [api.md](api.md) (API design),
+[security.md](security.md), [collectors.md](collectors.md), [detection-rules.md](detection-rules.md),
+[alerts-and-incidents.md](alerts-and-incidents.md), [aporia-integration.md](aporia-integration.md),
+[frontend.md](frontend.md).
 
-**Goals**
+## 1. System overview
 
-- Demonstrate a realistic, end-to-end Security Operations Center workflow:
-  collect → normalize → detect → alert → investigate → respond.
-- Clean, modular, testable code that a reviewer can follow module by module.
-- Map detections to MITRE ATT&CK so alerts carry analyst-relevant context.
-- Run reproducibly on a laptop via Docker Compose, on synthetic data for evaluation and on real
-  logs once collectors exist (planned, Days 12–13).
+### 1.1 What SOC-Lite does
 
-**Non-goals**
+SOC-Lite is a small Security Operations Center: it collects structured security events, stores them, runs
+detection over them, raises alerts, groups related alerts into incidents, and presents all of it to analysts
+in a web console. Response is **simulated only**: no code path blocks an address, disables an account or calls
+out to any system ([ADR-0003](adr/0003-simulated-response-only.md)). It is a learning and demonstration
+platform, not a hardened production product.
 
-- Production readiness or monitoring production networks (the platform may ingest real logs from
-  systems we own, but it is not hardened or supported for production).
-- Executing any response action against real infrastructure. All automated response is
-  **simulated** (see [ADR-0003](adr/0003-simulated-response-only.md)).
-- Horizontal scale. SOC-Lite is a single-node system designed so it *could* be split later.
+The workflow it demonstrates is: collect, normalise, detect, alert, investigate, respond (simulated).
 
-## 2. System context
+### 1.2 Components
+
+| Component | Location | Role |
+|---|---|---|
+| Backend | `backend/app` | FastAPI modular monolith: REST API, ingestion, detection, alerting, incidents, ML scoring, simulated response, SSE stream, audit |
+| Frontend | `frontend/src` | React single-page application (the analyst console), served as static files by nginx |
+| MongoDB | `mongo:8` image | The only datastore |
+| Collector | `collector/src/soc_collector` | Separate standard-library-only process that tails Linux auth and nginx logs and posts events |
+| External applications | outside this repository | Anything that can send structured JSON with an API key. [APORIA](#35-aporia-as-an-external-event-source) is the worked example |
+
+### 1.3 Technology stack
+
+| Layer | Technology (from `pyproject.toml`, `package.json`, Dockerfiles) |
+|---|---|
+| Backend | Python 3.12, FastAPI, Pydantic v2 and pydantic-settings, PyMongo async client, structlog, PyJWT, Argon2 (pwdlib), scikit-learn and numpy and joblib (ML), maxminddb (GeoIP), uvicorn; managed with uv |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, React Router, TanStack Query, Zod, Recharts, lucide-react; tests with Vitest, Testing Library and MSW |
+| Datastore | MongoDB 8 |
+| Collector | Python 3.12, standard library only ([ADR-0014](adr/0014-linux-collector.md)) |
+| Delivery | Docker Compose (three services), nginx-unprivileged for the SPA and the proxy |
+| CI | GitHub Actions: backend, collector, frontend, docker and secret-scan jobs (`.github/workflows/ci.yml`) |
+
+### 1.4 Architectural approach
+
+- **Modular monolith** ([ADR-0001](adr/0001-modular-monolith.md)): one deployable backend process, organised in
+  feature modules with a consistent layering, so it could be split later. It is single-node by design:
+  rate limiters, locks and the SSE hub live in process memory.
+- **Store-then-scan detection.** Ingestion only validates and stores. Detection reads stored events on a
+  schedule, on demand or from the CLI; it is not triggered per event.
+- **No event bus.** [ADR-0002](adr/0002-in-process-event-bus.md) designed one and is marked "not implemented".
+  Live updates are Server-Sent Events that carry invalidation hints only
+  ([ADR-0012](adr/0012-realtime-sse-invalidation.md)).
+- **The database is a trust boundary.** Input is validated at ingestion and the detection layer re-validates
+  what it reads.
+- **Advisory automation.** Detection, correlation, ML and playbooks only write records inside SOC-Lite.
+
+### 1.5 Goals and non-goals
+
+Goals: an end-to-end, testable SOC workflow; alerts that carry MITRE ATT&CK context
+([mitre-attack.md](mitre-attack.md)); reproducible local operation with Docker Compose.
+
+Non-goals: production monitoring, executing any real response action, horizontal scale.
+
+### 1.6 System context
 
 ```mermaid
 flowchart LR
-    analyst([SOC Analyst / Admin]) -- HTTPS --> fe[React SPA]
-    fe -- "REST /api/v1 + SSE /api/v1/stream" --> be[FastAPI backend]
-    src[Any application or script<br/>structured JSON events] -- "POST /ingest/events<br/>API key" --> be
+    analyst([SOC analyst or admin]) -->|browser| fe["React SPA<br/>served by nginx"]
+    fe -->|"REST /api/v1 and SSE /api/v1/stream"| be[FastAPI backend]
+    col["soc-collector<br/>auth and nginx logs"] -->|"POST /api/v1/ingest/events<br/>X-API-Key"| be
+    ext["External applications<br/>for example APORIA"] -->|"POST /api/v1/ingest/events<br/>X-API-Key"| be
     be <--> db[(MongoDB)]
-    be --> models[(ML model artifacts)]
+    be --> models[("ML model artifacts<br/>volume")]
+    geo[("Local GeoIP database<br/>optional MMDB file")] -.->|read only| be
 ```
 
-### 2.1 Planned, not built
+## 2. Backend architecture
 
-| Component | Status |
+### 2.1 Layout
+
+```
+backend/app/
+  main.py          create_app(): settings, lifespan, middleware, router mounting; app_factory() for uvicorn
+  cli.py           operator commands (create-admin, detect, correlate, ml-train, ...)
+  core/            config, security (Argon2, JWT), deps (settings, client IP), errors (RFC 7807),
+                   logging, request_id, body_limit
+  common/          context (ActionContext), ids, pagination (keyset cursors), ratelimit (in-memory)
+  db/              client (async Mongo client, ping), deps (get_database), indexes (idempotent bootstrap)
+  modules/
+    auth/  users/  api_keys/  sources/  audit/  activity/
+    ingestion/  events/  detection/  incidents/  response/  ml/  geoip/
+    dashboard/  realtime/  health/
+```
+
+There is no separate `alerts` module: alert storage, the alert API and the alert workflow live in
+`modules/detection` (`repository.py`, `router.py`, `workflow.py`, `workflow_router.py`, `transitions.py`).
+There is no `parsing` module and no `simulator` package; raw log lines are parsed by the collector, not the
+backend.
+
+### 2.2 Module layering
+
+Most modules follow the same pattern; the files that exist vary with what a module needs.
+
+| File | Responsibility |
 |---|---|
-| Collectors (file tailer, parsers for Linux auth and Nginx lines) | Built (Days 12 and 13, both merged) as the separate `collector/` package running as its own process, decoupled from FastAPI; it sends structured events to the existing ingest endpoint. Syslog and journald are not built |
-| Raw-line store (`raw_logs`) | Not implemented; no current plan |
-| In-process event bus | Not implemented ([ADR-0002](adr/0002-in-process-event-bus.md) is a design that was not adopted) |
-| GeoIP enrichment | Planned, provider to be chosen on Day 15 |
-| Incident auto-grouping | Implemented (Day 16) |
-| Response engine | Implemented (Day 17, simulated only) |
-| Attack and traffic simulator | Planned in a different shape (see [simulation.md](simulation.md)) |
+| `router.py` | HTTP endpoints, request and response models, authentication and role dependencies |
+| `service.py` | Business logic; depends on repositories |
+| `repository.py` | MongoDB access; the layer that builds queries |
+| `schemas.py` | Pydantic models for API contracts and internal records |
+| `deps.py` | FastAPI dependency wiring |
 
-## 3. Container view
+Modules cooperate through services (for example incidents call the activity and audit services). Pure,
+database-free logic is kept apart where it matters: `detection/rules/*`, `incidents/correlation.py` (the
+correlation planner), `response/actions.py`, `engine.py` and `transitions.py`, `ml/features.py`.
+
+### 2.3 Application factory, middleware and lifespan
+
+`create_app(settings)` builds the app. Request path, outermost first: CORS (explicit origins, credentials
+allowed), request context (request ID), publish-on-write (SSE hints after successful writes), body-size limit
+(65,536 bytes by default; the `/ingest` path has its own cap, `SOC_INGEST_MAX_BODY_BYTES`), then the routers.
+Errors are RFC 7807 `application/problem+json` through one central handler. Interactive docs (`/docs`,
+`/openapi.json`) exist outside production only.
+
+The lifespan hook does the following, in order:
+
+1. If `SOC_MONGODB_URI` is set, create the async client and register a readiness check that pings MongoDB and,
+   the first time it succeeds, creates all indexes (idempotent, including the events TTL index). A failure at
+   startup is fatal in production and logged otherwise.
+2. Close out simulated playbook runs a previous process left half-way (`recover_stale`).
+3. If `SOC_DETECTION_INTERVAL_SECONDS` is above 0, start the detection loop; after each run it publishes alert
+   hints and, when `SOC_INCIDENT_CORRELATION_ENABLED` is true, runs incident correlation.
+4. If `SOC_ML_ENABLED` is true and `SOC_ML_INTERVAL_SECONDS` is above 0, start the ML scoring loop.
+5. On shutdown, cancel the background tasks and close the client.
+
+State kept on `app.state`: settings, database handle, readiness checks, the realtime hub, a detection lock, a
+correlation lock, ML runtime state, and the in-memory rate limiters (login, refresh, failed API keys,
+ingest). Because these are per process, a second worker would have separate limits and locks; the unique
+indexes (alert fingerprint, incident link, one active ML model, one active playbook run) are what guard
+correctness across processes.
+
+### 2.4 Routing
+
+All business routes are mounted under `SOC_API_V1_PREFIX` (default `/api/v1`) in `main.py`: health, auth, users,
+api-keys, sources, ingest, events, audit, detection rules, alerts, alert workflow, detection run, ml,
+incidents, response, dashboard and the realtime stream. Unversioned `GET /health` (liveness) and `GET /ready`
+(readiness, 503 when a check fails) are mounted at the root. The complete endpoint catalogue is in the API
+reference ([api-reference.md](api-reference.md), design notes in [api.md](api.md)).
+
+### 2.5 Authentication and authorization
+
+Two independent mechanisms:
+
+- **People: bearer access tokens.** `POST /auth/login` checks a username and an Argon2id password hash
+  (a dummy verification runs for unknown users so timing does not reveal them), applies a per-IP rate limit
+  and an account lockout, and returns a short-lived HS256 JWT (default 15 minutes) plus a rotating opaque
+  refresh token in an `HttpOnly`, `SameSite=Strict` cookie (`soc_refresh`, path `<prefix>/auth`). Refresh
+  rotates the token with reuse detection ([ADR-0004](adr/0004-jwt-with-rotating-refresh-tokens.md),
+  [ADR-0011](adr/0011-refresh-token-implementation.md)); the two cookie endpoints additionally require a
+  custom header, an allow-listed `Origin` and no cross-site fetch metadata.
+- **Machines: API keys.** `POST /ingest/events` authenticates an `X-API-Key` header (scope `ingest:write`).
+  A key may be bound to a registered **source**, and is valid only while that source is active; a disabled
+  source looks exactly like a bad key to the caller. Failed attempts are throttled per client IP.
+
+Authorization is role based: `viewer < analyst < admin`, declared per route with `require_role(minimum)`. The
+user record is re-read from the database on every request, so deactivation, demotion and password changes
+take effect immediately (tokens issued before `tokens_valid_from` are rejected). Denials are audited
+(`authz.denied`). The client address used for limits and audit comes from `X-Forwarded-For` only when the
+direct peer is in `SOC_TRUSTED_PROXIES`.
+
+### 2.6 Ingestion and normalisation
+
+`POST /ingest/events` (`modules/ingestion`) takes `{"events": [...]}`:
+
+1. Authenticate the API key and resolve its source.
+2. Reject batches above `SOC_INGEST_MAX_BATCH_SIZE` (413) and apply the per-key rate limit, counted in
+   events (429 with `Retry-After`).
+3. Validate every event on its own with the `EventIn` schema (`modules/events/schemas.py`): bounded and typed
+   fields, normalised IP addresses, lower-case `source_app` and `action`, control characters replaced, bounded
+   metadata that cannot carry `$` operators, timestamps not more than five minutes in the future. If the
+   source defines `allowed_apps`, events from other apps are rejected.
+4. Store the valid ones (`insert_many`); an optional client `fingerprint` makes redelivery idempotent through a
+   unique index on (API key, fingerprint). The response reports `accepted`, `duplicates`, `rejected` and
+   `failed` with HTTP 201, 207, 422 or 503 depending on the mix.
+5. Record per-source counters (best effort) so the Sources page can show health.
+
+Normalisation happens in two places. At ingestion the schema validates and canonicalises what is stored. At
+detection time `detection/normalization.py` builds an immutable in-memory `NormalizedEvent` (IP scope,
+account name, HTTP status, method, path, user agent, outcome flags) from the stored document; it never writes
+back, so stored events stay exactly as received. GeoIP enrichment is a separate optional step applied only to
+rules that declare `uses_geo`. Raw log lines are parsed by the collector before they arrive.
+
+### 2.7 Detection engine
+
+`DetectionService.run()` (`modules/detection/service.py`) loads the effective rule configuration (rule
+defaults merged with per-rule overrides stored in `detection_rules`), loads recent events with bounded scans
+(newest kept; a separate, larger bounded load for the long-horizon rules), normalises them and evaluates each
+enabled rule. A rule is a pure class with declared MITRE ATT&CK technique(s), parameters and a window. The
+registry (`detection/rules/__init__.py`) holds 22 rules; 6 of them ship disabled
+(`web.server_errors`, the three long-horizon authentication rules, `auth.new_country_login` and
+`auth.impossible_travel`). Events stored recently but stamped long ago (a forwarder catching up) are also
+evaluated, within configured limits. Runs are triggered by the in-process interval loop,
+`POST /detection/run` or `python -m app.cli detect`; all use the same service, and a lock prevents
+overlapping runs inside one process. The rule catalogue and thresholds are in
+[detection-rules.md](detection-rules.md).
+
+### 2.8 Alert generation
+
+A rule returns detections (entities, severity, evidence, event ids). `persist_detection` turns each into an
+alert document keyed by a deterministic **fingerprint** (rule, entity and time bucket). A new fingerprint
+inserts; an existing open alert is **merged**: the time range only widens, the count takes the larger value,
+entities and evidence event ids are unioned (capped) and severity only escalates. Merges use a version
+compare-and-set, so concurrent writers cannot lose updates, and the unique `fingerprint` index is the
+cross-process guard. Alerts follow a validated lifecycle `new`, `acknowledged`, `in_progress`, `resolved` or
+`false_positive` (with `resolved` and `false_positive` able to return to `in_progress`), with assignment,
+notes and history kept in the `activity` collection (`detection/transitions.py`, `workflow.py`). Details:
+[alerts-and-incidents.md](alerts-and-incidents.md), [day11-reliability.md](day11-reliability.md).
+
+### 2.9 Incident correlation and lifecycle
+
+Incidents are separate records from alerts; an alert belongs to at most one incident (unique index on
+`incident_alerts.alert_id`). Grouping is manual (analysts link alerts) or automatic
+([ADR-0018](adr/0018-incident-auto-grouping.md)):
+
+- `incidents/correlation.py` is a pure, deterministic planner: two alerts are related only if they share an
+  entity (an IP, or a non-generic account name) **and** their time ranges are within the window. Weak rules
+  (`events.high_volume`, `ml.anomaly`, `auth.repeated_failed_login`) cannot start an incident.
+- `incidents/auto_grouping.py` applies the plan idempotently and without transactions: alerts are claimed first
+  through the unique link index, then the incident is created; a lost race counts as a conflict and leaves
+  nothing behind. Closed incidents are never touched; resolved ones may be reopened inside
+  `SOC_INCIDENT_REOPEN_WINDOW_SECONDS`. Analyst removals are remembered in `correlation_exclusions`.
+- Lifecycle: `open`, `investigating`, `contained`, `resolved`, `closed`, with a validated transition table,
+  mandatory resolution and closure details, priority, assignment, timeline and `origin` (`manual` or `auto`).
+  Auto-grouping runs after each scheduled detection run when enabled, on demand through
+  `POST /incidents/correlate`, or with `python -m app.cli correlate`.
+
+### 2.10 ML anomaly detection (advisory)
+
+`modules/ml` builds per-(source IP, window) features, scores them with a scikit-learn Isolation Forest, and
+raises `source=ml` alerts through the same `persist_detection` path. Models are written only by the CLI
+(`ml-train`), registered in `ml_models` with a SHA-256 checked before loading, and at most one is active. Scoring
+runs outside requests (interval task, CLI or an admin-started background run), is bounded in events, windows,
+alerts and time, and shares no lock with the rule engine ([ADR-0006](adr/0006-isolation-forest-anomaly-detection.md),
+[ml-anomaly-detection.md](ml-anomaly-detection.md)). Evaluation figures come from synthetic data only.
+
+### 2.11 Response simulation
+
+`modules/response` stores versioned playbooks and executions with an approval lifecycle
+(`pending_approval`, `approved`, `rejected`, `running`, `completed`, `partially_completed`, `failed`,
+`cancelled`). A run executes steps from a closed registry of five actions (`block_ip`, `disable_account`,
+`isolate_endpoint`, `collect_evidence`, `notify_analyst`), each a pure function that receives no database,
+network or filesystem handle; the engine stamps every result as simulated with no real-world effect. A
+partial unique index allows one active run per incident and playbook, and four-eyes approval is on unless
+`SOC_RESPONSE_ALLOW_SELF_APPROVAL` is set ([ADR-0019](adr/0019-simulated-response-playbooks.md),
+[response-playbooks.md](response-playbooks.md)).
+
+### 2.12 GeoIP
+
+`modules/geoip` is a read-only lookup over a local MaxMind-format database whose path is
+`SOC_GEOIP_DB_PATH`. Without it every lookup is unknown and the two geo rules report themselves skipped. Nothing
+is downloaded and no address leaves the process ([ADR-0017](adr/0017-geoip-and-suspicious-login.md),
+[geoip-and-suspicious-login.md](geoip-and-suspicious-login.md)).
+
+### 2.13 Database interaction
+
+One async PyMongo client per process (`db/client.py`, with a server-selection timeout and `tz_aware=True`).
+Repositories are the only code that builds queries. Index definitions live in `db/indexes.py` and are applied
+idempotently at startup and by CLI commands; the events TTL index follows `SOC_EVENT_RETENTION_DAYS`.
+Pagination uses keyset cursors over (timestamp, id). There are no multi-document transactions: correctness
+relies on unique indexes and compare-and-set updates. Collections and indexes are listed in
+[database-schema.md](database-schema.md).
+
+### 2.14 Real-time stream (SSE)
+
+`GET /api/v1/stream` is an authenticated Server-Sent Events stream. `PublishOnWriteMiddleware` publishes a
+topic hint (`events`, `alerts`, `incidents`, `dashboard`) after a successful `POST`, `PUT`, `PATCH` or `DELETE`
+under `ingest`, `alerts`, `detection` or `incidents`; in-process detection, correlation and ML runs publish
+too. A CLI run is another process and publishes nothing. The stream carries no data: hints coalesce per
+subscriber, the browser refetches over REST (so authorization stays in one place), the server re-checks the
+user on every heartbeat and ends the stream when the token expires, and subscriber counts are capped globally
+and per user.
+
+### 2.15 Audit
+
+`modules/audit` writes an append-only record of security-relevant actions (logins, denials, user and key
+management, rule changes, alert and incident changes, ML and response actions, and audit reads). `GET /audit`
+is admin-only and reading it is itself audited. Audit writes are best effort. This is distinct from the
+`activity` collection, which holds the notes and history shown on alerts and incidents. See
+[security.md](security.md).
+
+## 3. Data flow
+
+### 3.1 End-to-end pipeline
 
 ```mermaid
-flowchart TB
-    subgraph Browser
-        SPA[React + TypeScript SPA<br/>Tailwind · Recharts · React Query]
+flowchart LR
+    subgraph sources["Event sources"]
+        col["soc-collector<br/>auth.log and nginx logs"]
+        aporia["APORIA<br/>outbox delivery"]
+        other["Other applications<br/>and scripts"]
     end
 
-    subgraph Backend[FastAPI service - modular monolith]
-        direction TB
-        API[REST routers /api/v1]
-        SSE[SSE stream /api/v1/stream<br/>invalidation hints]
-        AUTH[Auth & RBAC]
-        ING[Ingestion<br/>validate, store events]
-        EVT[Events search]
-        DET[Detection engine<br/>10 rules + MITRE mapping]
-        ML[ML anomaly scorer<br/>advisory]
-        ALR[Alerts<br/>lifecycle, merge]
-        INC[Incidents + activity]
-        SRC[Sources & API keys]
-        AUD[Audit logger]
-        DASH[Dashboard aggregations]
-    end
+    col --> api
+    aporia --> api
+    other --> api
 
-    DB[(MongoDB)]
-
-    SPA --> API
-    SPA -. fetch stream .-> SSE
-    API --> AUTH
-    API --> ING & EVT & DASH & ALR & INC & SRC
-    DET --> ALR
-    ML --> ALR
-    ALR -->|manual linking| INC
-    API -. publish on write .-> SSE
-    AUTH & ALR & INC & SRC & DET & ML --> AUD
-    ING & EVT & DET & ML & ALR & INC & SRC & AUD & DASH & AUTH --> DB
+    api["POST /api/v1/ingest/events<br/>API ingestion"] --> authn["Authentication<br/>API key, source status,<br/>failure throttle"]
+    authn --> val["Validation<br/>size, batch, rate limit,<br/>per-event schema, allowed_apps"]
+    val --> store[("events collection<br/>dedupe by key and fingerprint<br/>TTL by ingested_at")]
+    store --> det["Detection engine<br/>normalise in memory,<br/>22 rules, MITRE mapping"]
+    store --> ml["ML scorer<br/>advisory, optional"]
+    ml --> alerts
+    det --> alerts[("alerts collection<br/>fingerprint dedupe and merge")]
+    alerts --> corr["Incident correlation<br/>shared entity and time window"]
+    corr --> inc[("incidents and incident_alerts")]
+    store --> rest["REST API"]
+    alerts --> rest
+    inc --> rest
+    rest --> ui["Analyst dashboard<br/>React SPA"]
+    store -. "invalidation hints" .-> sse["SSE stream"]
+    alerts -. "invalidation hints" .-> sse
+    inc -. "invalidation hints" .-> sse
+    sse -.-> ui
 ```
 
-The detection engine and ML scorer are started by an interval loop, `POST /detection/run` and
-`/ml/run`, or the CLI (`python -m app.cli detect` / `ml-score`). They read stored events; they are not
-triggered per event. Invalidation hints are published by the API process (after successful write
-requests, and when an in-process detection or ML run creates or updates alerts). A CLI run is a
-separate process and publishes nothing, so the dashboard picks its alerts up on the next poll.
+Timing: ingestion is synchronous and returns once events are stored. Detection runs later, on its interval
+(60 seconds in Compose, off by default elsewhere), on demand, or from the CLI. Correlation runs after a
+scheduled detection run when enabled. The UI is told what to refetch by the SSE stream and also polls as a
+floor.
 
-## 4. Event pipeline (implemented)
+### 3.2 Sequence of one batch
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant Src as Event source
-    participant Ing as Ingestion
+    participant API as Ingestion API
     participant DB as MongoDB
-    participant Run as Detection / ML run
-    participant Alr as Alert persistence
-    participant UI as Dashboard (SSE)
+    participant Run as Detection run
+    participant Hub as SSE hub
+    participant UI as Dashboard
 
-    Src->>Ing: POST /ingest/events (API key, JSON batch)
-    Ing->>Ing: validate schema, size, rate limit
-    Ing->>DB: insert events (fingerprint dedupe)
-    Ing-->>UI: invalidate hint (events, dashboard)
-    Note over Run: interval loop, API call or CLI
-    Run->>DB: read events and rule configuration
-    Run->>Run: evaluate rules / score windows
-    Run->>Alr: detection (rule, severity, MITRE, evidence)
-    Alr->>DB: insert by fingerprint, or merge with version compare-and-set
-    Alr-->>UI: invalidate hint (alerts, only when the run is inside the API process)
-    UI->>DB: refetch through REST
+    Src->>API: POST /ingest/events with X-API-Key
+    API->>API: authenticate, limit, validate each event
+    API->>DB: insert_many (duplicates skipped by unique index)
+    API-->>Src: 201, 207, 422 or 503 with counts
+    API-->>Hub: hint events and dashboard
+    Hub-->>UI: invalidate
+    Note over Run: interval loop, POST /detection/run or CLI
+    Run->>DB: read recent events and rule configuration
+    Run->>Run: normalise, evaluate rules
+    Run->>DB: insert alert by fingerprint, or merge with version check
+    Run-->>Hub: hint alerts and dashboard (in-process runs only)
+    Run->>DB: correlate alerts into incidents (when enabled)
+    UI->>API: refetch alerts, incidents and dashboard
 ```
 
-Analysts link alerts to incidents manually. The planned stages (collectors, parsing of raw lines,
-geo enrichment, auto-grouping and simulated response) are described in the roadmap.
+### 3.3 Where the stages live in code
 
-## 5. Backend design
-
-> **GeoIP (Day 15).** `app/modules/geoip/` is a standalone offline lookup (`GeoResolver` protocol, MMDB
-> implementation). The detection service enriches normalized events in memory for rules marked
-> `uses_geo`; rules stay pure. See [ADR-0017](adr/0017-geoip-and-suspicious-login.md).
-
-### 5.1 Layering
-
-Every module under `backend/app/modules/<name>/` uses the same layers:
-
-| File | Responsibility |
+| Stage | Code |
 |---|---|
-| `router.py` | HTTP endpoints, request/response models, auth dependencies. No business logic. |
-| `service.py` | Business logic. Pure where possible; depends on repository interfaces. |
-| `repository.py` | MongoDB access only. The only layer that builds queries. |
-| `schemas.py` | Pydantic v2 models (API contracts and internal DTOs). |
-| `deps.py` | FastAPI dependency wiring for the module. |
+| Authentication of the source | `modules/ingestion/deps.py`, `modules/api_keys`, `modules/sources` |
+| Validation and normalisation | `modules/events/schemas.py`, `modules/ingestion/service.py`, `modules/detection/normalization.py` |
+| Event storage | `modules/events/repository.py` (`insert_many`, indexes in `db/indexes.py`) |
+| Detection | `modules/detection/service.py`, `rules/`, `runner.py` |
+| Alerts | `persist_detection` and `AlertsRepository` in `modules/detection` |
+| Incident correlation | `modules/incidents/correlation.py`, `auto_grouping.py` |
+| Analyst dashboard | `modules/dashboard` (summary, timeseries, top over a 24-hour window) and `frontend/src/features/dashboard` |
 
-Modules talk to each other through **services**, never through another module's
-repository. (No event bus exists; see §2.1.)
+### 3.4 Collectors
 
-### 5.2 Folder structure (target; items marked *planned* do not exist yet)
+`soc-collector` is a separate process (not part of the backend image). It follows log files with crash-safe
+checkpoints, parses Linux authentication records and nginx access and error logs, maps them to the event
+schema, and posts batches with retries that honour `Retry-After`. Delivery is designed to lose nothing and
+store nothing twice (the backend de-duplicates through fingerprints). It is configured by a TOML file and an
+API key supplied through the environment or a key file. See [collectors.md](collectors.md) and
+[ADR-0015](adr/0015-nginx-collector.md). Syslog and journald are not supported.
 
-```
-soc-lite/
-├── backend/
-│   ├── app/
-│   │   ├── main.py            # app factory, lifespan, router mounting
-│   │   ├── core/              # config, security primitives, logging, error handlers
-│   │   ├── db/                # Mongo client, index bootstrap, seed
-│   │   ├── common/            # pagination, time utils, shared types (event bus: not built)
-│   │   ├── modules/
-│   │   │   ├── auth/  users/  audit/
-│   │   │   ├── ingestion/     # HTTP ingest (collectors are planned as a separate package)
-│   │   │   ├── sources/ api_keys/  # source registry and API keys
-│   │   │   ├── parsing/       # (planned) not built; parsing will live in the collector package
-│   │   │   ├── events/
-│   │   │   ├── detection/     # engine, rules/, mitre.py
-│   │   │   ├── ml/            # features, train, detector, registry
-│   │   │   ├── alerts/  incidents/
-│   │   │   ├── response/      # (planned) playbooks, actions (simulated), executor
-│   │   │   ├── dashboard/  realtime/  activity/
-│   │   └── simulator/         # (planned) not built; ML synthetic data lives in modules/ml
-│   ├── tests/                 # unit/ + integration/ + security/
-│   ├── pyproject.toml         # managed with uv
-│   └── Dockerfile
-├── frontend/
-│   ├── src/
-│   │   ├── api/  components/  features/  hooks/  layouts/  lib/  pages/  sample/  theme/
-│   ├── package.json
-│   └── Dockerfile
-├── docs/
-├── scripts/
-├── .github/
-├── docker-compose.yml
-└── .env.example               # placeholders only
-```
+### 3.5 APORIA as an external event source
 
-### 5.3 Modules
+APORIA (the sibling e-commerce application, a Next.js app) is not part of this repository, and SOC-Lite has no
+special knowledge of it beyond conventions: it is simply a client of the same ingestion endpoint. According to
+APORIA's own integration document (`docs/SOC-LITE-INTEGRATION.md` in that repository), it:
 
-| Module | Responsibility |
+- reports security-relevant server-side events (failed and successful logins, admin access denied, checkout
+  failures, inventory manipulation attempts and similar) over HTTPS to `POST /api/v1/ingest/events`;
+- uses one SOC-Lite source and key per environment (`aporia-<environment>`), with `source_app` values
+  `aporia-web` and `aporia-admin` listed in the source's `allowed_apps`;
+- writes events to a local database outbox first and delivers them after the customer response, so a SOC-Lite
+  outage never affects shoppers, and retries with the same `fingerprint` so redelivery is idempotent;
+- sends pseudonymised account handles and never passwords, tokens, emails or request bodies;
+- never reads SOC-Lite's database.
+
+On the SOC-Lite side its events flow through exactly the pipeline in section 3.1. The
+`detection/rules/ecommerce.py` module registers seven e-commerce rules (checkout failure burst, checkout
+flagged, inventory manipulation, order transition abuse, admin access abuse, resource access probing,
+auth rate-limit abuse), alongside the generic authentication and web rules. See
+[aporia-integration.md](aporia-integration.md),
+[ecommerce-integration-contract.md](ecommerce-integration-contract.md) and
+[ecommerce-detection-coverage.md](ecommerce-detection-coverage.md).
+
+## 4. Frontend architecture
+
+The SPA lives in `frontend/src` and is described in more depth in [frontend.md](frontend.md).
+
+### 4.1 Structure
+
+| Directory | Contents |
 |---|---|
-| **Ingestion** | *Implemented.* `POST /api/v1/ingest/events` (API key or per-source key): structured JSON only, batches of up to 500 events, 1 MiB body limit, rate limited, fingerprint-based de-duplication. *Planned:* a file tailer and syslog listener in a separate collector package; raw-line storage is not planned. |
-| **Parsing & normalization** | Raw lines are parsed by the collector (Linux auth, Day 12; Nginx access and error logs, Day 13), not by the backend. The rule-facing normaliser only reads fields (`metadata.username`, `metadata.status_code`, and for `web.*` rules `method`, `path` and `user_agent`). |
-| **Event bus** | *Not built* ([ADR-0002](adr/0002-in-process-event-bus.md) was not adopted). Notifications use SSE invalidation hints published on write. |
-| **Detection engine** | *Implemented.* Scan-based: runs registered rules over stored events from an interval loop, the API or the CLI. Each rule declares its MITRE ATT&CK technique(s). Rule parameters live in `detection_rules`; there is no rules UI yet. Alert merging uses a version compare-and-set; locks are process-local ([day11-reliability.md](day11-reliability.md)). See [mitre-attack.md](mitre-attack.md). |
-| **Suspicious login rules** | *Partly implemented.* Success after repeated failures and unusual source IP exist. Impossible travel, new country and off-hours need GeoIP and are planned (Day 15). |
-| **Brute-force rules** | *Implemented.* Classic repeated-failure and brute-force, slow brute force, password spraying and distributed brute force (the last three are long-horizon rules, off by default; [ADR-0013](adr/0013-long-horizon-authentication-rules.md)). |
-| **ML anomaly detection** | `modules/ml` (Day 9, advisory only): features per (source IP, window), scikit-learn `IsolationForest`, a verified model registry (manifest in MongoDB, SHA-256 checked before unpickling), a background scorer that raises `source=ml` alerts through the shared `persist_detection` path, analyst feedback and a synthetic evaluation harness. Runs outside requests, never raises into the rule engine, and cannot block users or IPs. See [ml-anomaly-detection.md](ml-anomaly-detection.md) and [ADR-0006](adr/0006-isolation-forest-anomaly-detection.md). |
-| **Alert manager** | Deduplicates findings via fingerprint + suppression window (Day 6). Day 7 adds the lifecycle `new → acknowledged → in_progress → resolved / false_positive` with a validated transition table, assignment, resolution reasons, reopening, notes and history (`modules/detection/workflow.py`, `transitions.py`); alert storage stays in the detection module. |
-| **Response playbooks (simulated)** | `modules/response` (Day 17, [ADR-0019](adr/0019-simulated-response-playbooks.md)): playbook definitions with versions and hashes, an approval lifecycle, and a run loop whose only effect is `simulate()`, a stamped description from a closed five-action registry. Pure logic (`actions`, `engine`, `transitions`) is separate from persistence (`repository`, `service`); an execution freezes its playbook definition, steps persist as they finish, and a partial unique index prevents duplicate active runs. Nothing leaves SOC-Lite. |
-| **Incident manager** | `modules/incidents` (Day 7): incidents with references, severity/priority, a validated status machine, assignment, mandatory resolution/closure details and alert linking via `incident_alerts` (an alert belongs to at most one incident). Alerts and incidents are separate records: closing an incident never edits its alerts. Grouping is manual or automatic (Day 16, [ADR-0018](adr/0018-incident-auto-grouping.md): a pure correlation planner plus an applier that claims alerts through the unique link index, so concurrent runs cannot create duplicates); MTTA is not computed (MTTR is on the dashboard when data exists). |
-| **Activity** | `modules/activity` (Day 7): append-only notes and history shared by alerts and incidents; the source of the alert history and incident timeline. Distinct from the audit log. |
-| **Response engine** | *Planned, not built.* Playbooks (`trigger → actions`), auto or approval mode, dry-run, revert. Actions write only to SOC-Lite's own collections. |
-| **Audit** | Append-only record of security-relevant actions. See [security.md §7](security.md#7-audit-logging). |
-| **Dashboard** | *Implemented.* Aggregation endpoints for KPIs, time series and top-N over stored data. |
-| **Realtime** | *Implemented* (`modules/realtime`): a Server-Sent Events stream (`GET /api/v1/stream`) of invalidation hints published after writes by `PublishOnWriteMiddleware`. The browser refetches over REST; the stream carries no data. See [ADR-0012](adr/0012-realtime-sse-invalidation.md). |
-| **Simulator** | *Not built as designed.* Seeded synthetic generators exist only for ML evaluation. See [simulation.md](simulation.md). |
+| `main.tsx` | Entry: `QueryProvider`, `AuthProvider`, `LiveUpdates` (SSE), `RouterProvider` |
+| `routes.ts`, `router.tsx` | The route table and the router built from it |
+| `api/` | HTTP client (`http.ts`), in-memory token (`session.ts`), auth calls, SSE client (`stream.ts`), TanStack Query client and key factory, one module per API area, Zod `schemas/` |
+| `features/` | One folder per area: `dashboard`, `events`, `alerts`, `incidents`, `rules`, `response`, `ml`, `sources`, `audit`, `admin`, `auth`, `live`, `workflow` (shared alert and incident workflow UI) |
+| `layouts/`, `components/` | App shell (sidebar, topbar, mobile drawer), shared UI primitives in `components/ui` |
+| `theme/`, `lib/`, `hooks/` | Design tokens and severity palette, formatting and safe-text helpers, small hooks |
+| `sample/` | Simulated dashboard data, importable only from the dashboard's composition root and used only in development builds (`?sample=`) and tests |
 
-### 5.4 Error handling and validation
+### 4.2 Routing
 
-- All request bodies and query params are Pydantic models with explicit constraints
-  (lengths, enums, ranges). Unknown fields are rejected on write endpoints.
-- Errors are returned as RFC 7807 `application/problem+json`, with a stable `type`
-  and a request ID. Internal exceptions never leak stack traces to clients.
-- Domain errors (`NotFound`, `Conflict`, `PermissionDenied`, `ValidationFailed`) are
-  raised by services and mapped to HTTP by a central handler.
-- Pipeline errors (e.g., a parser crash) are isolated: the failing record is flagged and
-  logged; the pipeline continues.
+`routes.ts` is the single table for navigation, titles and the router. `router.tsx` lazy-loads every page and
+nests them under guards inside `AppShell` (with error boundaries so a crashing page keeps the navigation
+usable):
 
-## 6. Frontend design
-
-See [frontend.md](frontend.md) for the full frontend architecture, design system and
-current limitations.
-
-**Implemented:** the application shell and routing, the design system, the API client, sign-in
-with in-memory access token and silent refresh through an `HttpOnly` cookie, a route guard, the
-live Dashboard, Alerts, Incidents and ML pages, and an SSE hook that invalidates React Query caches.
-
-- **Stack:** React 19 + TypeScript (Vite), Tailwind CSS 4, Recharts, React Router,
-  TanStack Query, Zod.
-- **Routing:** one route table (`src/routes.ts`) drives the navigation, placeholder pages
-  and the router. Pages are lazy-loaded; error boundaries keep the shell usable if a page
-  crashes.
-- **API layer:** a single `request()` function validates every response with Zod and
-  throws a typed `ApiError`; React Query handles caching and retries (transient failures
-  only).
-- **Realtime:** the browser reads `GET /api/v1/stream` with a `fetch` stream (the bearer token
-  goes in a header, which `EventSource` cannot send) and invalidates the matching queries; see [ADR-0012](adr/0012-realtime-sse-invalidation.md).
-
-**Operator pages (Day 14):** Events, Rules, Sources, Administration and Audit are live over the existing
-APIs plus the admin-only `GET /audit` ([ADR-0016](adr/0016-operator-visibility.md)). Cross-cutting rules: the
-role guards in the router are convenience and the API authorises every call; secrets (a new API key, an
-initial password) live in component state only and never in a URL, storage or query cache; attacker-controlled
-text is rendered as text with control characters made visible; and the Audit page never searches by itself,
-because every search is itself recorded (`audit.read`).
-
-**Still a placeholder:** the Response page (see [roadmap.md](roadmap.md), Day 17).
-
-## 7. Deployment (local Docker)
-
-`docker-compose.yml` runs three services:
-
-| Service | Image | Notes |
+| Route | Page | Guard |
 |---|---|---|
-| `mongo` | `mongo:8` | Authentication enabled, named volume `mongo-data`, **no published port**, internal-only network. Holds all application data. |
-| `backend` | `backend/Dockerfile` (python slim, uv-resolved venv) | Non-root (UID 10001), read-only root filesystem, all capabilities dropped. Reachable only through the frontend proxy. |
-| `frontend` | `frontend/Dockerfile` (Node build, unprivileged nginx) | Non-root, port 8080 published on `127.0.0.1` only. Serves the SPA with `index.html` fallback and proxies `/api/` and `/health` to the backend. |
+| `/login` | Sign in | public |
+| `/dashboard` (default), `/alerts`, `/alerts/:alertId`, `/incidents`, `/incidents/:incidentId`, `/events`, `/rules`, `/response`, `/response/executions/:executionId`, `/response/playbooks/:playbookId`, `/ml` | Operational pages | `RequireAuth` |
+| `/sources` | Sources and API keys | `RequireAnalyst` (analyst or admin) |
+| `/audit`, `/admin` | Audit log; users and roles | `RequireAdmin` |
 
-The browser talks to a single origin (nginx), so no CORS round-trip is needed and the
-backend URL never appears in the public bundle. The nginx proxy disables buffering for the SSE route. Networks: `data` (internal; mongo and
-backend), `app` (internal; backend and frontend) and `public` (frontend only, the only network with a
-route out). The backend has no route to the internet (Day 18: it never calls out, GeoIP is offline). Start-up order is enforced with health checks
-(`mongo` → `backend` → `frontend`). Configuration comes from environment variables;
-`.env.example` documents them with placeholders. TLS termination and a hosted production
-deployment are out of scope for now; the backend's production mode (https-only CORS)
-is intended for that stage.
+Guards only shape the UI. The API authorises every request, and the 403 page is what a user without the role
+sees.
 
-## 8. Architecture decision records
+### 4.3 Authentication and API layer
+
+- The access token is held in module memory only (never `localStorage` or `sessionStorage`). A page reload
+  restores the session by calling `/auth/refresh` with the `HttpOnly` cookie. The `AuthProvider` renews the
+  token at 80% of its lifetime, retries transient failures with bounded back-off, and signs out (clearing the
+  query cache) only on a definite "session over".
+- `request()` in `api/http.ts` is the one place that attaches the bearer token, applies a timeout (10 seconds
+  default), parses problem documents into a typed `ApiError`, validates every response with a Zod schema,
+  and on a 401 attempts a single-flight refresh and replays the request once before signing out. The base URL
+  is `VITE_API_BASE_URL` (default `/api/v1`), so requests are same-origin in both Vite dev (proxy) and Docker
+  (nginx proxy).
+- TanStack Query defaults: 30-second stale time, at most two retries and only for retryable errors. Query keys
+  are built in one place and carry the data source so sample data can never be shown as live data.
+
+### 4.4 Real time and analytics
+
+`LiveUpdates` keeps one `fetch`-based SSE connection open while signed in (not `EventSource`, which cannot send
+an `Authorization` header). `invalidate` hints map to query-key groups (`dashboard`, `alerts`, `incidents`),
+and an empty hint after a reconnect refreshes everything. Lists and the dashboard also poll, as a floor under
+the stream. The dashboard (`features/dashboard`) calls `/dashboard/summary`, `/dashboard/timeseries` and
+`/dashboard/top` plus the alert and incident lists, and renders KPIs, an events area chart, alerts by severity
+and ranked source IPs and users with Recharts, each chart with a table view. There is no third-party analytics
+or tracking code in the frontend.
+
+## 5. Infrastructure
+
+### 5.1 Docker Compose services
+
+`docker-compose.yml` (project name `soc-lite`) defines three services.
+
+| Service | Image | Ports | Volumes | Networks | Health check | Depends on |
+|---|---|---|---|---|---|---|
+| `mongo` | `mongo:8` | none published | `mongo-data` at `/data/db`; init script `docker/mongo/create-app-user.js` mounted read-only | `data` | `mongosh` ping, every 10 s, 6 retries, 20 s start period | none |
+| `backend` | built from `backend/Dockerfile` (`soc-lite-backend:local`), uvicorn on 8000 as UID 10001 | none published | `ml-models` at `/var/lib/soc-lite/models` | `data`, `app` | stdlib HTTP probe of `/health`, every 10 s, 5 retries, 10 s start period (in the Dockerfile) | `mongo` healthy |
+| `frontend` | built from `frontend/Dockerfile` (`soc-lite-frontend:local`), nginx-unprivileged on 8080 | `127.0.0.1:${FRONTEND_PORT:-8080}` to 8080 | none | `app`, `public` | `wget` probe of `/`, every 10 s, 5 retries (in the Dockerfile) | `backend` healthy |
+
+All three have `restart: unless-stopped`, `no-new-privileges` and dropped capabilities. The backend and
+frontend run with a read-only root filesystem and a `/tmp` tmpfs. MongoDB keeps only the capabilities its
+entrypoint needs to drop privileges (`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`).
+
+Networks:
+
+| Network | Internal | Members | Purpose |
+|---|---|---|---|
+| `data` | yes (no route to the host or internet) | `mongo`, `backend` | database traffic |
+| `app` | yes | `backend`, `frontend` | the nginx to backend proxy |
+| `public` | no (the only network with a route out) | `frontend` | the published port |
+
+The backend therefore has no outbound route, matching its design (GeoIP is offline and detection never calls
+out), and the frontend cannot reach MongoDB.
+
+Volumes: `mongo-data` (database files) and `ml-models` (model artifacts; the image creates the directory
+owner-only, 0700). Both persist across `down`; `down -v` deletes them. MongoDB root and application
+credentials come from `.env`; the init script creates a `readWrite` user on one database only on the first
+start of an empty volume, and the backend receives only the application credentials.
+
+```mermaid
+flowchart TB
+    user(["Browser on the host"]) -->|"127.0.0.1 : FRONTEND_PORT to 8080<br/>network public"| fe
+
+    subgraph compose["Compose project soc-lite"]
+        fe["frontend<br/>nginx unprivileged :8080<br/>SPA and reverse proxy"]
+        be["backend<br/>FastAPI uvicorn :8000<br/>detection, correlation, ML loops"]
+        mongo[("mongo:8<br/>:27017")]
+        v1[["volume mongo-data"]]
+        v2[["volume ml-models"]]
+    end
+
+    fe -->|"network app: /api/ and /health"| be
+    be -->|"network data: app user, authSource"| mongo
+    mongo --- v1
+    be --- v2
+
+    mongo -. "healthy before start" .-> be
+    be -. "healthy before start" .-> fe
+```
+
+### 5.2 Frontend container and nginx
+
+The frontend image builds the SPA with Node 22 (`npm ci`, then `npm run build`, with `VITE_API_BASE_URL`
+defaulting to `/api/v1`) and serves it with nginx-unprivileged (`frontend/nginx/default.conf`):
+
+- `/assets/` is served as immutable, long-cached, and a missing asset is a real 404.
+- `/api/v1/stream` is proxied to `backend:8000` with buffering and caching off and a one-hour read timeout.
+- `/api/` is proxied to the backend with a 30-second read timeout; the backend's `Cache-Control` is replaced by
+  `no-store`.
+- `/health` is proxied to the backend. `/ready` is not proxied.
+- Everything else falls back to `index.html`, which is always revalidated.
+- Responses carry a strict Content-Security-Policy (everything `'self'`), `nosniff`, a referrer policy,
+  `X-Frame-Options: DENY` and a permissions policy. The proxy sets `X-Forwarded-For`, which is why the Compose
+  backend trusts private address ranges (`SOC_TRUSTED_PROXIES`).
+- The upstream name `backend` is resolved at request time through Docker's DNS, so nginx starts even if the
+  backend is down.
+
+The browser talks to one origin (nginx), so no cross-origin call is made in this deployment; the CORS
+allow-list still gates the cookie endpoints' origin check ([configuration.md](configuration.md)).
+
+### 5.3 Limits of the deployment
+
+Single backend process; in-memory rate limiter and locks; plain HTTP on loopback with no TLS or HSTS; no
+backups or replica set configured; image tags are not pinned by digest
+([day18-hardening-report.md](day18-hardening-report.md)). Production mode in the backend (https-only CORS,
+secure cookies, no interactive docs) is intended for a TLS-terminated deployment that this repository does not
+provide.
+
+## 6. Architecture decision records
 
 | ADR | Decision |
 |---|---|
 | [0001](adr/0001-modular-monolith.md) | Modular monolith with FastAPI |
-| [0002](adr/0002-in-process-event-bus.md) | In-process async event bus behind an interface |
+| [0002](adr/0002-in-process-event-bus.md) | In-process async event bus behind an interface (accepted, not implemented) |
 | [0003](adr/0003-simulated-response-only.md) | Automated response is simulated only |
 | [0004](adr/0004-jwt-with-rotating-refresh-tokens.md) | Short-lived JWT + rotating opaque refresh tokens |
 | [0005](adr/0005-mongodb-document-store.md) | MongoDB with PyMongo's async API |
@@ -274,5 +554,11 @@ is intended for that stage.
 | [0009](adr/0009-day6-detection-engine.md) | Day 6 detection engine |
 | [0010](adr/0010-day7-alert-and-incident-management.md) | Day 7 alert and incident management |
 | [0011](adr/0011-refresh-token-implementation.md) | Refresh token implementation |
-| [0012](adr/0012-realtime-sse-invalidation.md) | Realtime via SSE invalidation (supersedes the WebSocket design) |
+| [0012](adr/0012-realtime-sse-invalidation.md) | Realtime via polling plus SSE invalidation |
 | [0013](adr/0013-long-horizon-authentication-rules.md) | Long-horizon authentication rules |
+| [0014](adr/0014-linux-collector.md) | Linux authentication log collector |
+| [0015](adr/0015-nginx-collector.md) | Nginx access and error log collection |
+| [0016](adr/0016-operator-visibility.md) | Operator visibility: audit read API, event filters, operator UI, secret handling |
+| [0017](adr/0017-geoip-and-suspicious-login.md) | GeoIP enrichment and suspicious-login rules |
+| [0018](adr/0018-incident-auto-grouping.md) | Incident auto-grouping |
+| [0019](adr/0019-simulated-response-playbooks.md) | Simulated incident response playbooks |
