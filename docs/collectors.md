@@ -44,7 +44,7 @@ turns each interesting line into one event and delivers events to that endpoint.
 | Delivery engine: tailing, rotation, crash-safe checkpoints, retry with backoff, 207 handling, idempotent fingerprints | IMPLEMENTED | `tailer.py`, `state.py`, `pipeline.py`, `sender.py`; unit, process, contract and lab tests |
 | CLI `check-config`, `run`, `status`; status file; exit codes | IMPLEMENTED | `cli.py`, `runner.py`, `health.py`; section 12 |
 | Rotation recovery when the collector was down across **two** rotations, or logrotate compressed the file | PARTIALLY IMPLEMENTED | Detected and reported as `rotation_gap`; the data in a compressed or deleted file is lost, and readable intermediate rotated files are also skipped (section 5) |
-| systemd service | PARTIALLY IMPLEMENTED | An example unit is in `collector/README.md`. It has **never been run**: the lab has no systemd |
+| systemd service | PARTIALLY IMPLEMENTED | An example unit is in `collector/README.md`; validated on Day 29 in an Ubuntu 24.04 container running systemd as PID 1 (start, restart on failure, halt on exit 5, clean stop). Not validated on a VM, Rocky/SELinux or journald-only hosts |
 | Docker image / Compose service for the collector | PLANNED-UNSUPPORTED | None exists. `collector/lab/images` are disposable lab targets, not a product image |
 | journald | PLANNED-UNSUPPORTED | Explicitly not read: files only (README, ADR-0014: needs `journalctl` or a binding) |
 | Syslog network receiver (UDP/TCP 514) | PLANNED-UNSUPPORTED | Nothing listens. The source kind `syslog_forwarder` is a label only |
@@ -714,8 +714,27 @@ Checklist (from `collector/README.md`, consistent with the code):
 6. `check-config --check-sources`, then `run`. Alert on `soc-collector status` exit codes 1, 5, 6 and 3.
 7. A supervisor's stop timeout must exceed `server.timeout_seconds` plus a few seconds.
 
-Example systemd unit from `collector/README.md`. **It has never been run** (the lab has no systemd): treat
-it as a starting point to verify.
+Install (as validated on Day 29 in an Ubuntu 24.04 container; adapt paths and groups to your distribution):
+
+```bash
+# build the wheel once on a workstation:  (cd collector && uv build --wheel --out-dir dist)
+python3 -m venv /opt/soc-collector
+/opt/soc-collector/bin/pip install soc_collector-0.1.0-py3-none-any.whl
+ln -s /opt/soc-collector/bin/soc-collector /usr/local/bin/soc-collector
+useradd --system --no-create-home --shell /usr/sbin/nologin soc-collector
+usermod -aG adm soc-collector            # Debian/Ubuntu log access; RHEL: use an ACL, see setup.md
+install -d -m 0700 -o soc-collector -g soc-collector /var/lib/soc-collector
+install -d -m 0750 -o root -g soc-collector /etc/soc-collector   # config.toml and api.key (mode 0640)
+# write the unit below to /etc/systemd/system/soc-collector.service, then:
+systemctl daemon-reload && systemctl enable --now soc-collector
+```
+
+Example systemd unit from `collector/README.md`. **Validated on Day 29 in a real systemd (PID 1) inside an Ubuntu 24.04 container**
+(`collector/lab/systemd/validate.sh`, 24 checks): the service starts and is enabled, runs as the unprivileged
+user, delivers sudo/PAM events and synthetic sshd lines to SOC-Lite, restarts after `SIGKILL`, is **not**
+restarted after exit 5, and stops cleanly within the stop timeout. Not covered: a full VM boot, SELinux or Rocky
+Linux (the unit was not run there), journald-only hosts without a text auth log, and real sshd traffic (the
+sshd lines were written with `logger`).
 
 ```ini
 [Unit]

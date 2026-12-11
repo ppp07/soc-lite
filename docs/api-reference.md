@@ -137,7 +137,7 @@ and any model upload/training endpoint do **not** exist (the planned ones are tr
   `/api/v1/health` is a second copy of the liveness probe.
 - JSON in and out, `snake_case` field names, IDs are 24-character lowercase hex strings,
   timestamps are ISO-8601 UTC (`2026-12-01T10:15:00Z`).
-- **OpenAPI and docs are development conveniences.** `create_app()` sets
+- **OpenAPI and docs are development conveniences.** Through the Compose nginx, `/docs` and `/openapi.json` return the SPA `index.html` (200, `text/html`), not Swagger; use the backend port in development. `create_app()` sets
   `docs_url="/docs"` and `openapi_url="/openapi.json"` whenever `SOC_ENVIRONMENT` is not
   `production` (so `development` and `test`), and sets both to `None` in production. ReDoc is
   always off. Swagger UI also registers `/docs/oauth2-redirect`. In production these three
@@ -422,7 +422,7 @@ Liveness. Response `200` (`HealthResponse`):
 
 ### GET /ready
 
-Readiness. Runs the registered checks (`mongodb` when `SOC_MONGODB_URI` is set; the first
+Readiness. **Not reachable through the Compose nginx entry point** (only `/health` and `/api/v1/*` are proxied; `/ready` returns 404 there, verified Day 29): call the backend directly. Runs the registered checks (`mongodb` when `SOC_MONGODB_URI` is set; the first
 successful check also creates indexes). Check errors are logged, never returned.
 
 - `200` `{"status": "ready", "checks": {"mongodb": "ok"}}`. With no database configured `checks`

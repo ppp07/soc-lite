@@ -168,8 +168,8 @@ Summary of who may do what (the complete table for the alert and incident workfl
   `scheme://host[:port]` without path or credentials, and in production every origin must be `https`. Credentials are
   allowed (safe because origins are never wildcards). Methods: `GET, POST, PUT, PATCH, DELETE, OPTIONS`; request
   headers: `Authorization, Content-Type, X-Requested-With, X-Request-ID`; `X-Request-ID` is exposed; preflight cache
-  `SOC_CORS_MAX_AGE_SECONDS` (default 600). With the shipped nginx the browser is same-origin, so CORS is not
-  exercised; the same list is the `Origin` allow-list of the cookie endpoints, so it must contain the origin the
+  `SOC_CORS_MAX_AGE_SECONDS` (default 600). With the shipped nginx the browser is same-origin, so CORS headers are not
+  exercised; the Compose default now lists the nginx origin on `FRONTEND_PORT` (Day 29), and an unlisted origin is rejected on the cookie endpoints with 400/403 (verified); the same list is the `Origin` allow-list of the cookie endpoints, so it must contain the origin the
   browser actually uses (see [configuration.md](configuration.md)).
 - **Security headers** (nginx, `frontend/nginx/security-headers.conf`, included in every location):
 

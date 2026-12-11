@@ -52,8 +52,27 @@ request, at most `server.timeout_seconds`. See `docs/adr/0014-linux-collector.md
 6. `soc-collector check-config --config config.toml --check-sources`, then `run`. Alert on
    `soc-collector status` exit codes (1 degraded, 5 halted, 3 no status).
 
-Example systemd unit. **This has not been run:** the lab has no systemd, so it is a starting point
-to verify, not a tested artefact.
+Install (as validated on Day 29 in an Ubuntu 24.04 container; adapt paths and groups to your distribution):
+
+```bash
+# build the wheel once on a workstation:  (cd collector && uv build --wheel --out-dir dist)
+python3 -m venv /opt/soc-collector
+/opt/soc-collector/bin/pip install soc_collector-0.1.0-py3-none-any.whl
+ln -s /opt/soc-collector/bin/soc-collector /usr/local/bin/soc-collector
+useradd --system --no-create-home --shell /usr/sbin/nologin soc-collector
+usermod -aG adm soc-collector            # Debian/Ubuntu log access; RHEL: use an ACL, see setup.md
+install -d -m 0700 -o soc-collector -g soc-collector /var/lib/soc-collector
+install -d -m 0750 -o root -g soc-collector /etc/soc-collector   # config.toml and api.key (mode 0640)
+# write the unit below to /etc/systemd/system/soc-collector.service, then:
+systemctl daemon-reload && systemctl enable --now soc-collector
+```
+
+Example systemd unit. **Validated on Day 29 in a real systemd (PID 1) inside an Ubuntu 24.04 container**
+(`collector/lab/systemd/validate.sh`, 24 checks): the service starts and is enabled, runs as the unprivileged
+user, delivers sudo/PAM events and synthetic sshd lines to SOC-Lite, restarts after `SIGKILL`, is **not**
+restarted after exit 5, and stops cleanly within the stop timeout. Not covered: a full VM boot, SELinux or Rocky
+Linux (the unit was not run there), journald-only hosts without a text auth log, and real sshd traffic (the
+sshd lines were written with `logger`).
 
 ```ini
 [Unit]
