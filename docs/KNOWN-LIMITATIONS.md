@@ -33,7 +33,7 @@ block a production deployment; that is stated where it applies.
 ## 1. Incident correlation merges accounts that share an IP
 
 - **What.** Incidents group alerts by shared source IP and shared account handle
-  ([ADR-0018](adr/0018-incident-correlation.md)). Two unrelated users behind one NAT or office address can
+  ([ADR-0018](adr/0018-incident-auto-grouping.md)). Two unrelated users behind one NAT or office address can
   appear in one incident (attack scenario V2).
 - **Impact.** An analyst may see a bystander inside an incident. Grouping is advisory and the UI says so.
 - **Status.** Confirmed (attack scenario V2 in the APORIA simulation; correlation code).
