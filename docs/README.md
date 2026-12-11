@@ -2,11 +2,23 @@
 
 | Document | Contents |
 |---|---|
-| [architecture.md](architecture.md) | System context, containers, event pipeline, modules, diagrams |
+| [architecture.md](architecture.md) | System overview, backend and frontend architecture, data-flow and infrastructure diagrams, APORIA as an external source, ADR index |
+| [setup.md](setup.md) | Prerequisites, local development from source, Docker Compose setup, first administrator and ingestion source, troubleshooting |
+| [configuration.md](configuration.md) | Reference of every backend, Compose, collector and frontend setting, with production-versus-development behaviour |
+| [api-reference.md](api-reference.md) | Canonical endpoint reference: routes, roles, request fields, limits, status codes |
+| [collectors.md](collectors.md) | The components that read logs and send events to SOC-Lite |
+| [detection-rules.md](detection-rules.md) | Detection engine and rule reference |
+| [alerts-and-incidents.md](alerts-and-incidents.md) | How detections become alerts, the analyst workflow, and incident grouping |
+| [documentation-audit.md](documentation-audit.md) | Day 28 audit: coverage matrix, defects found in older documents, checks run, remaining gaps |
+| [aporia-integration.md](aporia-integration.md) | SOC-Lite's side of the APORIA e-commerce integration |
 | [database-schema.md](database-schema.md) | MongoDB collections, fields, indexes, ER diagram |
-| [api.md](api.md) | REST API design and conventions, including the Server-Sent Events stream |
+| [api.md](api.md) | REST API design and conventions, including the Server-Sent Events stream (the endpoint catalogue is [api-reference.md](api-reference.md)) |
 | [ml-anomaly-detection.md](ml-anomaly-detection.md) | Isolation Forest design, data provenance, evaluation protocol, limitations |
 | [security.md](security.md) | Security architecture, audit logging, threat model, security testing |
+| [integrations.md](integrations.md) | External log sources: the source registry, API keys, what has and has not been tested |
+| [geoip-and-suspicious-login.md](geoip-and-suspicious-login.md) | Operator guide to offline GeoIP and the suspicious-login rules |
+| [ecommerce-detection-coverage.md](ecommerce-detection-coverage.md) | What SOC-Lite does with each event the APORIA storefront sends, and the detections added for it |
+| [ecommerce-e2e-validation.md](ecommerce-e2e-validation.md) | Record of a run of the real APORIA storefront against SOC-Lite |
 | [day11-reliability.md](day11-reliability.md) | Day 11 reliability work: version-based alert merging, failure visibility, ML startup, limitations, test coverage |
 | [day12-collector-lab.md](day12-collector-lab.md) | Day 12 Linux authentication collector: lab results and known gaps |
 | [day13-nginx-lab.md](day13-nginx-lab.md) | Day 13 Nginx collector: lab results, deployment requirements (permissions, capabilities), threshold evidence, limitations |
@@ -19,8 +31,8 @@
 | [simulation.md](simulation.md) | Synthetic datasets and planned attack scenarios (status banner inside) |
 | [frontend.md](frontend.md) | Frontend architecture, design system, pages and current limitations |
 | [development.md](development.md) | Developer guide: workflow, commits, standards, testing |
-| [roadmap.md](roadmap.md) | Milestone status (Days 1–13 built) and the Days 12–30 plan |
+| [roadmap.md](roadmap.md) | Milestone status (Days 1–13 reconciled, Days 14–27 summarised) and the plan |
 | [adr/](adr/README.md) | Architecture decision records |
 
-Quick-start instructions are in the root README and the developer guide; a full deployment guide
-is planned (see the roadmap).
+Start with [setup.md](setup.md) to run the project and [configuration.md](configuration.md) for its
+settings; the developer guide covers workflow and standards.
