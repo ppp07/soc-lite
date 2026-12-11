@@ -79,7 +79,7 @@ ack: the lines are re-read and re-sent with the same fingerprints; the server re
 duplicates. At-least-once delivery, effectively-once storage.
 
 **Known limits (documented, not hidden):** deduplication is per API key, so rotating the key
-resets it; losing `state_dir` mints a new `host_id` and a `--from-start` rerun then
+resets it; losing `state_dir` mints a new `host_id` and a `options.from_start` rerun then
 re-ingests; a file rewritten in place and regrown past the anchor between two polls with
 identical head and anchor bytes is indistinguishable from the original (practically
 unreachable for append-only logs).
@@ -103,7 +103,7 @@ The backend requires timezone-aware timestamps and rejects ones more than 5 minu
   2. A line older than 366 days before the reference, or a date that exists in no recent year
      (29 February last seen 2024), fails as `year_unresolvable`.
   3. The reference is `now` for a live tail but must be the **file's modification time** when
-     reading content that already existed (`--from-start`, rotated files); otherwise a December
+     reading content that already existed (`options.from_start`, rotated files); otherwise a December
      2025 file read in 2027 would be silently assigned 2026. The parser takes `reference=` for
      this; the Stage 4 tailer must supply it.
 - **DST**: for the ambiguous hour (clocks back) the earlier instant is used and the record is
@@ -143,10 +143,10 @@ The backend requires timezone-aware timestamps and rejects ones more than 5 minu
 
 ## Consequences
 
-- No backend or schema change in Day 12; `source_app` values (`sshd`, `sudo`, `su`, `login`,
+- No backend or schema change in Day 12; `source_app` values (`sshd`, `sudo`, `su`,
   `pam`) are fixed by parsers and suit a source `allowed_apps` list.
 - The collector depends on a persistent `state_dir`; its loss is safe by default (start at EOF)
-  but can duplicate under `--from-start`.
+  but can duplicate under `options.from_start`.
 - Day 13 reuses the tailer, checkpoint and sender for Nginx logs.
 
 ## Stage 2 refinements (parsers)
@@ -244,7 +244,7 @@ of the checkpoint (bounded: `MAX_IN_FLIGHT` uncommitted lines, then reading paus
   being written is never split. Exception: when draining a rotated file nothing more will ever be
   written, so the trailing fragment is delivered.
 - First run: the start position is the end of the file, moved back to the last newline so a line
-  being written is read whole; `--from-start` reads from 0. A file that appears *after* the
+  being written is read whole; `options.from_start` reads from 0. A file that appears *after* the
   collector started is entirely new and is read from 0. A checkpoint always wins over both.
 - `reference` for legacy timestamps = `min(file mtime, now)`, so an old entry read late gets the
   year it was written in (a December line read in March is not moved to the wrong December).
@@ -320,7 +320,7 @@ one. `flock` on `state_dir/lock` refuses a second instance.
 6. Only the final path component is checked for symlinks (parent directories are
    administrator-controlled; `/var/log` is a symlink on some systems).
 7. A lost or corrupt checkpoint falls back to the first-run policy: a gap (default) or duplicates
-   (`--from-start`, deduplicated by the backend).
+   (`options.from_start`, deduplicated by the backend).
 8. Rotating the API key resets deduplication; losing `state_dir` mints a new `host_id`.
 
 ## Stage 5: HTTP sender, retries, metrics

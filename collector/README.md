@@ -43,7 +43,7 @@ request, at most `server.timeout_seconds`. See `docs/adr/0014-linux-collector.md
    it does with `create`).
 2. **State directory** on a local filesystem (the lock is `flock`), mode 0700, owned by that user.
 3. **API key** in a 0600 file owned by that user, passed with `SOC_COLLECTOR_API_KEY_FILE`. Create
-   the key in SOC-Lite for a source whose allowed apps include `sshd`, `sudo` and the PAM apps.
+   the key in SOC-Lite for a source whose allowed apps include every application the collector sends (`sshd`, `sudo`, `su`, `pam` and `nginx`; `check-config` prints the exact list for your configuration).
 4. **TLS.** Use an `https://` URL. For a private CA, point the process at the CA bundle with the
    standard `SSL_CERT_FILE`. The collector verifies the chain and name, never falls back to HTTP,
    and treats a TLS failure as a permanent halt (exit 5).
