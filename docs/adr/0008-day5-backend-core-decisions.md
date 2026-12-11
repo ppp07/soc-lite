@@ -61,7 +61,7 @@ concrete choice to ship a safe first version.
   issued before then are rejected (same-second tokens included). Other tokens stay valid until
   `exp`.
 - Known, deliberately deferred items and their mitigations are tabulated in
-  [security.md](../security.md#known-limitations-and-mitigations-day-5).
+  [security.md](../security.md#known-limitations-and-mitigations).
 - A lost `SOC_JWT_SECRET` or a rotation invalidates all access tokens (acceptable at 15 minutes).
 
 ## Alternatives considered
