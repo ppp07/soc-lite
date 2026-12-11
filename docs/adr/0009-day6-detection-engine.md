@@ -65,7 +65,7 @@ collection and an event bus.
 - A scan loads at most `SOC_DETECTION_MAX_EVENTS_PER_SCAN` events (newest first) and reports
   truncation; a flood larger than that can hide older activity inside the lookback.
 - The merged alert `count` is approximate for very long attacks (max of per-run counts).
-- Event-time evaluation means events that arrive later than the lookback are not detected.
+- Event-time evaluation means events that arrive later than the lookback are not detected. *(Partly superseded: a later late-arrival path also evaluates events stored within `SOC_DETECTION_LATE_INGEST_WINDOW_SECONDS` whose event time is up to `SOC_DETECTION_LATE_MAX_AGE_SECONDS` old, for the standard-profile rules; see [detection-rules.md](../detection-rules.md).)*
 - A rule that needs complete history (`auth.unusual_source_ip`, whose baseline is the oldest
   data in the scan) is **skipped** when its scan is truncated, instead of raising false
   "new IP" alerts; the run reports `rules_skipped_incomplete_history`.

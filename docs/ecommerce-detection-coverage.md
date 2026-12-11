@@ -37,11 +37,11 @@ and are tuned from the Rules page like the others. Thresholds are *matching even
 addresses, the window, *why this severity* (the tier reached) and a description ending in an advisory next step.
 **MITRE.** None of the seven is mapped, each with a recorded reason (refused or heuristic behaviour does not select an
 ATT&CK technique); this follows the existing convention for `access.repeated_denied`.
-**Duplicates.** Alerts are keyed by (rule, entity, window bucket): re-running detection, re-delivered events
+**Duplicates.** Alerts are keyed by (rule, entity, epoch-aligned bucket of the window), and a detection whose time range overlaps or abuts an existing alert for the same rule and entity is merged into it: re-running detection, re-delivered events
 (dedupe by fingerprint at ingestion) and late events merge into the same alert; the count grows instead of a second
 alert appearing.
-**Incidents.** Unchanged correlation: alerts of medium severity or above that share an account or address within an
-hour group into an incident (a single high alert opens one alone). Low alerts never open an incident by themselves.
+**Incidents.** Unchanged correlation (only applies when auto-grouping is enabled, `SOC_INCIDENT_CORRELATION_ENABLED`, off by default in code): alerts of medium severity or above that share an account handle or a usable address within an
+hour group into an incident when at least 2 related qualifying alerts exist; a single alert of high severity or above opens one alone. Low alerts never open an incident by themselves.
 
 ## 3. Event-to-detection coverage matrix
 
@@ -138,7 +138,7 @@ integration test. Details, evidence and reproduction steps: `docs/ecommerce-e2e-
 - `metadata` is not exposed to rules beyond `username`, `status_code`, `method`, `path`, `user_agent` and (new) `reason`.
   Rules that need `audit_action`, `entity`, order value or `signals` would require widening normalization the same
   way `reason` was added. That is why staff inventory or admin-change abuse (`admin_action`) is not detected.
-- Thresholds are per rule and global, not per customer segment. Windows are fixed epoch buckets, as for every rule.
+- Thresholds are per rule and global, not per customer segment. Detection windows are sliding (a burst is a run of events each within the window of the previous one); only the alert deduplication fingerprint uses a fixed, epoch-aligned bucket of the window, and overlapping ranges are merged regardless of bucket. This is the same for every rule (see [detection-rules.md](detection-rules.md)).
 - The rules trust the sender's `action` names and handles; a source key is bound to a source and `allowed_apps`, but a
   compromised APORIA could send false events or suppress real ones. Handles are keyed hashes: SOC-Lite cannot resolve
   them (by design); the APORIA team can.

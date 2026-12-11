@@ -1,20 +1,24 @@
 # MITRE ATT&CK Mapping
 
-> Status: **Partly implemented (Day 6; web rules added Day 13)** in `backend/app/modules/detection/mitre.py`
-> (ATT&CK Enterprise **v20.1**, IDs checked against attack.mitre.org). The rules and
-> mappings in the "Implemented" table below are live; the "Planned" table is the longer-term design.
+> Status: **Partly implemented (Day 6; web rules added Day 13; e-commerce rules Day 24)** in
+> `backend/app/modules/detection/mitre.py` (ATT&CK Enterprise **v20.1**, IDs checked against
+> attack.mitre.org). The rules and mappings in the "Implemented" table below are live; the "Planned" table
+> is the longer-term design. Per-rule detection logic is in [detection-rules.md](detection-rules.md).
 
 ## How mapping works
 
 - Each detection rule declares one or more ATT&CK entries:
-  `{tactic_id, tactic, technique_id, technique, subtechnique_id?}`.
+  `{tactic_id, tactic, technique_id, technique, explanation}` (a sub-technique is just a `technique_id` of the form `T####.###`; there is no separate field).
 - Mappings are copied onto each alert at creation time, so historical alerts keep the
   mapping that was valid when they fired.
-- Incidents aggregate the techniques of their alerts.
-- The dashboard shows a tactic × technique heatmap, and alerts can be filtered by
-  technique ID.
-- A unit test validates that every rule has at least one mapping (or is explicitly
-  marked `unmapped` with a reason) and that IDs match the expected format
+- Alerts can be filtered by technique ID (`GET /alerts?technique_id=T1110`, matched on
+  `mitre.technique_id`) and the rule list (`GET /rules`) returns each rule's mapping, or
+  `mitre_unmapped_reason`.
+- **Not implemented (design intent only):** aggregating techniques onto incidents and a tactic x
+  technique heatmap on the dashboard. No backend or frontend code does either today.
+- A unit test (`test_every_rule_is_mapped_or_explicitly_unmapped`) validates that every registered rule is
+  either mapped or listed in `UNMAPPED` with a reason (and `ml.anomaly`, raised by the ML scorer rather
+  than an engine rule, is listed as unmapped), and the mapping model validates ID formats
   (`TA####`, `T####`, `T####.###`).
 
 See [ADR-0007](adr/0007-mitre-attack-mapping.md).
@@ -38,6 +42,8 @@ See [ADR-0007](adr/0007-mitre-attack-mapping.md).
 | `web.suspicious_requests` | Initial Access (TA0001); Reconnaissance (TA0043) | T1190 Exploit Public-Facing Application; T1595.002 Active Scanning: Vulnerability Scanning | Day 13. The log shows the attempt, not success. The scanner user agent is client-chosen |
 | `web.not_found_scan` | Reconnaissance (TA0043) | T1595.003 Active Scanning: Wordlist Scanning | Day 13. Many 404s across many distinct paths; can also be a broken crawler |
 | `web.server_errors` | unmapped | n/a | Day 13 (ships disabled). A 5xx burst is as often an outage as an attack |
+| `ecommerce.checkout_failure_burst`, `ecommerce.checkout_flagged`, `ecommerce.inventory_manipulation`, `ecommerce.order_transition_abuse`, `ecommerce.admin_access_abuse`, `ecommerce.resource_access_probing`, `ecommerce.auth_rate_limit_abuse` | unmapped | n/a | Day 24. Each has a recorded reason in `UNMAPPED` (refused or heuristic storefront behaviour does not select an ATT&CK technique; `auth_rate_limit_abuse` defers sign-in guessing to the `auth.*` rules, T1110) |
+| `ml.anomaly` (ML scorer, not an engine rule) | unmapped | n/a | A statistical outlier is not a technique |
 
 T1078 spans four tactics (Initial Access, Persistence, Privilege Escalation, Stealth); only
 Initial Access is attached because that is what the rules observe. Each mapping carries an
@@ -58,7 +64,7 @@ Initial Access is attached because that is what the rules observe. Each mapping 
 | `network.port_scan` | one source touching many destination ports in a short window | Discovery (TA0007) | T1046 Network Service Discovery |
 | `web.exploit_attempt` | superseded by `web.suspicious_requests` (Day 13, above); SQLi and other query-string signatures are not built (the rules do not see the query) | Initial Access (TA0001) | T1190 Exploit Public-Facing Application |
 | `exfil.volume_spike` | outbound bytes far above an entity's baseline | Exfiltration (TA0010) | T1048 Exfiltration Over Alternative Protocol |
-| `ml.anomaly` | IsolationForest anomaly score above threshold | depends on dominant features | mapped heuristically (e.g. auth-failure-driven → T1110), else `unmapped` |
+| `ml.anomaly` | IsolationForest anomaly score above threshold | n/a | **Decided: stays unmapped** (listed in `UNMAPPED`; see the Implemented table). Heuristic mapping from dominant features was considered and rejected as guesswork |
 
 Rule thresholds and mappings will be reviewed when each rule is implemented. Any change
 is recorded in that rule's PR.
