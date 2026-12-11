@@ -1,0 +1,214 @@
+# Known limitations (Day 29)
+
+This list is what a reviewer or operator should know before relying on SOC-Lite. Each entry says what it
+is, what it affects, whether it is **confirmed** (reproduced or read directly in the code) or **suspected**
+(plausible but not reproduced), whether it **blocks** a local demonstration or evaluation release, and what
+would improve it. Nothing here is a claim of production readiness: SOC-Lite has not been deployed to or
+validated in a production environment.
+
+Release-blocking means "blocks the Day 30 local demonstration/evaluation release". Several entries would
+block a production deployment; that is stated where it applies.
+
+| # | Limitation | Status | Blocks demo release? |
+|---|---|---|---|
+| 1 | Incident correlation merges accounts that share an IP | confirmed | no |
+| 2 | Per-IP authentication thresholds | confirmed | no |
+| 3 | Cross-account distributed attacks are not correlated | confirmed | no |
+| 4 | Correlation needs an account handle | confirmed | no |
+| 5 | Anonymous requests blocked by the proxy are invisible | confirmed | no |
+| 6 | Incidents carry no recommendations of their own | confirmed | no |
+| 7 | Detection is on demand in the code and every non-Compose run | confirmed | no |
+| 8 | MongoDB memory growth during the test suite | confirmed | no |
+| 9 | Collector platform coverage | confirmed | no |
+| 10 | GeoIP accuracy | confirmed | no |
+| 11 | Production-scale volume is untested | confirmed | no (blocks production) |
+| 12 | No verified production deployment | confirmed | no (blocks production) |
+| 13 | Email delivery needs configuration | confirmed | no |
+| 14 | Setup guide and diagram claims verified only in part | confirmed | no |
+| 15 | No resource limits in Compose; nginx exposes only `/health` and `/api/v1/*` | confirmed | no |
+| 16 | One collector unit test is timing-sensitive under CPU load | confirmed (flaky) | no |
+| 17 | Plain HTTP only; no TLS, backups or rollback automation | confirmed | no (blocks production) |
+| 18 | APORIA journey suites depend on a fresh stack and on run order | confirmed | no |
+
+## 1. Incident correlation merges accounts that share an IP
+
+- **What.** Incidents group alerts by shared source IP and shared account handle
+  ([ADR-0018](adr/0018-incident-correlation.md)). Two unrelated users behind one NAT or office address can
+  appear in one incident (attack scenario V2).
+- **Impact.** An analyst may see a bystander inside an incident. Grouping is advisory and the UI says so.
+- **Status.** Confirmed (attack scenario V2 in the APORIA simulation; correlation code).
+- **Improvement.** Weight account evidence above address evidence, or let an analyst split an incident.
+
+## 2. Per-IP authentication thresholds
+
+- **What.** The authentication rules count failures per source IP (and some per account). An attacker who
+  spreads attempts over many addresses stays under each threshold (scenario L1).
+- **Impact.** Slow or distributed guessing is missed unless the optional long-horizon rules are enabled
+  (`auth.slow_brute_force`, `auth.password_spray`, `auth.distributed_brute_force` are off by default).
+- **Status.** Confirmed. Thresholds were deliberately not changed on Day 29.
+- **Improvement.** Per-account thresholds across addresses; enable and tune the long-horizon rules.
+
+## 3. Cross-account distributed attacks are not correlated
+
+- **What.** There is no rule or correlation step that joins several accounts attacked from several addresses
+  into one incident.
+- **Impact.** Such a campaign shows as separate alerts.
+- **Status.** Confirmed (design limit recorded in ADR-0018 and the Day 25 report).
+- **Improvement.** A campaign-level correlation stage; out of scope for the release.
+
+## 4. Correlation needs an account handle
+
+- **What.** Alerts join an incident only through a shared IP plus an account handle. Events without a
+  handle (for example anonymous web requests, or a source that omits it) cannot be tied to an account.
+- **Impact.** Account-less activity is alerted but not grouped by account.
+- **Status.** Confirmed.
+- **Improvement.** Optional identifiers such as session or device pseudonyms in the ingest contract.
+
+## 5. Anonymous requests blocked by the proxy are invisible
+
+- **What.** Requests that a reverse proxy or the host rejects before the application sees them (scenario
+  V3: anonymous scanning of the admin console) produce no application event. Only the collector reading the
+  proxy's access log can see them.
+- **Impact.** Application-side detection alone misses them.
+- **Status.** Confirmed.
+- **Improvement.** Run the nginx collector on the proxy and use the web rules.
+
+## 6. Incidents carry no recommendations of their own
+
+- **What.** Advice lives in each alert's description. The incident detail has no recommended-steps text.
+- **Impact.** Analysts read the alerts, not the incident, for next steps.
+- **Status.** Confirmed (the Day 26 lifecycle suite records this as a partial).
+- **Improvement.** Aggregate alert recommendations into the incident view.
+
+## 7. Detection is on demand in the code and every non-Compose run
+
+- **What.** The code defaults are `SOC_DETECTION_INTERVAL_SECONDS=0` and
+  `SOC_INCIDENT_CORRELATION_ENABLED=false`. `docker-compose.yml` and `.env.example` set 60 seconds and
+  `true`. Running the backend natively without those variables never raises alerts until
+  `python -m app.cli detect` is run.
+- **Impact.** An operator who starts the API outside Compose and sees no alerts may think detection is
+  broken. The defaults are now pinned by `backend/tests/unit/test_deployment_defaults.py`.
+- **Status.** Confirmed (code, Compose and runtime checked on Day 29).
+- **Improvement.** None needed for the demo; consider logging a start-up notice when the interval is 0.
+
+## 8. MongoDB memory behaviour
+
+- **What.** The running stack is small: on the Day 29 lab MongoDB used about 130-140 MB at rest, the backend
+  about 20-50 MB, nginx under 10 MB. The only memory problem reproduced is in the **test suite**. The
+  integration tests create a database per test (`soclite_test_<hex>`) with all collections and indexes, and
+  drop it afterwards. Measured on a capped and an uncapped `mongo:8` container running one 134-test chunk:
+  MongoDB's resident memory grew from about 110 MB to about 900-950 MB (roughly 6 MB per test), active data
+  handles from 21 to about 13 700, while the WiredTiger cache stayed at 20-30 MB. After the run the handles
+  were released within about 2 minutes (to 22), but resident memory fell only slowly (about 700 MB after 2.5
+  minutes). Capping `--wiredTigerCacheSizeGB` therefore does not bound this memory.
+  Running all roughly 800 integration tests against one MongoDB therefore needs about 5 GB, more than the
+  4 GB Docker VM of the development machine, which is why one MongoDB for the whole suite was OOM-killed
+  earlier.
+- **Impact.** Developers running the full integration suite on a small Docker VM. No effect on the Compose
+  stack: it uses one database and was stable across restarts.
+- **Status.** Confirmed for the test suite (measured); the Compose stack under production load is not
+  measured.
+- **Mitigation (no code change made).** Run the integration tests in chunks of about six files and restart
+  the throwaway MongoDB between chunks (the recipe in `docs/development.md`), or give the Docker VM at least
+  6 GB. For the Compose stack set a container memory limit only after measuring your own volume.
+- **Improvement.** Reuse one database per test session and clear collections between tests (a test
+  infrastructure change that was judged too risky to make during stabilisation).
+- **Blocks release?** No.
+
+## 9. Collector platform coverage
+
+- **What.** The collector reads text log files (sshd, sudo, su, PAM; nginx access and error). The systemd unit
+  was validated on Day 29 in an Ubuntu 24.04 container running systemd as PID 1, not on a booted VM. Not
+  validated: Rocky Linux with SELinux enforcing, hosts that log only to the journal (no `/var/log/auth.log`),
+  real sshd traffic (synthetic sshd lines written with `logger` were used), Windows and macOS (not
+  supported).
+- **Impact.** Operators on other platforms must verify the unit and log access themselves.
+- **Status.** Confirmed.
+- **Improvement.** A VM-based test matrix; a journald reader.
+
+## 10. GeoIP accuracy
+
+- **What.** The geographic rules (`auth.new_country_login`, `auth.impossible_travel`, off by default) use an
+  operator-supplied offline database. Accuracy is that of the database and is coarse for mobile networks, VPNs and
+  carrier NAT.
+- **Impact.** False positives and negatives for the two geo rules.
+- **Status.** Confirmed (documented in `docs/geoip-and-suspicious-login.md`).
+- **Improvement.** Keep them disabled unless a current database is installed; tune the accuracy radius.
+
+## 11. Production-scale volume is untested
+
+- **What.** The benchmarks and labs use thousands of events, not millions. Rate limiters and the event bus
+  are in-process and single-worker.
+- **Impact.** Capacity, retention cost and index behaviour at scale are unknown.
+- **Status.** Confirmed (no large-volume run exists).
+- **Improvement.** A load test and a retention plan before any production use.
+
+## 12. No verified production deployment
+
+- **What.** Everything was verified on a developer machine with Docker Compose bound to `127.0.0.1`.
+- **Impact.** No claim is made for HTTPS, a public network, a managed MongoDB, hosting or availability.
+- **Status.** Confirmed.
+- **Improvement.** A staged deployment with its own validation; see [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md).
+
+## 13. Email delivery needs configuration
+
+- **What.** Alert and incident notification e-mail needs an SMTP configuration. Without it the notification
+  path is inactive (APORIA's lab uses an outbox instead of sending).
+- **Impact.** No notification e-mail until configured; the Day 29 runs did not send real e-mail.
+- **Status.** Confirmed (not exercised with a real mail server).
+- **Improvement.** Document and test one reference SMTP setup.
+
+## 14. Setup guide and diagram claims verified only in part
+
+- **What.** The Day 29 verification confirmed the endpoint count (67 operations, matching the API reference),
+  the 62 settings, the 22 rules with their default state and thresholds, the JSON examples against the
+  OpenAPI schema, the Compose variables, and local links. Mermaid diagrams were checked for structure
+  only: **syntax-checked, not visually verified** (no renderer could be installed). The setup guide was
+  followed through its Compose path in an isolated stack, not on a clean machine.
+  `docs/adr/0014-linux-collector.md` still states that the systemd unit is untested; it is a historical
+  record and `docs/collectors.md` carries the current status.
+- **Impact.** A diagram or a platform-specific step may be wrong.
+- **Status.** Confirmed.
+- **Improvement.** Render the diagrams in CI; follow the guide on a clean VM.
+
+## 15. No resource limits in Compose; limited routes through nginx
+
+- **What.** `docker-compose.yml` sets no memory or CPU limits. Through nginx only `/health` and `/api/v1/*`
+  reach the backend: `/api/v1/ready` returns 404 and `/docs` and `/openapi.json` return the single-page app,
+  not Swagger.
+- **Impact.** One container can use all of the Docker VM's memory; readiness and OpenAPI are reachable only on
+  the backend itself.
+- **Status.** Confirmed.
+- **Improvement.** Add limits after measurement; proxy `/ready` internally if an external probe needs it.
+
+## 16. One collector unit test is timing-sensitive under CPU load
+
+- **What.** `collector/tests/unit/test_cli_run.py::test_a_stop_signal_shuts_down_cleanly_and_restores_the_process`
+  (one of its three signal variants) failed in 2 of 6 full-suite runs and passed in the other 4 and in 5 of 5 isolated
+  runs. Its helper polls with timeouts. The failing runs took about 49 s against about 19-20 s for the
+  passing ones, which points to slow runs (CPU contention) but was not proven.
+- **Impact.** Occasional red CI on slow runners. Not a product defect that was observed in the real systemd
+  validation, where stop completed well within the timeout.
+- **Status.** Confirmed as intermittent; the root cause (timeout under load) is **suspected**, not proven.
+- **Improvement.** Capture the failure detail on the next occurrence and widen or synchronise the wait
+  rather than loosening the assertion.
+
+## 17. Plain HTTP only; no TLS, backups or rollback automation
+
+- **What.** The Compose stack serves HTTP on loopback. Production mode requires HTTPS origins and `Secure`
+  cookies but nothing in the repository provisions certificates. There is no backup script and no automated
+  rollback.
+- **Impact.** Any real deployment must add TLS termination, backups and an upgrade/rollback procedure.
+- **Status.** Confirmed.
+
+## 18. APORIA journey suites depend on a fresh stack and on run order
+
+- **What.** `pnpm test:incidents` and the final demo assume a fresh SOC-Lite stack. On Day 29 scenario W of
+  the lifecycle suite failed one UI check when it ran on a stack that already held attack-simulation data, and
+  passed 18 of 18 on a fresh stack. `pnpm test:attack` on a fresh stack ran the analyst-UI spec before the
+  simulation had created data and failed once; re-running that spec alone passed. `pnpm test:soc` fails when
+  an app server bound to a lab is already on port 3100 (it needs Playwright's own server). These suites also
+  overwrite committed evidence images, which must be restored with `git checkout -- docs`.
+- **Impact.** Misleading failures if the instructions are not followed.
+- **Status.** Confirmed.
+- **Improvement.** Order the analyst-UI spec after the simulation and make the suites create their own data.
