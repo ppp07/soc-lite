@@ -1,4 +1,4 @@
-# Known limitations (Day 29)
+# Known limitations (Day 29, updated on Day 30)
 
 This list is what a reviewer or operator should know before relying on SOC-Lite. Each entry says what it
 is, what it affects, whether it is **confirmed** (reproduced or read directly in the code) or **suspected**
@@ -28,7 +28,10 @@ block a production deployment; that is stated where it applies.
 | 15 | No resource limits in Compose; nginx exposes only `/health` and `/api/v1/*` | confirmed | no |
 | 16 | One collector unit test is timing-sensitive under CPU load | confirmed (flaky) | no |
 | 17 | Plain HTTP only; no TLS, backups or rollback automation | confirmed | no (blocks production) |
-| 18 | APORIA journey suites depend on a fresh stack and on run order | confirmed | no |
+| 18 | APORIA journey suites depend on a fresh stack and on run order; lifecycle scenario W is intermittent | confirmed (cause of W likely, not proven) | no |
+| 19 | MongoDB's root filesystem is writable and the container starts as root | confirmed | no |
+| 20 | Python dependency audit was not re-run on Day 30 | confirmed | no |
+| 21 | The demonstration uses synthetic, self-generated traffic in a container | confirmed | no |
 
 ## 1. Incident correlation merges accounts that share an IP
 
@@ -201,14 +204,70 @@ block a production deployment; that is stated where it applies.
 - **Impact.** Any real deployment must add TLS termination, backups and an upgrade/rollback procedure.
 - **Status.** Confirmed.
 
-## 18. APORIA journey suites depend on a fresh stack and on run order
+## 18. APORIA journey suites depend on a fresh stack and on run order; lifecycle scenario W is intermittent
 
-- **What.** `pnpm test:incidents` and the final demo assume a fresh SOC-Lite stack. On Day 29 scenario W of
-  the lifecycle suite failed one UI check when it ran on a stack that already held attack-simulation data, and
-  passed 18 of 18 on a fresh stack. `pnpm test:attack` on a fresh stack ran the analyst-UI spec before the
-  simulation had created data and failed once; re-running that spec alone passed. `pnpm test:soc` fails when
-  an app server bound to a lab is already on port 3100 (it needs Playwright's own server). These suites also
-  overwrite committed evidence images, which must be restored with `git checkout -- docs`.
-- **Impact.** Misleading failures if the instructions are not followed.
+- **What.** `pnpm test:incidents` and the final demo assume a fresh SOC-Lite stack, and the suites overwrite
+  committed APORIA evidence images (restore them with `git checkout -- docs` in the APORIA repository).
+  `pnpm test:attack` on a fresh stack runs its analyst-UI spec before the simulation has created data and
+  fails once (seen on Day 29 and Day 30); run alone afterwards it passes. `pnpm test:soc` fails if an
+  application server bound to a lab is already on port 3100 (it needs Playwright's own server).
+  **Incident lifecycle scenario W is intermittent**: Day 29 it failed one UI check on a stack that held
+  attack-simulation data and then passed 18 of 18 on a fresh stack; Day 30 it failed on one fresh stack
+  (`soclite-d30c`: 14 passed, 1 failed, 3 not run) and passed 18 of 18 on the next. The one captured failure was
+  "UI: the analyst's note and assignee are visible". The incident page renders its heading from the incident
+  query and its timeline from a separate query, and the spec reads the page text as soon as the heading
+  appears, so it can read before the timeline arrives. That is the likely cause; it is not proven for the
+  `soclite-d30c` failure, whose detail was not saved. The product behaviour is correct (the timeline shows the
+  note; screenshots `14` and `17`).
+- **Impact.** Misleading red results if the instructions are not followed; one scenario can fail on a good stack.
+- **Status.** Confirmed as intermittent. The spec belongs to the APORIA repository and was not modified.
+- **Improvement.** In APORIA, wait for the timeline before reading it, order the analyst-UI spec after the
+  simulation, and let the suites create their own data.
+
+## 19. MongoDB's root filesystem is writable and the container starts as root
+
+- **What.** In Compose the backend and frontend run with a read-only root filesystem as non-root users, but
+  MongoDB does not: its root filesystem is writable, it starts as root, drops to `mongodb`, and keeps five
+  capabilities (`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`) besides `no-new-privileges`. It is
+  reachable only on the internal `data` network and requires authentication (verified on Day 30). Earlier
+  documents implied all three containers were read-only; this was corrected on Day 30.
+- **Impact.** A compromised MongoDB container has a weaker boundary than the other two.
+- **Status.** Confirmed (`docker inspect` and a write test).
+- **Improvement.** Run MongoDB as `mongodb` with a read-only root and writable data, config and temp mounts;
+  this needs testing and was not attempted during stabilisation.
+
+## 20. Python dependency audit was not re-run on Day 30
+
+- **What.** `pip-audit` was clean on Day 29. On Day 30 it could not be run (the sandbox blocked fetching it as a
+  one-off tool and the block was not worked around). `npm audit` was re-run: 0 production findings and one low
+  transitive development finding. The Python lockfiles and manifests are byte-identical to the Day 29
+  baseline.
+- **Impact.** A vulnerability published since Day 29 would not be reported.
 - **Status.** Confirmed.
-- **Improvement.** Order the analyst-UI spec after the simulation and make the suites create their own data.
+- **Improvement.** Run `pip-audit` in CI against the locked requirements before any release.
+
+## 21. The demonstration uses synthetic, self-generated traffic in a container
+
+- **What.** The collector demonstration ran in an Ubuntu 24.04 container with real systemd, sshd and nginx, but
+  the attacker was the same machine talking to its own address (172.24.0.3), the data volume was small
+  (about 70 events), and `sudo -l` produced no stored event. APORIA's events came from its test suites.
+- **Impact.** The results show that the pipeline works; they say nothing about real attackers, real log volume
+  or other platforms.
+- **Status.** Confirmed.
+- **Improvement.** See future scope.
+
+## Future scope
+
+Not started, in rough order of value for a real deployment:
+
+1. Production foundations: TLS termination, a backup and restore procedure with a tested restore, an
+   upgrade and rollback procedure, and a measured deployment on a real host.
+2. Load and retention testing at realistic event volumes; resource limits based on the measurements.
+3. Test infrastructure: one MongoDB database per test session (limitation 8), the APORIA spec fixes in
+   limitation 18, and `pip-audit` plus diagram rendering in CI.
+4. Collectors: a journald reader, a VM-based matrix including Rocky Linux with SELinux, and a published
+   packaging path.
+5. Detection and correlation: account-weighted incident grouping or splitting, per-account thresholds across
+   addresses, a cross-account campaign stage, and incident-level recommendations.
+6. Hardening: MongoDB read-only root (limitation 19), authentication hardening for the console beyond the
+   current controls (for example multi-factor), and email delivery with a documented SMTP reference setup.

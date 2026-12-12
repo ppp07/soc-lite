@@ -116,7 +116,7 @@ Every item carries one label:
 
 | Item | Label | Note |
 |---|---|---|
-| `pip-audit` on the backend | Verified | Clean |
+| `pip-audit` on the backend | Verified on Day 29; **not re-run on Day 30** | Clean on Day 29; the lockfiles are unchanged since, but the tool could not be run again (limitation 20) |
 | `npm audit` on the frontend | Verified | 0 production findings; 1 low transitive development finding (`minimatch`) |
 | Secret scan | Verified | See section 2 |
 | Error responses carry no stack traces | Verified | 404, 422 and malformed JSON probed |
@@ -137,7 +137,7 @@ Label: **Verified** (each step was run on Day 29; step 4 as the Playwright suite
 
 ## 13a. Known limitations
 
-Read [KNOWN-LIMITATIONS.md](KNOWN-LIMITATIONS.md). None of the 18 entries blocks the local demonstration;
+Read [KNOWN-LIMITATIONS.md](KNOWN-LIMITATIONS.md). None of the 21 entries blocks the local demonstration;
 items 11, 12 and 17 block any production use.
 
 ## 14. Sign-off

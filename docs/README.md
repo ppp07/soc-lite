@@ -10,8 +10,13 @@
 | [detection-rules.md](detection-rules.md) | Detection engine and rule reference |
 | [alerts-and-incidents.md](alerts-and-incidents.md) | How detections become alerts, the analyst workflow, and incident grouping |
 | [documentation-audit.md](documentation-audit.md) | Day 28 audit: coverage matrix, defects found in older documents, checks run, remaining gaps |
-| [KNOWN-LIMITATIONS.md](KNOWN-LIMITATIONS.md) | Day 29: 18 known limitations, each confirmed or suspected, with release impact |
+| [KNOWN-LIMITATIONS.md](KNOWN-LIMITATIONS.md) | Days 29 and 30: 21 known limitations, each confirmed or suspected, with release impact, plus future scope |
 | [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) | Day 29: local-release checklist, every item labelled Verified, Requires configuration, Not verified or Blocked |
+| [FINAL-SYSTEM-VERIFICATION-REPORT.md](FINAL-SYSTEM-VERIFICATION-REPORT.md) | Day 30: final verification, real-stack versus mock-based results, demonstration results, security findings, regression comparison |
+| [DEMO-EXECUTION-CHECKLIST.md](DEMO-EXECUTION-CHECKLIST.md) | Day 30: step-by-step demonstration script with expected results and evidence references |
+| [ARCHITECTURE-AND-WORKFLOW.md](ARCHITECTURE-AND-WORKFLOW.md) | Day 30: one-page architecture, topology and workflow summary for evaluators |
+| [presentation/EVALUATION-PRESENTATION.md](presentation/EVALUATION-PRESENTATION.md) | Day 30: evaluation slide deck with speaker notes |
+| [day-30-evidence/README.md](day-30-evidence/README.md) | Day 30: index of the 31 evidence files |
 | [DAY-29-FINAL-TESTING-REPORT.md](DAY-29-FINAL-TESTING-REPORT.md) | Day 29: regression, deployment, collector, security and end-to-end results and the release assessment |
 | [aporia-integration.md](aporia-integration.md) | SOC-Lite's side of the APORIA e-commerce integration |
 | [database-schema.md](database-schema.md) | MongoDB collections, fields, indexes, ER diagram |

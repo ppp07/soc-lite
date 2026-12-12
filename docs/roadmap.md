@@ -74,6 +74,8 @@ wording; where they say a feature is "not built", check this list first.
 | 20 | #48 | E-commerce integration contract | [ecommerce-integration-contract.md](ecommerce-integration-contract.md) |
 | 24 | #49 | Seven e-commerce detection rules | [ecommerce-detection-coverage.md](ecommerce-detection-coverage.md) |
 | 26 | #50 | Incident lifecycle validation changes | [alerts-and-incidents.md](alerts-and-incidents.md) |
+| 29 | #52 | Compose CORS default fix, systemd validation in a container, release documents | [DAY-29-FINAL-TESTING-REPORT.md](DAY-29-FINAL-TESTING-REPORT.md) |
+| 30 | (local branch) | Final regression, real-stack demonstration, final documents and evidence; not pushed or merged | [FINAL-SYSTEM-VERIFICATION-REPORT.md](FINAL-SYSTEM-VERIFICATION-REPORT.md) |
 
 Days 21 to 23, 25 and 27 were mostly in the APORIA repository (sender, integration, attack simulation and final
 validation); see [aporia-integration.md](aporia-integration.md). Day 28 is this documentation set
