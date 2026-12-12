@@ -1,0 +1,125 @@
+{
+  "integration": {
+    "wrong_key_status": 401,
+    "missing_key_status": 401,
+    "stored_actions": [
+      "account_registered",
+      "email_verified",
+      "login"
+    ],
+    "handle_format": "acct-<16 hex>"
+  },
+  "mixed_attack": {
+    "detection_run": {
+      "rules_evaluated": 16,
+      "rule_errors": 0,
+      "rules_skipped_incomplete_history": 0,
+      "detection_errors": 0,
+      "events_evaluated": 78,
+      "events_skipped_malformed": 0,
+      "scans_truncated": 0,
+      "detections": 3,
+      "alerts_created": 3,
+      "alerts_updated": 0,
+      "alerts_unchanged": 0,
+      "alerts_suppressed": 0,
+      "rules_skipped": [],
+      "late_events_evaluated": 0
+    },
+    "alerts": [
+      {
+        "id": "6b1d49b43319d49b193968a9",
+        "rule": "ecommerce.resource_access_probing",
+        "severity": "medium",
+        "count": 3
+      },
+      {
+        "id": "6b1d49b43319d49b193968a8",
+        "rule": "ecommerce.admin_access_abuse",
+        "severity": "medium",
+        "count": 3
+      },
+      {
+        "id": "6b1d49b43319d49b193968a7",
+        "rule": "ecommerce.checkout_failure_burst",
+        "severity": "low",
+        "count": 3
+      }
+    ],
+    "correlation": {
+      "alerts_considered": 3,
+      "alerts_truncated": false,
+      "incidents_created": 1,
+      "alerts_attached": 0,
+      "incidents_reopened": 0,
+      "conflicts": 0,
+      "errors": 0,
+      "left_ungrouped": 0
+    },
+    "incident": {
+      "id": "6b1d49b43319d49b193968ab",
+      "reference": "INC-0001",
+      "alerts": 3,
+      "severity": "medium",
+      "status": "open"
+    }
+  },
+  "lifecycle": {
+    "driven_through": "real SOC-Lite UI",
+    "timeline_kinds": [
+      "reopened",
+      "status_changed",
+      "note",
+      "assigned",
+      "created"
+    ],
+    "audit_entries": 8,
+    "final_status_after_backend_restart": "investigating"
+  },
+  "dashboard": {
+    "summary": {
+      "window": {
+        "from": "2026-12-11T13:18:56.119835Z",
+        "to": "2026-12-12T13:18:56.119835Z"
+      },
+      "generated_at": "2026-12-12T13:18:56.119835Z",
+      "events_per_minute": {
+        "value": 0.01,
+        "previous": 0
+      },
+      "events_total": {
+        "value": 19,
+        "previous": 0
+      },
+      "open_alerts": {
+        "value": 3,
+        "previous": null
+      },
+      "critical_alerts": {
+        "value": 0,
+        "previous": 0
+      },
+      "open_incidents": {
+        "value": 1,
+        "previous": null
+      },
+      "mttr_minutes": {
+        "available": false,
+        "value": null,
+        "previous": null,
+        "sample_size": 0,
+        "reason": "No incidents were resolved in the last 24 hours."
+      },
+      "alerts_by_severity": {
+        "critical": 0,
+        "high": 0,
+        "medium": 2,
+        "low": 1,
+        "info": 0
+      }
+    },
+    "alerts_via_api": 3,
+    "incidents_via_api": 1,
+    "events_via_api": 19
+  }
+}

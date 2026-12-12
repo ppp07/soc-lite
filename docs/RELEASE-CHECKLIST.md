@@ -46,7 +46,8 @@ Every item carries one label:
 | Backend and frontend images build | Verified | The CI recipe, local tags |
 | `nginx -t` on the shipped configuration | Verified | In the frontend image |
 | Only the frontend is published, on `127.0.0.1:${FRONTEND_PORT:-8080}`; Mongo and the backend are on internal networks | Verified | `docker compose config` and `docker port` |
-| Containers: read-only root, all capabilities dropped, `no-new-privileges`, non-root users | Verified | |
+| Backend and frontend: read-only root, all capabilities dropped, `no-new-privileges`, non-root users (10001, 101) | Verified | |
+| MongoDB: `no-new-privileges`, capabilities limited to five needed to drop from root to `mongodb`; **root filesystem is writable** and the container starts as root | Verified | Corrected on Day 30; earlier wording implied read-only for all three |
 | Healthchecks and `restart: unless-stopped` | Verified | In-container SIGTERM restarts the backend; `docker kill` is treated by Docker as a manual stop |
 | Memory and CPU limits | Not verified | None are set |
 | Security headers | Verified | Present on the nginx responses |
