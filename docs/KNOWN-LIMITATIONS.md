@@ -26,7 +26,7 @@ block a production deployment; that is stated where it applies.
 | 13 | Email delivery needs configuration | confirmed | no |
 | 14 | Setup guide and diagram claims verified only in part | confirmed | no |
 | 15 | No resource limits in Compose; nginx exposes only `/health` and `/api/v1/*` | confirmed | no |
-| 16 | One collector unit test is timing-sensitive under CPU load | confirmed (flaky) | no |
+| 16 | Collector signal tests raced with the collector's start-up (root cause found and fixed on Day 30) | confirmed; fixed in PR #53; one latent timer-based test remains | no |
 | 17 | Plain HTTP only; no TLS, backups or rollback automation | confirmed | no (blocks production) |
 | 18 | APORIA journey suites depend on a fresh stack and on run order; lifecycle scenario W is intermittent | confirmed (cause of W likely, not proven) | no |
 | 19 | MongoDB's root filesystem is writable and the container starts as root | confirmed | no |
@@ -184,17 +184,38 @@ block a production deployment; that is stated where it applies.
 - **Status.** Confirmed.
 - **Improvement.** Add limits after measurement; proxy `/ready` internally if an external probe needs it.
 
-## 16. One collector unit test is timing-sensitive under CPU load
+## 16. Collector signal tests raced with the collector's start-up (root cause found and fixed on Day 30)
 
-- **What.** `collector/tests/unit/test_cli_run.py::test_a_stop_signal_shuts_down_cleanly_and_restores_the_process`
-  (one of its three signal variants) failed in 2 of 6 full-suite runs and passed in the other 4 and in 5 of 5 isolated
-  runs. Its helper polls with timeouts. The failing runs took about 49 s against about 19-20 s for the
-  passing ones, which points to slow runs (CPU contention) but was not proven.
-- **Impact.** Occasional red CI on slow runners. Not a product defect that was observed in the real systemd
-  validation, where stop completed well within the timeout.
-- **Status.** Confirmed as intermittent; the root cause (timeout under load) is **suspected**, not proven.
-- **Improvement.** Capture the failure detail on the next occurrence and widen or synchronise the wait
-  rather than loosening the assertion.
+- **What.** Several collector tests (the signal and shutdown tests in `tests/unit/test_cli_run.py` and
+  `tests/process/test_run_process.py`) appended log lines as soon as the collector reported
+  `lifecycle = running` or wrote `delivery_status.json`. Both are published **before** the tailer's first poll
+  attaches to the log. With no checkpoint and `from_start = false`, a source starts at the end of the file as it
+  is when the tailer attaches, so lines appended in between are treated as old and never sent: the tests saw
+  0 events delivered. The same family failed intermittently for a long time: the Day 18 report already notes
+  intermittent stop-signal failures in CI; locally 2 of 6 full runs failed on Day 29 (one test); CI failed on
+  `main` at `9825730` and at `5791afe` (the Day 29 merge, so `main` was red after that merge, which was not
+  checked at the time) and on PR #53's first run (a different test, `test_a_second_signal_during_a_request…`),
+  each time 1 failed and 1227 passed in 41 to 54 s.
+- **Evidence for the cause.** In a patched scratch copy of the collector with the first poll delayed by 0.6 s, a
+  probe delivered 12 of 12 lines with no delay and 0 of 12 with it; 8 of 9 process tests and the unit
+  stop-signal tests then failed, each after waiting out its timeout, including the test that failed on CI. With
+  the fixed tests the same delay passes. CPU load alone did not reproduce it (0 failures in 40 runs of the failing
+  test and 3 full runs under 16 busy loops), so *how* a CI runner opens the window is inferred from the mechanism
+  and the delay experiment, not observed directly.
+- **Fix (tests only; collector behaviour is unchanged).** A shared helper `source_attached` (the write-ahead
+  checkpoint written at attach time, safe to read while the collector runs) is now what the process tests'
+  `wait_running` and the unit tests wait for before appending, and `test_runner` waits for the first poll to
+  report the missing source. A regression test,
+  `test_lines_appended_once_attached_are_sent_even_if_the_first_poll_is_slow`, delays the first poll on
+  purpose; it fails if the old trigger is used. No assertion was weakened or removed.
+- **Product note.** On the very first start of a source with no checkpoint, lines written between the service
+  reporting "running" and its first poll are not collected. This is the documented "start at the end of the
+  file" behaviour (`from_start = true` reads existing content); it is a window of milliseconds in normal use.
+- **Remaining.** `tests/unit/test_pipeline_delivery.py::test_run_stops_on_request_even_while_backing_off` stops
+  the run after a 0.2 s timer and fails if the first poll takes longer than that. It failed only under the
+  artificial 0.6 s delay, never in CI, and was not changed.
+- **Impact.** Red CI on collector pull requests and on `main` until the fix; no product defect was found.
+- **Status.** Fixed in PR #53 (collector test files only). Whether CI is stable afterwards is recorded in the PR.
 
 ## 17. Plain HTTP only; no TLS, backups or rollback automation
 

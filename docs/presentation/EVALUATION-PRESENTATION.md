@@ -141,7 +141,7 @@ Open, investigating, contained, resolved, closed (reopen is possible).
 | Suite | Result |
 |---|---|
 | Backend unit + integration | 1109 + 797 passed, 96% coverage |
-| Collector | 1228 unit/process + 57 contract passed |
+| Collector | 1229 unit/process + 57 contract passed (a start-up race in the tests was found and fixed) |
 | Frontend | 770 passed, 92.95% statement coverage |
 | APORIA (real stack) | final demo 4/4, attack 18 scenarios, lifecycle 18/18 |
 | APORIA (mock-based) | test:soc 6, journeys 57, e2e 127 |

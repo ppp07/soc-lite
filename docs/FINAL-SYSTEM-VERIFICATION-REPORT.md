@@ -15,7 +15,7 @@ The APORIA repository was not modified (it stayed at `0aa5e62` with a clean work
 |---|---|
 | Does a fresh Compose deployment come up healthy from the documented steps? | Yes (3 of 3 services healthy; admin created with the documented CLI; see section 3) |
 | Does the full workflow work: events in, detection, alerts, incidents, dashboard? | Yes, on real stacks (section 4) |
-| Are the automated suites green? | Yes, with one intermittent APORIA scenario and one APORIA ordering issue, both disclosed (sections 2 and 6) |
+| Are the automated suites green? | Locally yes, with one intermittent APORIA scenario and one APORIA ordering issue, both disclosed (sections 2 and 6). On PR #53 the Collector CI job failed on the first run because of a test race that is fixed in a follow-up commit (section 6); the result of the re-run is recorded in the PR |
 | Any regression against Day 29? | No |
 | Ready for the Day 30 academic evaluation and local demonstration? | Yes, with the limitations stated |
 | Ready for production? | **No, and not claimed** |
@@ -44,7 +44,7 @@ The APORIA repository was not modified (it stayed at `0aa5e62` with a clean work
 | Backend unit tests | No database | 1109 passed |
 | Backend integration tests | Real MongoDB, but a throwaway instance and the app in process, not the Compose stack | 797 passed (9 chunks) |
 | Collector contract tests | Backend code with a throwaway MongoDB | 57 passed |
-| Collector unit and process tests | In process | 1228 passed |
+| Collector unit and process tests | In process | 1229 passed (1228 plus one regression test added after the PR's first CI run) |
 | Frontend Vitest | jsdom and mocks | 770 passed (50 files) |
 
 Static checks: backend ruff, ruff format and mypy clean (259 files); collector ruff, format and mypy clean
@@ -68,7 +68,7 @@ has no coverage measurement.
 | Backend unit | 1105 + 4 new | 1109 |
 | Backend integration | 797 | 797 |
 | Collector contract | 57 | 57 |
-| Collector unit and process | 1228 (one intermittent failure in 2 of 6 full runs) | 1228 (passed) |
+| Collector unit and process | 1228 (one intermittent failure in 2 of 6 full runs) | 1228 locally (passed); the PR's first CI run failed one collector test; 1229 after the fix, 8 of 8 local full runs passed |
 | Frontend | 770 | 770 |
 | APORIA journeys / e2e / soc | 57 / 127 / 6 | 57 / 127 / 6 |
 | APORIA lifecycle | 18 of 18 (after one failure on a polluted stack) | 18 of 18 on one fresh stack, one failure on another |
@@ -180,8 +180,18 @@ closed), the stack returned to healthy, and the collector kept running and deliv
   which was not modified.
 - **APORIA `test:attack` ordering.** On a fresh stack the analyst-UI spec runs before the simulation has
   produced data and fails; run alone afterwards it passes. This was seen on Day 29 and Day 30.
-- **Collector unit test timing.** The Day 29 flaky test (`test_a_stop_signal_shuts_down_cleanly…`) passed in
-  the Day 30 run; its cause was never proven (limitation 16).
+- **Collector CI failure, root cause found and fixed in this PR (limitation 16).** The Collector job failed on
+  the PR's first CI run (`test_a_second_signal_during_a_request_exits_143_without_committing`: 1 failed, 1227
+  passed). The same job had already failed on `main` at `9825730` and at `5791afe`, the Day 29 merge, which
+  was not checked after that merge. The cause is a race in the tests: they appended log lines when the collector
+  reported "running", which is published before the tailer's first poll attaches to the log, so lines appended
+  in between were never read (0 events delivered). A 0.6 s first-poll delay in a scratch copy of the collector
+  reproduced the failures (8 of 9 process tests and the unit stop-signal tests failed; 0 of 12 lines delivered
+  in a probe) and the fixed tests pass under the same delay. CPU load alone did not reproduce it, so the
+  exact trigger on CI runners is inferred, not observed. The fix changes only collector test files, with a
+  regression test that fails if the old trigger is used. One timer-based test
+  (`test_run_stops_on_request_even_while_backing_off`, a 0.2 s stop timer) is still sensitive to a slow first
+  poll under the artificial delay and was left unchanged.
 - **My own errors, corrected:** a first `test:soc` attempt on Day 29 used the wrong server; on Day 30 a stale
   exported `FRONTEND_PORT` put one stack on 18101 instead of 18102, and a provisioning script aborted early. No
   data or test results were affected; the affected run was repeated.
