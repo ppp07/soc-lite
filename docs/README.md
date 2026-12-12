@@ -10,6 +10,9 @@
 | [detection-rules.md](detection-rules.md) | Detection engine and rule reference |
 | [alerts-and-incidents.md](alerts-and-incidents.md) | How detections become alerts, the analyst workflow, and incident grouping |
 | [documentation-audit.md](documentation-audit.md) | Day 28 audit: coverage matrix, defects found in older documents, checks run, remaining gaps |
+| [KNOWN-LIMITATIONS.md](KNOWN-LIMITATIONS.md) | Day 29: 18 known limitations, each confirmed or suspected, with release impact |
+| [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) | Day 29: local-release checklist, every item labelled Verified, Requires configuration, Not verified or Blocked |
+| [DAY-29-FINAL-TESTING-REPORT.md](DAY-29-FINAL-TESTING-REPORT.md) | Day 29: regression, deployment, collector, security and end-to-end results and the release assessment |
 | [aporia-integration.md](aporia-integration.md) | SOC-Lite's side of the APORIA e-commerce integration |
 | [database-schema.md](database-schema.md) | MongoDB collections, fields, indexes, ER diagram |
 | [api.md](api.md) | REST API design and conventions, including the Server-Sent Events stream (the endpoint catalogue is [api-reference.md](api-reference.md)) |

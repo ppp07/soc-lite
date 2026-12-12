@@ -46,10 +46,12 @@ document says otherwise.
   for `SOC_DETECTION_INTERVAL_SECONDS` is `0` (on demand). `docker-compose.yml` and `.env.example` set correlation to
   `true` and detection to 60 seconds, so a default Compose stack groups incidents automatically. Earlier validation
   reports describe correlation as "off by default"; that is true of the code, not of the Compose stack.
-- **`SOC_LOG_JSON`.** `.env.example` says `false`; the code and Compose default is `true`.
-- **CORS and the UI port.** Compose defaults `SOC_CORS_ALLOWED_ORIGINS` to the Vite origin (`http://localhost:5173`),
-  but the Compose UI is served on port 8080; refresh and logout reject an unlisted origin, so a page reload loses the
-  session until the origin is set. See [setup.md](setup.md) troubleshooting.
+- **`SOC_LOG_JSON`.** `.env.example` said `false`; the code and Compose default is `true`. **Resolved on Day 29:** the
+  example now says `true`.
+- **CORS and the UI port.** Compose defaulted `SOC_CORS_ALLOWED_ORIGINS` to the Vite origin, so refresh and logout
+  returned 403 and a page reload signed the user out. Day 28 documented this as a limitation; Day 29 confirmed it in a
+  browser and **fixed it**: the Compose default is derived from `FRONTEND_PORT`, `.env.example` no longer pins it, and a
+  regression test covers the three files. See [DAY-29-FINAL-TESTING-REPORT.md](DAY-29-FINAL-TESTING-REPORT.md).
 
 ## 4. Checks run
 

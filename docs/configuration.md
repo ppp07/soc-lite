@@ -39,13 +39,13 @@ code defaults; Compose may set a different one (column "Compose" in section 4).
 | `SOC_DEBUG` | FastAPI debug mode | no | `false` | Must be `false` in production |
 | `SOC_API_V1_PREFIX` | URL prefix of the versioned API | no | `/api/v1` | Must start with `/` and must not end with `/`. The frontend image and the nginx proxy assume `/api/v1`; changing it needs a matching `VITE_API_BASE_URL` and nginx change |
 | `SOC_LOG_LEVEL` | Log verbosity | no | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
-| `SOC_LOG_JSON` | JSON log lines (true) or human-friendly console output (false) | no | `true` | `.env.example` sets `false`, so a copied `.env` switches to console output |
+| `SOC_LOG_JSON` | JSON log lines (true) or human-friendly console output (false) | no | `true` | `.env.example` now also sets `true` (Day 29; it was `false`); set `false` for console output |
 
 ### 2.2 CORS, client address and cookies
 
 | Name | Purpose | Required | Default | Notes / validation |
 |---|---|---|---|---|
-| `SOC_CORS_ALLOWED_ORIGINS` | Browser origins allowed to call the API | no | `["http://localhost:5173"]` | Comma-separated. Each entry must be `scheme://host[:port]` with no path, query or credentials; `*` is rejected; normalised to lower case without a trailing slash. In production every origin must be `https`. **The same list is the allow-list for the cookie endpoints** (`/auth/refresh`, `/auth/logout` return 403 when the request `Origin` is not listed), so the origin the browser really uses must be listed, for example `http://localhost:8080` for the Compose stack |
+| `SOC_CORS_ALLOWED_ORIGINS` | Browser origins allowed to call the API | no | `["http://localhost:5173"]` | Comma-separated. Each entry must be `scheme://host[:port]` with no path, query or credentials; `*` is rejected; normalised to lower case without a trailing slash. In production every origin must be `https`. **The same list is the allow-list for the cookie endpoints** (`/auth/refresh`, `/auth/logout` return 403 when the request `Origin` is not listed), so the origin the browser really uses must be listed, for example `http://localhost:8080` for the Compose stack (the Compose default now derives this from `FRONTEND_PORT`) |
 | `SOC_CORS_MAX_AGE_SECONDS` | Preflight cache lifetime | no | `600` | 0 to 86400 |
 | `SOC_TRUSTED_PROXIES` | Proxies whose `X-Forwarded-For` is believed | no | empty (never trust) | Comma-separated CIDRs. When the direct peer is inside one of them, the **last** `X-Forwarded-For` entry is used as the client address (rate limits, audit). Without it every client behind nginx looks like the proxy |
 | `SOC_REFRESH_COOKIE_SECURE` | `Secure` flag of the `soc_refresh` cookie | no | unset (automatic) | Unset: `Secure` in production, off elsewhere. `false` in production is rejected at startup. The cookie is always `HttpOnly`, `SameSite=Strict`, with path `<api prefix>/auth` |
@@ -232,7 +232,7 @@ Backend variables forwarded by Compose, with the default Compose applies when th
 | `SOC_DEBUG` | `false` |
 | `SOC_LOG_LEVEL` | `INFO` |
 | `SOC_LOG_JSON` | `true` |
-| `SOC_CORS_ALLOWED_ORIGINS` | `http://localhost:5173` (set it to the UI origin, for example `http://localhost:8080`) |
+| `SOC_CORS_ALLOWED_ORIGINS` | `http://localhost:${FRONTEND_PORT:-8080},http://127.0.0.1:${FRONTEND_PORT:-8080}` (Day 29; was the Vite origin, which broke session renewal) |
 | `SOC_TRUSTED_PROXIES` | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` |
 | `SOC_DETECTION_INTERVAL_SECONDS` | `60` |
 | `SOC_INCIDENT_CORRELATION_ENABLED` | `true` |

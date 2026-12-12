@@ -55,7 +55,10 @@ services:
       SOC_DEBUG: ${SOC_DEBUG:-false}
       SOC_LOG_LEVEL: ${SOC_LOG_LEVEL:-INFO}
       SOC_LOG_JSON: ${SOC_LOG_JSON:-true}
-      SOC_CORS_ALLOWED_ORIGINS: ${SOC_CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+      # The origin(s) the browser uses for the UI. Refresh and logout reject any other Origin with
+      # 403 (a reload would then sign you out), so the default follows the published UI port.
+      # Set it explicitly when you reach the UI under another name (for example behind a proxy).
+      SOC_CORS_ALLOWED_ORIGINS: ${SOC_CORS_ALLOWED_ORIGINS:-http://localhost:${FRONTEND_PORT:-8080},http://127.0.0.1:${FRONTEND_PORT:-8080}}
       # nginx (the only client of the backend, on the private, internal `app` network) sets
       # X-Forwarded-For; trust it only from private address ranges.
       SOC_TRUSTED_PROXIES: ${SOC_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
