@@ -47,7 +47,7 @@ Failures and how they were handled:
 - **Collector unit test, intermittent.** `test_a_stop_signal_shuts_down_cleanly_and_restores_the_process`
   (variants 15 and 1) failed in 2 of 6 full runs, both of which took about 49 s; the 4 passing full runs took about
   19-20 s, and it passed in 5 of 5 isolated runs. The assertion was not changed. The failure
-  detail was not captured, so the timing cause is suspected, not proven. Known limitation 16.
+  detail was not captured, so the timing cause is suspected, not proven. Known limitation 16 (root cause found and fixed on Day 30: a start-up race in the tests).
 - **`test:soc` first run failed** because my hand-started lab server already occupied port 3100 and the spec
   needs Playwright's own server. After stopping it, 6 of 6 passed. A set-up error, not a regression.
 - **`test:attack`**: the analyst-UI spec ran before the simulation had produced data and failed once; it
@@ -65,8 +65,9 @@ Failures and how they were handled:
 - Network isolation: `data` (MongoDB, backend) and `app` (backend, frontend) are internal; only the frontend
   is published, on `127.0.0.1`. The backend and MongoDB publish no ports.
 - MongoDB runs with authentication and a `readWrite` application user.
-- Hardening verified in the compose file and running: read-only root filesystems, `cap_drop: ALL`,
-  `no-new-privileges`, non-root users (backend 10001, frontend 101).
+- Hardening verified in the compose file and running: read-only root filesystems for the backend and frontend
+  (not MongoDB, whose root filesystem is writable; corrected on Day 30), `cap_drop: ALL` (MongoDB adds back five
+  capabilities), `no-new-privileges`, non-root users (backend 10001, frontend 101; MongoDB drops to `mongodb`).
 - Health checks report `healthy`; `restart: unless-stopped` restarted the backend after an in-container
   SIGTERM (`docker kill` is a manual stop for Docker and does not restart; not a defect).
 - Security headers on the nginx responses: CSP, `X-Content-Type-Options`, `X-Frame-Options: DENY`,

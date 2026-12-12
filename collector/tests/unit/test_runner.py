@@ -41,6 +41,20 @@ def write_log(config: Config, *text: str) -> None:
         handle.write("".join(t + "\n" for t in text))
 
 
+def first_poll_saw_a_missing_source(config: Config) -> bool:
+    """True once the first poll has run and reported the absent log as a source problem.
+
+    The status file exists before the first poll, and a file created before that poll is attached at its
+    end (no checkpoint, ``from_start = false``) so its first lines would be skipped. The status file's
+    ``source_problems`` entry is written when the poll notices the file is missing.
+    """
+    try:
+        document = json.loads((Path(config.state_dir) / "delivery_status.json").read_text())
+    except (OSError, ValueError):
+        return False
+    return bool(document.get("source_problems"))
+
+
 def checkpoint(config: Config) -> int:
     store = CheckpointStore.open(Path(config.state_dir), [s.path for s in config.sources])
     try:
@@ -189,7 +203,7 @@ def test_all_sources_missing_is_allowed_and_they_are_monitored(tmp_path: Path) -
     config = make_config(tmp_path)
     server = FakeServer()
     with running(config, server) as run:
-        assert wait_until(lambda: (Path(config.state_dir) / "delivery_status.json").exists())
+        assert wait_until(lambda: first_poll_saw_a_missing_source(config))
         assert run.thread is not None
         assert run.thread.is_alive()  # started despite the missing file
         write_log(config, *lines(4))  # the file appears later

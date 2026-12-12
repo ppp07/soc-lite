@@ -286,7 +286,7 @@ Each entry is derived from the code or from earlier reports (`docs/day18-hardeni
 | Symptom | Cause and fix |
 |---|---|
 | `required variable ... is missing` when running `docker compose` | A required variable in section 3.1 is empty. Create `.env` from `.env.example` and set it |
-| `port is already allocated` on 8080 | Another program uses the port. Set `FRONTEND_PORT` in `.env` and run `docker compose up -d`. The UI is then at that port, so update `SOC_CORS_ALLOWED_ORIGINS` to match |
+| `port is already allocated` on 8080 | Another program uses the port. Set `FRONTEND_PORT` in `.env` and run `docker compose up -d`. The UI is then at that port; the Compose CORS default follows `FRONTEND_PORT`, so nothing else needs changing (set `SOC_CORS_ALLOWED_ORIGINS` only for another host name or proxy) |
 | Backend logs `db.startup_failed`, `/ready` returns `not_ready`, `Authentication failed` | The application user does not exist on this volume. Run `scripts/create-mongo-app-user.sh` |
 | Mongo authentication fails after you changed a password in `.env` | The existing volume keeps the old credentials (the init script runs only on an empty volume). For the app user run `scripts/create-mongo-app-user.sh`; for the root user a reset needs `docker compose down -v` (deletes data) |
 | A service stays `unhealthy` | `docker compose logs <service>`. The backend waits for MongoDB, which needs about 20 s on first start |

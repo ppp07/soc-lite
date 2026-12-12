@@ -46,7 +46,8 @@ Every item carries one label:
 | Backend and frontend images build | Verified | The CI recipe, local tags |
 | `nginx -t` on the shipped configuration | Verified | In the frontend image |
 | Only the frontend is published, on `127.0.0.1:${FRONTEND_PORT:-8080}`; Mongo and the backend are on internal networks | Verified | `docker compose config` and `docker port` |
-| Containers: read-only root, all capabilities dropped, `no-new-privileges`, non-root users | Verified | |
+| Backend and frontend: read-only root, all capabilities dropped, `no-new-privileges`, non-root users (10001, 101) | Verified | |
+| MongoDB: `no-new-privileges`, capabilities limited to five needed to drop from root to `mongodb`; **root filesystem is writable** and the container starts as root | Verified | Corrected on Day 30; earlier wording implied read-only for all three |
 | Healthchecks and `restart: unless-stopped` | Verified | In-container SIGTERM restarts the backend; `docker kill` is treated by Docker as a manual stop |
 | Memory and CPU limits | Not verified | None are set |
 | Security headers | Verified | Present on the nginx responses |
@@ -115,7 +116,7 @@ Every item carries one label:
 
 | Item | Label | Note |
 |---|---|---|
-| `pip-audit` on the backend | Verified | Clean |
+| `pip-audit` on the backend | Verified on Day 29; **not re-run on Day 30** | Clean on Day 29; the lockfiles are unchanged since, but the tool could not be run again (limitation 20) |
 | `npm audit` on the frontend | Verified | 0 production findings; 1 low transitive development finding (`minimatch`) |
 | Secret scan | Verified | See section 2 |
 | Error responses carry no stack traces | Verified | 404, 422 and malformed JSON probed |
@@ -136,7 +137,7 @@ Label: **Verified** (each step was run on Day 29; step 4 as the Playwright suite
 
 ## 13a. Known limitations
 
-Read [KNOWN-LIMITATIONS.md](KNOWN-LIMITATIONS.md). None of the 18 entries blocks the local demonstration;
+Read [KNOWN-LIMITATIONS.md](KNOWN-LIMITATIONS.md). None of the 21 entries blocks the local demonstration;
 items 11, 12 and 17 block any production use.
 
 ## 14. Sign-off

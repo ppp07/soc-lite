@@ -1,4 +1,4 @@
-# Known limitations (Day 29)
+# Known limitations (Day 29, updated on Day 30)
 
 This list is what a reviewer or operator should know before relying on SOC-Lite. Each entry says what it
 is, what it affects, whether it is **confirmed** (reproduced or read directly in the code) or **suspected**
@@ -26,9 +26,12 @@ block a production deployment; that is stated where it applies.
 | 13 | Email delivery needs configuration | confirmed | no |
 | 14 | Setup guide and diagram claims verified only in part | confirmed | no |
 | 15 | No resource limits in Compose; nginx exposes only `/health` and `/api/v1/*` | confirmed | no |
-| 16 | One collector unit test is timing-sensitive under CPU load | confirmed (flaky) | no |
+| 16 | Collector signal tests raced with the collector's start-up (root cause found and fixed on Day 30) | confirmed; fixed in PR #53; one latent timer-based test remains | no |
 | 17 | Plain HTTP only; no TLS, backups or rollback automation | confirmed | no (blocks production) |
-| 18 | APORIA journey suites depend on a fresh stack and on run order | confirmed | no |
+| 18 | APORIA journey suites depend on a fresh stack and on run order; lifecycle scenario W is intermittent | confirmed (cause of W likely, not proven) | no |
+| 19 | MongoDB's root filesystem is writable and the container starts as root | confirmed | no |
+| 20 | Python dependency audit was not re-run on Day 30 | confirmed | no |
+| 21 | The demonstration uses synthetic, self-generated traffic in a container | confirmed | no |
 
 ## 1. Incident correlation merges accounts that share an IP
 
@@ -181,17 +184,38 @@ block a production deployment; that is stated where it applies.
 - **Status.** Confirmed.
 - **Improvement.** Add limits after measurement; proxy `/ready` internally if an external probe needs it.
 
-## 16. One collector unit test is timing-sensitive under CPU load
+## 16. Collector signal tests raced with the collector's start-up (root cause found and fixed on Day 30)
 
-- **What.** `collector/tests/unit/test_cli_run.py::test_a_stop_signal_shuts_down_cleanly_and_restores_the_process`
-  (one of its three signal variants) failed in 2 of 6 full-suite runs and passed in the other 4 and in 5 of 5 isolated
-  runs. Its helper polls with timeouts. The failing runs took about 49 s against about 19-20 s for the
-  passing ones, which points to slow runs (CPU contention) but was not proven.
-- **Impact.** Occasional red CI on slow runners. Not a product defect that was observed in the real systemd
-  validation, where stop completed well within the timeout.
-- **Status.** Confirmed as intermittent; the root cause (timeout under load) is **suspected**, not proven.
-- **Improvement.** Capture the failure detail on the next occurrence and widen or synchronise the wait
-  rather than loosening the assertion.
+- **What.** Several collector tests (the signal and shutdown tests in `tests/unit/test_cli_run.py` and
+  `tests/process/test_run_process.py`) appended log lines as soon as the collector reported
+  `lifecycle = running` or wrote `delivery_status.json`. Both are published **before** the tailer's first poll
+  attaches to the log. With no checkpoint and `from_start = false`, a source starts at the end of the file as it
+  is when the tailer attaches, so lines appended in between are treated as old and never sent: the tests saw
+  0 events delivered. The same family failed intermittently for a long time: the Day 18 report already notes
+  intermittent stop-signal failures in CI; locally 2 of 6 full runs failed on Day 29 (one test); CI failed on
+  `main` at `9825730` and at `5791afe` (the Day 29 merge, so `main` was red after that merge, which was not
+  checked at the time) and on PR #53's first run (a different test, `test_a_second_signal_during_a_request…`),
+  each time 1 failed and 1227 passed in 41 to 54 s.
+- **Evidence for the cause.** In a patched scratch copy of the collector with the first poll delayed by 0.6 s, a
+  probe delivered 12 of 12 lines with no delay and 0 of 12 with it; 8 of 9 process tests and the unit
+  stop-signal tests then failed, each after waiting out its timeout, including the test that failed on CI. With
+  the fixed tests the same delay passes. CPU load alone did not reproduce it (0 failures in 40 runs of the failing
+  test and 3 full runs under 16 busy loops), so *how* a CI runner opens the window is inferred from the mechanism
+  and the delay experiment, not observed directly.
+- **Fix (tests only; collector behaviour is unchanged).** A shared helper `source_attached` (the write-ahead
+  checkpoint written at attach time, safe to read while the collector runs) is now what the process tests'
+  `wait_running` and the unit tests wait for before appending, and `test_runner` waits for the first poll to
+  report the missing source. A regression test,
+  `test_lines_appended_once_attached_are_sent_even_if_the_first_poll_is_slow`, delays the first poll on
+  purpose; it fails if the old trigger is used. No assertion was weakened or removed.
+- **Product note.** On the very first start of a source with no checkpoint, lines written between the service
+  reporting "running" and its first poll are not collected. This is the documented "start at the end of the
+  file" behaviour (`from_start = true` reads existing content); it is a window of milliseconds in normal use.
+- **Remaining.** `tests/unit/test_pipeline_delivery.py::test_run_stops_on_request_even_while_backing_off` stops
+  the run after a 0.2 s timer and fails if the first poll takes longer than that. It failed only under the
+  artificial 0.6 s delay, never in CI, and was not changed.
+- **Impact.** Red CI on collector pull requests and on `main` until the fix; no product defect was found.
+- **Status.** Fixed in PR #53 (collector test files only). Whether CI is stable afterwards is recorded in the PR.
 
 ## 17. Plain HTTP only; no TLS, backups or rollback automation
 
@@ -201,14 +225,70 @@ block a production deployment; that is stated where it applies.
 - **Impact.** Any real deployment must add TLS termination, backups and an upgrade/rollback procedure.
 - **Status.** Confirmed.
 
-## 18. APORIA journey suites depend on a fresh stack and on run order
+## 18. APORIA journey suites depend on a fresh stack and on run order; lifecycle scenario W is intermittent
 
-- **What.** `pnpm test:incidents` and the final demo assume a fresh SOC-Lite stack. On Day 29 scenario W of
-  the lifecycle suite failed one UI check when it ran on a stack that already held attack-simulation data, and
-  passed 18 of 18 on a fresh stack. `pnpm test:attack` on a fresh stack ran the analyst-UI spec before the
-  simulation had created data and failed once; re-running that spec alone passed. `pnpm test:soc` fails when
-  an app server bound to a lab is already on port 3100 (it needs Playwright's own server). These suites also
-  overwrite committed evidence images, which must be restored with `git checkout -- docs`.
-- **Impact.** Misleading failures if the instructions are not followed.
+- **What.** `pnpm test:incidents` and the final demo assume a fresh SOC-Lite stack, and the suites overwrite
+  committed APORIA evidence images (restore them with `git checkout -- docs` in the APORIA repository).
+  `pnpm test:attack` on a fresh stack runs its analyst-UI spec before the simulation has created data and
+  fails once (seen on Day 29 and Day 30); run alone afterwards it passes. `pnpm test:soc` fails if an
+  application server bound to a lab is already on port 3100 (it needs Playwright's own server).
+  **Incident lifecycle scenario W is intermittent**: Day 29 it failed one UI check on a stack that held
+  attack-simulation data and then passed 18 of 18 on a fresh stack; Day 30 it failed on one fresh stack
+  (`soclite-d30c`: 14 passed, 1 failed, 3 not run) and passed 18 of 18 on the next. The one captured failure was
+  "UI: the analyst's note and assignee are visible". The incident page renders its heading from the incident
+  query and its timeline from a separate query, and the spec reads the page text as soon as the heading
+  appears, so it can read before the timeline arrives. That is the likely cause; it is not proven for the
+  `soclite-d30c` failure, whose detail was not saved. The product behaviour is correct (the timeline shows the
+  note; screenshots `14` and `17`).
+- **Impact.** Misleading red results if the instructions are not followed; one scenario can fail on a good stack.
+- **Status.** Confirmed as intermittent. The spec belongs to the APORIA repository and was not modified.
+- **Improvement.** In APORIA, wait for the timeline before reading it, order the analyst-UI spec after the
+  simulation, and let the suites create their own data.
+
+## 19. MongoDB's root filesystem is writable and the container starts as root
+
+- **What.** In Compose the backend and frontend run with a read-only root filesystem as non-root users, but
+  MongoDB does not: its root filesystem is writable, it starts as root, drops to `mongodb`, and keeps five
+  capabilities (`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`) besides `no-new-privileges`. It is
+  reachable only on the internal `data` network and requires authentication (verified on Day 30). Earlier
+  documents implied all three containers were read-only; this was corrected on Day 30.
+- **Impact.** A compromised MongoDB container has a weaker boundary than the other two.
+- **Status.** Confirmed (`docker inspect` and a write test).
+- **Improvement.** Run MongoDB as `mongodb` with a read-only root and writable data, config and temp mounts;
+  this needs testing and was not attempted during stabilisation.
+
+## 20. Python dependency audit was not re-run on Day 30
+
+- **What.** `pip-audit` was clean on Day 29. On Day 30 it could not be run (the sandbox blocked fetching it as a
+  one-off tool and the block was not worked around). `npm audit` was re-run: 0 production findings and one low
+  transitive development finding. The Python lockfiles and manifests are byte-identical to the Day 29
+  baseline.
+- **Impact.** A vulnerability published since Day 29 would not be reported.
 - **Status.** Confirmed.
-- **Improvement.** Order the analyst-UI spec after the simulation and make the suites create their own data.
+- **Improvement.** Run `pip-audit` in CI against the locked requirements before any release.
+
+## 21. The demonstration uses synthetic, self-generated traffic in a container
+
+- **What.** The collector demonstration ran in an Ubuntu 24.04 container with real systemd, sshd and nginx, but
+  the attacker was the same machine talking to its own address (172.24.0.3), the data volume was small
+  (about 70 events), and `sudo -l` produced no stored event. APORIA's events came from its test suites.
+- **Impact.** The results show that the pipeline works; they say nothing about real attackers, real log volume
+  or other platforms.
+- **Status.** Confirmed.
+- **Improvement.** See future scope.
+
+## Future scope
+
+Not started, in rough order of value for a real deployment:
+
+1. Production foundations: TLS termination, a backup and restore procedure with a tested restore, an
+   upgrade and rollback procedure, and a measured deployment on a real host.
+2. Load and retention testing at realistic event volumes; resource limits based on the measurements.
+3. Test infrastructure: one MongoDB database per test session (limitation 8), the APORIA spec fixes in
+   limitation 18, and `pip-audit` plus diagram rendering in CI.
+4. Collectors: a journald reader, a VM-based matrix including Rocky Linux with SELinux, and a published
+   packaging path.
+5. Detection and correlation: account-weighted incident grouping or splitting, per-account thresholds across
+   addresses, a cross-account campaign stage, and incident-level recommendations.
+6. Hardening: MongoDB read-only root (limitation 19), authentication hardening for the console beyond the
+   current controls (for example multi-factor), and email delivery with a documented SMTP reference setup.
