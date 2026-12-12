@@ -20,7 +20,7 @@ import pytest
 from soc_collector.state import CheckpointStore
 from tests.conftest import FAKE_KEY
 from tests.delivery_support import log_line
-from tests.loopback import LoopbackIngest, wait_until, write_toml
+from tests.loopback import LoopbackIngest, source_attached, wait_until, write_toml
 
 SRC = str(Path(__file__).resolve().parents[2] / "src")
 MARKER = "zq9usermarker"
@@ -75,6 +75,9 @@ class Collector:
 
     def wait_running(self) -> None:
         assert wait_until(lambda: self.lifecycle() == "running", 15), "did not start"
+        # "running" is published before the first poll attaches to the log; lines appended before
+        # the attach would be treated as old and skipped, so wait for the recorded start position.
+        assert wait_until(lambda: source_attached(self.state, self.log), 15), "did not attach"
 
     def append(self, *lines: str) -> None:
         with self.log.open("a") as handle:

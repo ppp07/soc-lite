@@ -119,6 +119,24 @@ def wait_until(
     return condition()
 
 
+def source_attached(state_dir: Path, log: Path) -> bool:
+    """True once the collector has attached to ``log`` and recorded where it starts reading.
+
+    ``lifecycle == running`` and ``delivery_status.json`` are published *before* the tailer's first
+    poll. With no checkpoint and ``from_start = false`` a source starts at the end of the file as it
+    is when the tailer attaches, so a line appended between those two moments is treated as old and
+    never sent. Tests that append lines must therefore wait for this, not for the status file. The
+    checkpoint is written (atomically, write-ahead) at attach time, and it is safe to read while the
+    collector runs because it is replaced with ``os.replace``.
+    """
+    try:
+        document = json.loads((state_dir / "checkpoint.json").read_text())
+    except (OSError, ValueError):
+        return False
+    sources = document.get("sources") if isinstance(document, dict) else None
+    return isinstance(sources, dict) and str(log) in sources
+
+
 def config_data(
     tmp_path: Path, url: str = "https://soc.example.org", **overrides: Any
 ) -> dict[str, Any]:
