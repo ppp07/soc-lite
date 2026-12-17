@@ -73,8 +73,13 @@ export async function refreshSession(
   throw new RefreshUnavailableError(last)
 }
 
-/** POST /auth/logout: revokes the refresh-token family and clears the cookie. Best effort. */
-export async function logout(): Promise<void> {
+/**
+ * POST /auth/logout: revokes the refresh-token family and clears the cookie.
+ * Resolves to `true` only when the server ACKNOWLEDGED it (204); `false` for any failure
+ * (offline, timeout, 4xx such as a CSRF refusal, 5xx), in which case the server-side family is
+ * still live until it expires. Never throws and never reports anything about the cookie itself.
+ */
+export async function logoutConfirmed(): Promise<boolean> {
   try {
     await request('/auth/logout', {
       method: 'POST',
@@ -82,7 +87,13 @@ export async function logout(): Promise<void> {
       auth: false,
       headers: CSRF_HEADERS,
     })
+    return true
   } catch {
-    // The local session is cleared regardless; the server-side family still expires on its own.
+    return false
   }
+}
+
+/** Best-effort sign-out for callers that do not need the outcome (the local session ends anyway). */
+export async function logout(): Promise<void> {
+  await logoutConfirmed()
 }

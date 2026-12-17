@@ -2,7 +2,7 @@ import { Navigate, Outlet, useLocation } from 'react-router'
 
 import { ErrorState } from '../../components/ui/ErrorState'
 import { LoadingState } from '../../components/LoadingState'
-import { LOGIN_PATH, toPath, type LoginState } from './returnTo'
+import { ADMIN_LOGIN_PATH, LOGIN_PATH, toPath, type LoginState } from './returnTo'
 import { useAuth } from './useAuth'
 
 /**
@@ -13,7 +13,7 @@ import { useAuth } from './useAuth'
  * This only shapes the UI: the API enforces authentication and roles on every request.
  */
 export function RequireAuth() {
-  const { user, restoring, restoreFailed, retryRestore } = useAuth()
+  const { user, restoring, restoreFailed, retryRestore, endedSession } = useAuth()
   const location = useLocation()
   if (user) return <Outlet />
   if (restoring) return <LoadingState />
@@ -26,6 +26,16 @@ export function RequireAuth() {
       />
     )
   }
-  const state: LoginState = { from: toPath(location) }
-  return <Navigate to={LOGIN_PATH} replace state={state} />
+  // After an explicit sign-out the page just left is not carried over: whoever signs in next
+  // starts at their own landing page. An expired session keeps it (so the same person can
+  // resume, checked at sign-in) and says why; an expired administrator goes back to the
+  // administrator entrance.
+  const state: LoginState =
+    endedSession === null
+      ? { from: toPath(location) }
+      : endedSession.reason === 'signed-out'
+        ? { reason: 'signed-out' }
+        : { from: toPath(location), reason: 'expired' }
+  const target = endedSession?.role === 'admin' ? ADMIN_LOGIN_PATH : LOGIN_PATH
+  return <Navigate to={target} replace state={state} />
 }

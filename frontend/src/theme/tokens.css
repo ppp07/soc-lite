@@ -123,6 +123,14 @@
   --color-accent-ink: var(--ref-teal-700); /* links and text on soft/bg */
   --color-focus: var(--ref-teal-600); /* focus ring */
 
+  /* ---- Colour: ink panel (deep teal). Only the administrator sign-in uses it, as a visual cue
+        that this entrance is different; text on it is asserted in tokens.contrast.test.ts. ---- */
+  --color-panel: var(--ref-teal-900);
+  --color-panel-raised: var(--ref-teal-800);
+  --color-panel-text: var(--ref-sand-50);
+  --color-panel-muted: var(--ref-sand-200);
+  --color-panel-line: var(--ref-teal-600); /* hairlines and ring strokes: decorative */
+
   /* ---- Colour: coral highlight (editorial emphasis, not severity) ---- */
   --color-coral: var(--ref-coral-600);
   --color-coral-bright: var(--ref-coral-500); /* decorative marks only */
@@ -231,6 +239,8 @@
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ease-emphasized: cubic-bezier(0.3, 0, 0, 1);
   --animate-fade-in: fade-in 160ms var(--ease-standard) both;
+  --animate-rise-in: rise-in 320ms var(--ease-emphasized) both;
+  --animate-settle: fade-in 640ms var(--ease-standard) both;
 
   @keyframes fade-in {
     from {
@@ -238,6 +248,18 @@
     }
     to {
       opacity: 1;
+    }
+  }
+
+  /* A card arriving: a short rise, not a bounce. Collapsed to ~0 by the reduced-motion rule. */
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(0.5rem);
+    }
+    to {
+      opacity: 1;
+      transform: none;
     }
   }
 }

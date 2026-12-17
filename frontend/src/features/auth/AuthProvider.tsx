@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
-import { login, logout, refreshSession, type TokenResponse } from '../../api/auth'
+import { login, logout, logoutConfirmed, refreshSession, type TokenResponse } from '../../api/auth'
 import {
   getAccessToken,
   refreshAccessToken,
@@ -9,8 +9,15 @@ import {
   setRefresher,
   setUnauthorizedHandler,
 } from '../../api/session'
-import type { SessionUser } from '../../api/schemas/workflow'
-import { AuthContext, type AuthState } from './AuthContext'
+import type { Role, SessionUser } from '../../api/schemas/workflow'
+import {
+  AuthContext,
+  WrongRoleError,
+  type AuthState,
+  type EndedSession,
+  type SignedInUser,
+  type SignInOptions,
+} from './AuthContext'
 
 /** Renew the access token this far (fraction) through its life, and never more often than this. */
 const RENEW_AT = 0.8
@@ -34,6 +41,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null)
   const [restoring, setRestoring] = useState(true)
   const [restoreFailed, setRestoreFailed] = useState(false)
+  const [endedSession, setEndedSession] = useState<EndedSession | null>(null)
+  const userRef = useRef<{ id: string; role: Role } | null>(null)
   const failures = useRef(0)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -42,18 +51,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     timer.current = null
   }, [])
 
-  const clearSession = useCallback(() => {
-    stopTimer()
-    setAccessToken(null)
-    setUser(null)
-    queryClient.clear()
-  }, [queryClient, stopTimer])
+  const clearSession = useCallback(
+    (reason?: EndedSession['reason']) => {
+      stopTimer()
+      setAccessToken(null)
+      if (reason !== undefined && userRef.current !== null) {
+        setEndedSession({ userId: userRef.current.id, role: userRef.current.role, reason })
+      }
+      userRef.current = null
+      setUser(null)
+      queryClient.clear()
+    },
+    [queryClient, stopTimer],
+  )
 
   // Mutually recursive with `apply`: a successful refresh schedules the next one.
   const scheduleRef = useRef<(ms: number) => void>(() => undefined)
 
   const apply = useCallback((response: TokenResponse) => {
     setAccessToken(response.access_token)
+    userRef.current = { id: response.user.id, role: response.user.role }
     setUser(response.user)
     scheduleRef.current(Math.max(response.expires_in * 1000 * RENEW_AT, MIN_RENEW_MS))
   }, [])
@@ -64,7 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       timer.current = setTimeout(() => {
         refreshAccessToken().then(
           (token) => {
-            if (token === null) clearSession() // the session really ended (revoked/expired)
+            if (token === null) clearSession('expired') // the session really ended (revoked/expired)
           },
           () => {
             // Transient (offline, server trouble): stay signed in and try again, a bounded
@@ -79,7 +96,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [clearSession, stopTimer])
 
   useEffect(() => {
-    setUnauthorizedHandler(clearSession)
+    setUnauthorizedHandler(() => {
+      clearSession('expired')
+    })
     setRefresher(async () => {
       const response = await refreshSession()
       if (response === null) return null
@@ -134,16 +153,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const signIn = useCallback(
-    async (username: string, password: string) => {
-      apply(await login(username, password))
+    async (username: string, password: string, options?: SignInOptions): Promise<SignedInUser> => {
+      const response = await login(username, password)
+      if (options?.requireRole !== undefined && response.user.role !== options.requireRole) {
+        // Authenticated, but not for this entry point: revoke the refresh family the login just
+        // started (the same call as signing out) and never expose the session to the UI. Local
+        // state is cleared whatever the server says; the outcome is reported, not assumed.
+        const revoked = await logoutConfirmed()
+        clearSession()
+        throw new WrongRoleError(revoked)
+      }
+      apply(response)
+      return { id: response.user.id, username: response.user.username, role: response.user.role }
     },
-    [apply],
+    [apply, clearSession],
   )
 
   const signOut = useCallback(() => {
     void logout() // revoke server-side; the cookie is HttpOnly, so only the server can clear it
-    clearSession()
+    clearSession('signed-out')
   }, [clearSession])
+
+  const retryRevocation = useCallback(() => logoutConfirmed(), [])
 
   const value = useMemo<AuthState>(
     () => ({
@@ -153,10 +184,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       retryRestore,
       canWrite: user?.role === 'analyst' || user?.role === 'admin',
       isAdmin: user?.role === 'admin',
+      endedSession,
       signIn,
       signOut,
+      retryRevocation,
     }),
-    [user, restoring, restoreFailed, retryRestore, signIn, signOut],
+    [user, restoring, restoreFailed, retryRestore, endedSession, signIn, signOut, retryRevocation],
   )
   return <AuthContext value={value}>{children}</AuthContext>
 }

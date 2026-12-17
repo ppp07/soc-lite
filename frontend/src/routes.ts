@@ -126,6 +126,11 @@ export const NAV_ITEMS: readonly (RouteMeta & { readonly key: RouteKey })[] = (
 ).map((key) => ({ key, ...ROUTES[key] }))
 
 export const DEFAULT_PATH = ROUTES.dashboard.path
+export const ADMIN_PATH = ROUTES.admin.path
+
+/** Where a freshly signed-in user starts, by the role the SERVER reported. Administrators open Administration. */
+export const landingPathFor = (role: string): string =>
+  role === 'admin' ? ADMIN_PATH : DEFAULT_PATH
 
 export function formatDocumentTitle(title: string): string {
   return `${title} · ${APP_NAME}`

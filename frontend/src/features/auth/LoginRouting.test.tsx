@@ -37,14 +37,13 @@ describe('route guard', () => {
     },
   )
 
-  it('keeps the shell (sidebar, banner) around the login card', async () => {
+  it('shows the login card on its own: no sidebar, top bar or sample-data label', async () => {
     renderApp('/alerts')
     await screen.findByRole('heading', { level: 1, name: 'Sign in' })
-    expect(screen.getByRole('navigation', { name: 'Primary' })).toBeVisible()
+    expect(screen.queryByRole('navigation', { name: 'Primary' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('banner')).not.toBeInTheDocument()
+    expect(screen.queryByText('Sample data')).not.toBeInTheDocument()
     expect(screen.getByRole('main')).toContainElement(screen.getByLabelText('Username'))
-    // The card is centred inside <main> (a flex column whose child centres it).
-    expect(screen.getByRole('main').classList).toContain('flex-col')
-    expect(screen.getByRole('main').classList).toContain('flex')
   })
 
   it('moves focus to the sign-in heading after being redirected', async () => {
@@ -255,9 +254,10 @@ describe('role permissions on administrative pages', () => {
     },
   )
 
-  it('shows no admin areas to a signed-out visitor on the login page', async () => {
+  it('renders no application navigation at all for a signed-out visitor on the login page', async () => {
     renderApp('/login')
-    const nav = await screen.findByRole('navigation', { name: 'Primary' })
-    expect(within(nav).queryByRole('link', { name: /^Administration/ })).not.toBeInTheDocument()
+    await screen.findByRole('heading', { level: 1, name: 'Sign in' })
+    expect(screen.queryByRole('navigation', { name: 'Primary' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /^Administration/ })).not.toBeInTheDocument()
   })
 })

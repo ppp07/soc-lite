@@ -1,9 +1,7 @@
-import { Suspense, useRef, useState } from 'react'
+import { Suspense, useRef, useState, type ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router'
 
 import { LoadingState } from '../components/LoadingState'
-import { LOGIN_PATH } from '../features/auth/returnTo'
-import { cx } from '../lib/cx'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { MobileDrawer } from './MobileDrawer'
 import { Sidebar } from './Sidebar'
@@ -15,7 +13,8 @@ import { Topbar } from './Topbar'
 export const DESKTOP_QUERY = '(min-width: 64rem)'
 const DRAWER_ID = 'mobile-nav'
 
-export default function AppShell() {
+/** `children` replaces the routed <Outlet/> (used by the catch-all route, which sits outside the route tree). */
+export default function AppShell({ children }: { children?: ReactNode }) {
   const isDesktop = useMediaQuery(DESKTOP_QUERY)
   const { pathname } = useLocation()
   const menuButtonRef = useRef<HTMLButtonElement>(null)
@@ -45,14 +44,9 @@ export default function AppShell() {
         <main
           id="main"
           tabIndex={-1}
-          className={cx(
-            'mx-auto w-full max-w-7xl flex-1 px-gutter py-section outline-none',
-            pathname === LOGIN_PATH && 'flex flex-col',
-          )}
+          className="mx-auto w-full max-w-7xl flex-1 px-gutter py-section outline-none"
         >
-          <Suspense fallback={<LoadingState />}>
-            <Outlet />
-          </Suspense>
+          <Suspense fallback={<LoadingState />}>{children ?? <Outlet />}</Suspense>
         </main>
       </div>
       {isDesktop ? null : (

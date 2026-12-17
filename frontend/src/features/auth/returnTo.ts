@@ -1,4 +1,6 @@
 export const LOGIN_PATH = '/login'
+/** The administrator entry point. A UX distinction only: the API decides who is an admin. */
+export const ADMIN_LOGIN_PATH = '/login/admin'
 
 interface Located {
   pathname: string
@@ -25,6 +27,19 @@ export function safeReturnPath(value: unknown, fallback: string): string {
 export const toPath = ({ pathname, search = '', hash = '' }: Located): string =>
   `${pathname}${search}${hash}`
 
+/** Why the visitor is on a sign-in page. Only these two literals are ever honoured. */
+export type LoginReason = 'expired' | 'signed-out'
+
 export interface LoginState {
   from?: string
+  reason?: LoginReason
+}
+
+/** Router state is not trusted input: read it field by field, keeping only known values. */
+export function readLoginState(state: unknown): { from: string; reason: LoginReason | null } {
+  const raw = (typeof state === 'object' && state !== null ? state : {}) as Record<string, unknown>
+  return {
+    from: safeReturnPath(raw.from, ''),
+    reason: raw.reason === 'expired' || raw.reason === 'signed-out' ? raw.reason : null,
+  }
 }
