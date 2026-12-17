@@ -12,7 +12,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 : "${TEST_MONGODB_URI:?set TEST_MONGODB_URI to the throwaway MongoDB (scripts/test-mongo.sh up)}"
 WEB_PORT=${E2E_WEB_PORT:-5174}
 API_PORT=${E2E_API_PORT:-8100}
-CREDS=$(mktemp -t soclite-e2e-creds)
+# Template with X's: portable (GNU mktemp rejects `-t name` without them).
+CREDS=$(mktemp "${TMPDIR:-/tmp}/soclite-e2e-creds.XXXXXX")
 chmod 600 "$CREDS"
 export E2E_CREDENTIALS_FILE=$CREDS E2E_WEB_ORIGIN="http://localhost:${WEB_PORT}" E2E_API_PORT=$API_PORT
 

@@ -277,6 +277,16 @@ block a production deployment; that is stated where it applies.
 - **Status.** Confirmed.
 - **Improvement.** See future scope.
 
+## 22. Assistive-technology and cross-browser coverage of the sign-in pages (Day 34)
+
+- **What.** The sign-in pages are verified by automated Chromium tests (including emulated forced colours,
+  reduced motion and zoom-equivalent viewports), not by people. No screen reader, password manager, Windows
+  High Contrast, real browser zoom, Firefox or WebKit run has been done. The checklist is in
+  `docs/DAY-34-REPORT.md` section 7.
+- **Impact.** Announcement behaviour and autofill in real products are unconfirmed.
+- **Status.** Confirmed gap; no defect is known.
+- **Improvement.** A manual pass with VoiceOver and NVDA, 1Password/Chrome autofill, and a Firefox/WebKit Playwright project.
+
 ## Future scope
 
 Not started, in rough order of value for a real deployment:

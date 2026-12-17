@@ -24,8 +24,11 @@ export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
   workers: 1,
+  // Never retry: a flaky browser test is a finding to fix, not to hide. CI adds an HTML report
+  // (uploaded as an artifact on failure) and refuses a stray test.only.
+  forbidOnly: Boolean(process.env.CI),
   retries: 0,
-  reporter: [['list']],
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
   use: {
     baseURL: `http://localhost:${webPort}`,
     trace: 'retain-on-failure',
