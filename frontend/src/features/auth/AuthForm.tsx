@@ -139,10 +139,14 @@ export function AuthForm({
           titleAs="h1"
           titleId={`${id}-title`}
           titleRef={headingRef}
+          titleClassName="type-display text-2xl"
           description={description}
         />
         <CardBody className="space-y-4">
-          <p role="alert" className="rounded-md bg-coral-soft p-3 text-coral-ink">
+          <p
+            role="alert"
+            className="animate-fade-in rounded-md bg-coral-soft p-3 text-coral-ink forced-colors:border"
+          >
             {wrongRoleUnconfirmedMessage}
             {retryFailed ? ' It still could not be confirmed.' : ''}
           </p>
@@ -172,6 +176,17 @@ export function AuthForm({
 
   const userErr = fieldErrors.username
   const passErr = fieldErrors.password
+  const noticeId = `${id}-notice`
+  const formErrId = `${id}-form-err`
+  const showNotice = reason !== null && !error
+  // The notice is read when the first field gets focus (a live region present at page load is
+  // not reliably announced); the failure message is read when focus returns to the password.
+  const userDescribedBy =
+    [showNotice ? noticeId : null, userErr ? `${id}-user-err` : null].filter(Boolean).join(' ') ||
+    undefined
+  const passDescribedBy =
+    [error ? formErrId : null, passErr ? `${id}-pass-err` : null].filter(Boolean).join(' ') ||
+    undefined
 
   return (
     <>
@@ -181,6 +196,7 @@ export function AuthForm({
           titleAs="h1"
           titleId={`${id}-title`}
           titleRef={headingRef}
+          titleClassName="type-display text-2xl"
           description={description}
         />
         <CardBody>
@@ -188,8 +204,28 @@ export function AuthForm({
             onSubmit={(e) => void submit(e)}
             noValidate
             aria-busy={busy || undefined}
-            className="space-y-4"
+            className="space-y-5"
           >
+            {showNotice ? (
+              <p
+                id={noticeId}
+                role="status"
+                className="animate-fade-in rounded-md bg-accent-soft p-3 text-accent-ink forced-colors:border"
+              >
+                {reason === 'expired'
+                  ? 'Your session has ended. Sign in again to continue.'
+                  : 'You have been signed out.'}
+              </p>
+            ) : null}
+            {error ? (
+              <p
+                id={formErrId}
+                role="alert"
+                className="animate-fade-in rounded-md bg-coral-soft p-3 text-coral-ink forced-colors:border"
+              >
+                {error}
+              </p>
+            ) : null}
             <Field label="Username" htmlFor={`${id}-user`}>
               <TextInput
                 ref={usernameRef}
@@ -201,15 +237,16 @@ export function AuthForm({
                 required
                 maxLength={64}
                 readOnly={busy}
+                className="min-h-11"
                 aria-invalid={userErr ? true : undefined}
-                aria-describedby={userErr ? `${id}-user-err` : undefined}
+                aria-describedby={userDescribedBy}
                 value={username}
                 onChange={(e) => {
                   setUsername(e.target.value)
                 }}
               />
               {userErr ? (
-                <p id={`${id}-user-err`} className="mt-1 text-xs text-coral-ink">
+                <p id={`${id}-user-err`} className="mt-1.5 text-sm text-coral-ink">
                   {userErr}
                 </p>
               ) : null}
@@ -226,8 +263,8 @@ export function AuthForm({
                   maxLength={128}
                   readOnly={busy}
                   aria-invalid={passErr ? true : undefined}
-                  aria-describedby={passErr ? `${id}-pass-err` : undefined}
-                  className="pr-11"
+                  aria-describedby={passDescribedBy}
+                  className="min-h-11 pr-12"
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value)
@@ -240,7 +277,7 @@ export function AuthForm({
                   onClick={() => {
                     setShowPassword((v) => !v)
                   }}
-                  className="absolute inset-y-0 right-0 grid w-10 place-items-center rounded-md text-text-muted transition-colors duration-(--duration-fast) ease-standard hover:text-text"
+                  className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-md text-text-muted transition-colors duration-(--duration-fast) ease-standard hover:text-text"
                 >
                   {showPassword ? (
                     <EyeOff className="size-4" aria-hidden="true" />
@@ -250,40 +287,25 @@ export function AuthForm({
                 </button>
               </div>
               {passErr ? (
-                <p id={`${id}-pass-err`} className="mt-1 text-xs text-coral-ink">
+                <p id={`${id}-pass-err`} className="mt-1.5 text-sm text-coral-ink">
                   {passErr}
                 </p>
               ) : null}
             </Field>
-            {reason !== null && !error ? (
-              <p role="status" className="rounded-md bg-accent-soft p-3 text-accent-ink">
-                {reason === 'expired'
-                  ? 'Your session has ended. Sign in again to continue.'
-                  : 'You have been signed out.'}
-              </p>
-            ) : null}
-            {error ? (
-              <p
-                role="alert"
-                className="animate-fade-in rounded-md bg-coral-soft p-3 text-coral-ink"
-              >
-                {error}
-              </p>
-            ) : null}
             <Button
               type="submit"
+              size="lg"
               loading={busy}
               className="w-full"
               leadingIcon={<LogIn className="size-4" aria-hidden="true" />}
             >
               {submitLabel}
             </Button>
-            {done ? (
-              <p role="status" className="sr-only">
-                Signed in. Redirecting…
-              </p>
-            ) : null}
-            {note ? <p className="text-xs text-text-subtle">{note}</p> : null}
+            {/* Persistent polite region: loading and success are spoken, not only drawn. */}
+            <span aria-live="polite" className="sr-only">
+              {done ? 'Signed in. Redirecting…' : busy ? 'Signing in…' : ''}
+            </span>
+            {note ? <p className="text-xs leading-relaxed text-text-subtle">{note}</p> : null}
           </form>
         </CardBody>
       </Card>

@@ -15,12 +15,16 @@ export function Wordmark({ className = '', tone = 'default' }: WordmarkProps) {
           cy="16"
           r="9"
           fill="none"
-          className={inverse ? 'stroke-panel-text' : 'stroke-accent'}
+          className={
+            inverse ? 'stroke-panel-text forced-colors:stroke-[CanvasText]' : 'stroke-accent'
+          }
           strokeWidth="2.5"
         />
         <path
           d="M16 7v4M16 21v4M7 16h4M21 16h4"
-          className={inverse ? 'stroke-panel-text' : 'stroke-accent'}
+          className={
+            inverse ? 'stroke-panel-text forced-colors:stroke-[CanvasText]' : 'stroke-accent'
+          }
           strokeWidth="2.5"
           strokeLinecap="round"
         />

@@ -35,7 +35,10 @@ export default function AdminLoginPage() {
   if (restoring) return null
   const otherEntrance = (
     <p className="text-center text-sm text-text-muted">
-      <Link to={LOGIN_PATH} className="font-medium text-accent-ink underline underline-offset-2">
+      <Link
+        to={LOGIN_PATH}
+        className="inline-block py-1.5 font-medium text-accent-ink underline underline-offset-2"
+      >
         ← Analyst sign-in
       </Link>
     </p>
@@ -58,7 +61,7 @@ export default function AdminLoginPage() {
               description={`You are signed in as ${user.username} (${user.role}).`}
             />
             <CardBody className="space-y-4">
-              <p className="flex items-start gap-2 rounded-md bg-coral-soft p-3 text-coral-ink">
+              <p className="flex animate-fade-in items-start gap-2 rounded-md bg-coral-soft p-3 text-coral-ink forced-colors:border">
                 <ShieldOff className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 <span>This account does not have administrator access.</span>
               </p>

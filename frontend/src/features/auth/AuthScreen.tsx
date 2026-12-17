@@ -25,7 +25,7 @@ function Rings({ variant }: { variant: Variant }) {
       viewBox="0 0 320 320"
       aria-hidden="true"
       focusable="false"
-      className="pointer-events-none absolute -right-24 -bottom-24 size-[26rem] animate-settle max-lg:hidden"
+      className="pointer-events-none absolute -right-24 -bottom-24 size-[26rem] animate-settle max-lg:hidden forced-colors:hidden"
     >
       <g fill="none" stroke={stroke} strokeWidth="1">
         <circle cx="160" cy="160" r="150" />

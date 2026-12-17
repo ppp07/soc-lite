@@ -39,7 +39,7 @@ export default function LoginPage() {
             Administrator?{' '}
             <Link
               to={ADMIN_LOGIN_PATH}
-              className="font-medium text-accent-ink underline underline-offset-2"
+              className="inline-block py-1.5 font-medium text-accent-ink underline underline-offset-2"
             >
               Administrator sign-in
             </Link>

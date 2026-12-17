@@ -415,3 +415,192 @@ test.describe('[mocked API] not-found page', () => {
     await expect(page.getByRole('navigation', { name: 'Primary' })).toBeVisible()
   })
 })
+
+test.describe('[mocked API] Day 34 refinements', () => {
+  for (const { portal, path } of PORTALS) {
+    test(`${portal}: controls are at least 44 px and the other-entrance link at least 24 px`, async ({
+      page,
+    }) => {
+      await mockApi(page)
+      await page.goto(path)
+      await usernameField(page).waitFor()
+      const heights = await page.evaluate(() => {
+        const h = (s: string) => document.querySelector(s)?.getBoundingClientRect().height ?? 0
+        const link = [...document.querySelectorAll('main a')].find((a) =>
+          a.getAttribute('href')?.startsWith('/login'),
+        )
+        return {
+          user: h('input[name=username]'),
+          pass: h('input[name=password]'),
+          toggle: h('button[aria-pressed]'),
+          submit: h('form button[type=submit]'),
+          link: link?.getBoundingClientRect().height ?? 0,
+        }
+      })
+      expect(heights.user).toBeGreaterThanOrEqual(44)
+      expect(heights.pass).toBeGreaterThanOrEqual(44)
+      expect(heights.toggle).toBeGreaterThanOrEqual(44)
+      expect(heights.submit).toBeGreaterThanOrEqual(44)
+      expect(heights.link).toBeGreaterThanOrEqual(24)
+    })
+
+    test(`${portal}: the failure message comes before the fields and describes the password`, async ({
+      page,
+    }) => {
+      await mockApi(page, { login: 'bad' })
+      await page.goto(path)
+      await fillCredentials(page, NAME, SECRET)
+      await page.getByRole('button', { name: submitName(portal), exact: true }).click()
+      const alert = page.getByRole('alert')
+      await expect(alert).toBeVisible()
+      const id = await alert.getAttribute('id')
+      expect(id).toBeTruthy()
+      await expect(passwordField(page)).toHaveAttribute(
+        'aria-describedby',
+        new RegExp(`\\b${id}\\b`),
+      )
+      const before = await page.evaluate(() => {
+        const a = document.querySelector('[role=alert]') as Element
+        const u = document.querySelector('input[name=username]') as Element
+        return Boolean(a.compareDocumentPosition(u) & Node.DOCUMENT_POSITION_FOLLOWING)
+      })
+      expect(before).toBe(true)
+    })
+
+    test(`${portal}: loading and success are spoken through a persistent polite region`, async ({
+      page,
+    }) => {
+      let release: () => void = () => undefined
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      await page.route('**/api/v1/auth/refresh', (route) => json(route, 401, { status: 401 }))
+      await page.route('**/api/v1/auth/login', async (route) => {
+        await gate
+        await json(route, 401, { type: 't', title: 'Unauthorized', status: 401 })
+      })
+      await page.goto(path)
+      const live = page.locator('form [aria-live=polite]')
+      await expect(live).toHaveText('')
+      await fillCredentials(page, NAME, SECRET)
+      await page.getByRole('button', { name: submitName(portal), exact: true }).click()
+      await expect(live).toHaveText('Signing in…')
+      release()
+      await expect(page.getByRole('alert')).toBeVisible()
+      await expect(live).toHaveText('')
+    })
+
+    test(`${portal}: forced-colors keeps borders on the card, button and messages`, async ({
+      page,
+    }) => {
+      await mockApi(page, { login: 'bad' })
+      await page.emulateMedia({ forcedColors: 'active' })
+      await page.goto(path)
+      await fillCredentials(page, NAME, SECRET)
+      await page.getByRole('button', { name: submitName(portal), exact: true }).click()
+      await expect(page.getByRole('alert')).toBeVisible()
+      const borders = await page.evaluate(() => {
+        const w = (s: string) =>
+          parseFloat(getComputedStyle(document.querySelector(s) as Element).borderTopWidth)
+        return {
+          submit: w('form button[type=submit]'),
+          alert: w('[role=alert]'),
+          input: w('input[name=username]'),
+          card: w('main section, main [aria-labelledby]'),
+        }
+      })
+      expect(borders.submit).toBeGreaterThan(0)
+      expect(borders.alert).toBeGreaterThan(0)
+      expect(borders.input).toBeGreaterThan(0)
+      expect(borders.card).toBeGreaterThan(0)
+    })
+
+    for (const [width, height] of [
+      [640, 360], // 200 % zoom of 1280x720
+      [427, 240], // 300 %
+      [320, 256], // 400 %, the WCAG reflow reference
+    ] as const) {
+      test(`${portal}: reflows without horizontal scrolling at ${String(width)}x${String(height)} (zoom equivalent)`, async ({
+        page,
+      }) => {
+        await mockApi(page)
+        await page.setViewportSize({ width, height })
+        await page.goto(path)
+        await usernameField(page).waitFor()
+        for (const control of [
+          usernameField(page),
+          passwordField(page),
+          page.getByRole('button', { name: submitName(portal), exact: true }),
+        ]) {
+          await control.focus()
+          const box = await control.boundingBox()
+          expect(box).not.toBeNull()
+          expect(box?.x).toBeGreaterThanOrEqual(0)
+          expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width)
+        }
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        )
+        expect(overflow).toBe(0)
+      })
+    }
+  }
+
+  for (const { portal, path } of PORTALS) {
+    test(`${portal}: autofill attributes are present and the show-password toggle keeps the value and never submits`, async ({
+      page,
+    }) => {
+      const calls = await mockApi(page)
+      await page.goto(path)
+      await expect(usernameField(page)).toHaveAttribute('autocomplete', 'username')
+      await expect(usernameField(page)).toHaveAttribute('name', 'username')
+      await expect(passwordField(page)).toHaveAttribute('autocomplete', 'current-password')
+      await expect(passwordField(page)).toHaveAttribute('name', 'password')
+      const toggle = page.getByRole('button', { name: 'Show password', exact: true })
+      await expect(toggle).toHaveAttribute('type', 'button')
+      await fillCredentials(page, NAME, SECRET)
+      await toggle.click()
+      await expect(passwordField(page)).toHaveAttribute('type', 'text')
+      await expect(passwordField(page)).toHaveValue(SECRET)
+      await toggle.click()
+      await expect(passwordField(page)).toHaveAttribute('type', 'password')
+      await expect(passwordField(page)).toHaveValue(SECRET)
+      expect(calls.login).toBe(0)
+      expect(new URL(page.url()).pathname).toBe(path)
+    })
+  }
+
+  test('reduced motion also collapses the error message entrance', async ({ page }) => {
+    await mockApi(page, { login: 'bad' })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto('/login')
+    await fillCredentials(page, NAME, SECRET)
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    const alert = page.getByRole('alert')
+    await expect(alert).toBeVisible()
+    const d = await alert.evaluate((el) => getComputedStyle(el).animationDuration)
+    expect(parseFloat(d)).toBeLessThan(0.001)
+  })
+
+  test('the signed-out notice sits above the fields and is read with the username', async ({
+    page,
+  }) => {
+    await mockApi(page)
+    await page.goto('/login')
+    await fillCredentials(page, NAME, SECRET)
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expectPath(page, '/dashboard')
+    await page.getByRole('button', { name: /sign out/i }).click()
+    await expectPath(page, '/login')
+    const notice = page.getByRole('status').filter({ hasText: 'You have been signed out.' })
+    await expect(notice).toBeVisible()
+    const id = await notice.getAttribute('id')
+    await expect(usernameField(page)).toHaveAttribute('aria-describedby', new RegExp(`\\b${id}\\b`))
+    const before = await page.evaluate(() => {
+      const n = document.querySelector('form [role=status]') as Element
+      const u = document.querySelector('input[name=username]') as Element
+      return Boolean(n.compareDocumentPosition(u) & Node.DOCUMENT_POSITION_FOLLOWING)
+    })
+    expect(before).toBe(true)
+  })
+})

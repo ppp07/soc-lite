@@ -71,6 +71,8 @@ Outside `AppShell`, in `AuthLayout`: no sidebar, top bar, data-source label or l
 - **Analyst sign-in `/login`**: ivory-sunken panel, an overline with a small coral dot, a Fraunces headline, a short description, a mono caption, and quiet sighting rings drawn with `border-strong`.
 - **Administrator sign-in `/login/admin`**: the same composition and the same form, with the deep-teal `panel`, an "Administrator access" overline, a single coral hairline, and rings in `panel-line`. Related but immediately distinguishable; not a separate design system.
 - The form is one shared component. Entrances differ in presentation only; which role is admitted is decided by the server's answer.
+- **Sizing.** Sign-in inputs, the password toggle and the submit button are 44 px (`Button size="lg"`, `min-h-11`); the card title is a 1.5 rem Fraunces `h1`; the "other entrance" link has a 24 px+ target. The rest of the application keeps 40 px controls.
+- **Message placement.** The notice and the failure message sit at the top of the form, before the fields, so reading order matches announcement order. The notice is linked to the username field (`aria-describedby`) and the failure message to the password field, so each is read again when focus reaches that field. A persistent polite region (no role, so it never competes with the notice) says "Signing in…" and "Signed in. Redirecting…".
 - **Notices** use the existing tints, never new colours: an `accent-soft` status line for "Your session has ended. Sign in again to continue." and "You have been signed out." (`role="status"`), and a `coral-soft` alert for failures (`role="alert"`). A notice states what happened and never shows session details.
 - **Honest outcomes.** If a sign-in must be undone (a non-administrator on the administrator entrance), the page says "signed out" only when the server confirmed it. Otherwise it warns that confirmation failed, offers a retry, and keeps the form away so nobody signs in on top of a live session.
 - **Not-found for signed-out visitors** is a standalone page (no navigation, a link to sign in). Signed-in users keep the shell.
@@ -80,6 +82,7 @@ Outside `AppShell`, in `AuthLayout`: no sidebar, top bar, data-source label or l
 Restraint. Motion explains a change; it never decorates.
 
 - Durations `--duration-fast` 120 ms, `base` 200 ms, `slow` 320 ms; easings `ease-standard`, `ease-emphasized`.
+- Sign-in motion, all CSS: the form column rises in once (`rise-in`), the decorative rings fade in once (`settle`), and notices and failure messages fade in (`fade-in`, 160 ms). Nothing delays interaction (inputs are usable while the entrance plays) and nothing moves continuously except the loading spinner.
 - Keyframe tokens: `fade-in` (160 ms), `rise-in` (320 ms, a short 0.5 rem rise for an arriving card), `settle` (640 ms fade for large, quiet decoration). Skeleton `animate-pulse` and the button spinner are the only repeating motion, and only while loading.
 - No parallax, no looping backgrounds, no attention-seeking effects, and no animation library: CSS keyframes and transitions only.
 - `prefers-reduced-motion: reduce` collapses all animation and transition durations globally (`base.css`); charts also stop animating through `usePrefersReducedMotion`.
@@ -90,7 +93,8 @@ Restraint. Motion explains a change; it never decorates.
 - A 2 px teal focus ring (`:focus-visible`, offset 2 px) on every interactive element, with a forced-colors fallback.
 - Landmarks: skip link first, one `main`, one `h1` per page. The sign-in pages have no `banner`/`navigation`.
 - Errors are announced (`role="alert"`) and linked to their fields; busy states use `aria-busy`; status text uses polite live regions.
-- Controls are at least 40 px tall; disabled placeholders are truly disabled.
+- Controls are at least 40 px tall (44 px on the sign-in pages); disabled placeholders are truly disabled.
+- **Forced colours** (`forced-colors: active`): backgrounds are dropped, so every meaning carried by a fill also has a border. Buttons get a `ButtonText` border, notices and alerts a border, the decorative rings are hidden, and the inverse wordmark strokes use `CanvasText`. Verified in an emulated forced-colors browser, not on Windows High Contrast.
 - Keyboard first: every flow works without a pointer; modals and drawers use native `<dialog>` and restore focus.
 
 ## 8. Responsive behaviour
