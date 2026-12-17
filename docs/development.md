@@ -59,6 +59,18 @@ npm run preview           # serve the production build locally
   secrets in them.
 - **Sample-data states (dev/test only):** append `?sample=slow|empty|error|flaky` to the
   dashboard URL to see loading, empty, error and retry states. Production builds ignore it.
+- **Browser tests (Playwright).** Two projects, deliberately separate:
+  - `npm run e2e` runs the **mocked** project: every `/api` call is answered by the test, no
+    backend needed. It proves the UI (layouts, keyboard, focus, announcements, motion) and
+    nothing about the real backend.
+  - `npm run e2e:real` runs the **real-backend** project through `scripts/e2e-real-backend.sh`:
+    the real FastAPI app on the throwaway MongoDB (`TEST_MONGODB_URI`, from
+    `scripts/test-mongo.sh up`), disposable accounts with random per-run passwords (written to a
+    0600 temp file, never printed, removed on exit), real cookies, real refresh-token revocation.
+    The harness refuses a non-loopback MongoDB, never reads `.env`, never touches the Compose
+    stack, and drops its own database on exit. Rate limiting and lockout stay on.
+  - First run: `npx playwright install chromium`, or point `E2E_CHROMIUM_PATH` at an installed
+    Chromium. Test titles carry `[mocked API]` or `[real backend]` so results are never mixed up.
 - **Production build:** `npm run build` emits static files to `frontend/dist/` (git-ignored).
   The Docker image serves it with nginx (see [Docker](#docker) below).
 
