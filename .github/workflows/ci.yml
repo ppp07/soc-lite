@@ -20,7 +20,10 @@ jobs:
   backend:
     name: Backend (lint, types, tests)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 45, not 30: the run of 2026-12-17 completed all 1,906 tests in 28m19s (the job in 29m58s),
+    # i.e. it narrowly escaped the old 30-minute limit. Earlier runs took 19 to 30 minutes. The slow
+    # tests are synthetic ML/benchmark runs and all stay enabled; this only adds headroom.
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: backend
