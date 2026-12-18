@@ -133,3 +133,14 @@ Sections 1-9 above are the state before this pass and are kept as written. Where
 | Frontend, mocked Playwright | not re-run: no frontend file changed |
 
 Cleanup after the runs: no leftover databases or credentials file, nothing listening on the harness ports.
+
+## 11. CI failure on the merged head, and the fix (a latent test race)
+
+CI run `50327762373` on `b06dd66` (and the PR's own run) failed one job: **Browser tests (Playwright, real backend)**, 20 of 21 passed. The failing test was `an administrator whose session ends returns to the administrator sign-in and resumes` (Day 33); it timed out clicking the sidebar "Audit" link.
+
+**Diagnosis, from the uploaded failure artifact and a reproduction:** the failure screenshot and page snapshot show the page already on "Administrator sign-in" with "Your session has ended", before the click. The product was right; the test lost a race. A scratch test (deleted, never committed) deactivated the same account and made no click: the page left `/admin` **by itself 271 ms later**. The write is pushed to the open administration page; it refetches users and API keys, gets a real 401, its refresh is refused, and the session ends. The old test assumed its click would arrive first. It did in earlier local and CI runs by timing, so the test was latent-racy since Day 33 and my earlier "21 passed" reports did not reveal it. The merge brought newer dependencies (react-query, router, vite); I did not establish whether they changed the timing, only that the dependence on timing was the defect. Backend, Collector, Frontend, mocked Playwright, Docker and gitleaks all passed on the same run.
+
+**Fix (test only; no product code, no assertion weakened):**
+- The click-path test now blocks only the live-update stream (`**/api/v1/stream`), so the first request after the deactivation is the click and gets the real 401, as the test always intended; every later assertion is unchanged (correct portal, notice, standalone page, same administrator resumes at `/audit`).
+- A new test covers the push path that the old one accidentally raced against: no click, the page ends the session itself, and the same administrator resumes at `/admin`, the page they were on. It waits by assertion, never by a fixed delay.
+- Locally: both tests plus the analyst expiry test passed **18 of 18** over 6 repeats; the whole real-backend project passes **22**, and cleanup left no databases or credentials file.

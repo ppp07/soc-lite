@@ -399,10 +399,16 @@ test.describe('[real backend] session expiry', () => {
     await expectPath(page, '/events')
   })
 
-  test('an administrator whose session ends returns to the administrator sign-in and resumes', async ({
+  test('an administrator whose session ends on their next request returns to the administrator sign-in and resumes', async ({
     page,
     playwright,
   }) => {
+    // The administration pages also receive live updates: a write is pushed to the open page,
+    // which refetches and finds out about the deactivation on its own within a few hundred
+    // milliseconds (see the next test). That would race this test's click, so the live stream
+    // is blocked here; everything else is the real server. This test is about the CLICK path:
+    // the first request after the account was deactivated gets a real 401.
+    await page.route('**/api/v1/stream', (route) => route.abort())
     const user = acct('expiry_admin')
     await signInVia(page, 'admin', user)
     await expectPath(page, '/admin')
@@ -421,6 +427,32 @@ test.describe('[real backend] session expiry', () => {
     await fillCredentials(page, user.username, user.password)
     await page.getByRole('button', { name: submitName('admin'), exact: true }).click()
     await expectPath(page, '/audit') // same administrator: resumes where they were
+  })
+
+  test('an administrator whose account is deactivated while a page is open is signed out by the page itself and resumes', async ({
+    page,
+    playwright,
+  }) => {
+    // No click: the deactivation is pushed to the open page, its refetch gets a real 401, the
+    // refresh is refused, and the session ends at once. Measured at about 270 ms; waited for
+    // by assertion, never by a fixed delay.
+    const user = acct('expiry_admin')
+    await signInVia(page, 'admin', user)
+    await expectPath(page, '/admin')
+    const actor = await apiLogin(playwright, acct('admin'))
+    await setActive(playwright, actor.token, user.username, false)
+
+    await expectPath(page, '/login/admin')
+    await expect(page.getByText('Your session has ended. Sign in again to continue.')).toBeVisible()
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Administrator sign-in' }),
+    ).toBeVisible()
+    await expectStandalone(page)
+
+    await setActive(playwright, actor.token, user.username, true)
+    await fillCredentials(page, user.username, user.password)
+    await page.getByRole('button', { name: submitName('admin'), exact: true }).click()
+    await expectPath(page, '/admin') // the page they were on when the session ended
   })
 })
 
