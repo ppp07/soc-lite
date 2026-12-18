@@ -1,6 +1,7 @@
 """Authentication, RBAC, user management and audit trail against a real MongoDB."""
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import jwt
 import pytest
@@ -14,6 +15,189 @@ from tests.integration.helpers import API, PASSWORD, Seeder, bearer, login
 pytestmark = pytest.mark.mongo
 
 # --- login / token -----------------------------------------------------------------------
+
+
+def test_a_cross_site_form_or_simple_request_cannot_log_a_victim_in(
+    db_client: TestClient, seed: Seeder
+) -> None:
+    """Login CSRF guard, pinned (Day 35 investigation; see docs/DAY-35-REPORT.md).
+
+    ``SameSite=Strict`` does NOT protect login: browsers store a cookie set by a cross-site
+    response (verified in Chromium on Day 35). What protects it today is that (1) the endpoint
+    parses only ``application/json``, so an HTML form or a ``no-cors`` fetch, which can send only
+    CORS-safelisted content types, never produces a login, and (2) a JSON request from another
+    origin needs a preflight that only allow-listed origins pass. Both are implicit properties
+    of the framework and the CORS config, not an explicit check, so this test pins them: a
+    body with the RIGHT credentials in any form-reachable encoding must be refused, set no
+    cookie, and the preflight from a foreign origin must not be approved. Since Day 35 a
+    third, explicit layer refuses a foreign ``Origin`` outright (see the Origin tests below).
+    """
+    seed.user("alice", "analyst")
+    valid = f'{{"username": "alice", "password": "{PASSWORD}"}}'
+    from urllib.parse import urlencode
+
+    attempts = {
+        "text/plain": valid,
+        "text/plain;charset=UTF-8": valid,
+        "application/x-www-form-urlencoded": urlencode({"username": "alice", "password": PASSWORD}),
+        "multipart/form-data; boundary=x": (
+            '--x\r\nContent-Disposition: form-data; name="username"\r\n\r\nalice\r\n'
+            f'--x\r\nContent-Disposition: form-data; name="password"\r\n\r\n{PASSWORD}\r\n--x--\r\n'
+        ),
+    }
+    for content_type, body in attempts.items():
+        # Layer 1 (Day 35): a foreign Origin is refused before credentials are looked at.
+        response = db_client.post(
+            f"{API}/auth/login",
+            content=body,
+            headers={"Content-Type": content_type, "Origin": "https://attacker.example"},
+        )
+        assert response.status_code == 403, content_type
+        assert "set-cookie" not in response.headers, content_type
+        assert "access_token" not in response.text, content_type
+        # Layer 2, independently: with NO Origin (which layer 1 lets through) the body is still
+        # refused, because only application/json is parsed.
+        response = db_client.post(
+            f"{API}/auth/login", content=body, headers={"Content-Type": content_type}
+        )
+        assert response.status_code == 422, content_type
+        assert "set-cookie" not in response.headers, content_type
+        assert "access_token" not in response.text, content_type
+    # No Content-Type at all is refused as well.
+    bare = db_client.post(f"{API}/auth/login", content=valid)
+    assert bare.status_code == 422
+    assert "set-cookie" not in bare.headers
+
+    preflight = db_client.options(
+        f"{API}/auth/login",
+        headers={
+            "Origin": "https://attacker.example",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+    # A refused preflight is a 400 without Access-Control-Allow-Origin: that is what makes the
+    # browser drop the real request. (Starlette still echoes allow-credentials; it is inert
+    # without an allowed origin, so it is deliberately not asserted.)
+    assert preflight.status_code == 400
+    assert "access-control-allow-origin" not in preflight.headers
+
+
+TRUSTED_ORIGIN = "http://localhost:5173"  # the test app's only allow-listed origin
+
+
+def _login_with(client: TestClient, origin: str | None, password: str = PASSWORD) -> Any:
+    headers = {} if origin is None else {"Origin": origin}
+    return client.post(
+        f"{API}/auth/login",
+        json={"username": "alice", "password": password},
+        headers=headers,
+    )
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        TRUSTED_ORIGIN,
+        "HTTP://LOCALHOST:5173",  # the comparison is case-insensitive, as for refresh/logout
+        None,  # scripts and tools send no Origin: allowed on login (browsers always send one)
+    ],
+)
+def test_login_accepts_a_trusted_or_absent_origin(
+    db_client: TestClient, seed: Seeder, origin: str | None
+) -> None:
+    seed.user("alice", "analyst")
+    response = _login_with(db_client, origin)
+    assert response.status_code == 200, response.text
+    assert response.json()["user"]["username"] == "alice"
+    assert "soc_refresh=" in response.headers["set-cookie"]
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://attacker.example",
+        "http://localhost:5174",  # same host, other port
+        "https://localhost:5173",  # same host and port, other scheme
+        "http://localhost:5173/",  # browsers never send a trailing slash
+        "http://localhost:5173 ",  # trailing space
+        "http://localhost:5173, https://attacker.example",  # a list is not an origin
+        "http://localhost.attacker.example",
+        "null",  # sandboxed frames, some redirects
+        "garbage",
+        "*",
+        "",  # present but empty
+    ],
+)
+def test_login_refuses_an_untrusted_or_malformed_origin_even_with_right_credentials(
+    db_client: TestClient, seed: Seeder, origin: str
+) -> None:
+    seed.user("alice", "analyst")
+    response = _login_with(db_client, origin)
+    assert response.status_code == 403, origin
+    assert "set-cookie" not in response.headers
+    assert "access_token" not in response.text
+    # Audited like the other cross-site refusals, with the reason and no credentials.
+    denied = [e for e in seed.audit(action="authz.denied") if e["details"].get("path")]
+    assert denied
+    assert denied[-1]["details"] == {"path": f"{API}/auth/login", "reason": "origin_not_allowed"}
+    assert PASSWORD not in str(denied[-1])
+
+
+def test_a_refused_origin_never_counts_as_a_failed_password_or_reaches_lockout(
+    db_client: TestClient, seed: Seeder
+) -> None:
+    """A forged cross-site request must not let a page lock the victim out of their account."""
+    seed.user("alice", "analyst")
+    for _ in range(8):  # well over the lockout threshold of 5
+        refused = _login_with(db_client, "https://attacker.example", password="wrong password!!")
+        assert refused.status_code == 403
+    assert _login_with(db_client, TRUSTED_ORIGIN).status_code == 200  # not locked
+    assert not seed.audit(action="auth.lockout")
+    assert not seed.audit(action="auth.login.failure")
+
+
+def test_login_with_a_trusted_origin_still_counts_wrong_passwords(
+    db_client: TestClient, seed: Seeder
+) -> None:
+    """The guard must not turn into a way around lockout or the generic message."""
+    seed.user("alice", "analyst")
+    wrong = _login_with(db_client, TRUSTED_ORIGIN, password="not the password")
+    assert wrong.status_code == 401
+    assert wrong.json()["detail"] == "Incorrect username or password."
+    assert len(seed.audit(action="auth.login.failure")) == 1
+
+
+def test_a_form_encoded_login_from_a_foreign_origin_is_refused_at_the_origin_check(
+    db_client: TestClient, seed: Seeder
+) -> None:
+    seed.user("alice", "analyst")
+    response = db_client.post(
+        f"{API}/auth/login",
+        content=f"username=alice&password={PASSWORD.replace(' ', '+')}",
+        headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Origin": "https://attacker.example",
+        },
+    )
+    assert response.status_code == 403
+    assert "set-cookie" not in response.headers
+
+
+def test_the_login_origin_guard_does_not_change_refresh_and_logout_policy(
+    db_client: TestClient, seed: Seeder
+) -> None:
+    """Refresh and logout still REQUIRE an allow-listed Origin and the custom header."""
+    seed.user("alice", "analyst")
+    login_response = _login_with(db_client, TRUSTED_ORIGIN)
+    cookie = login_response.cookies["soc_refresh"]
+    db_client.cookies.clear()
+    for path in ("refresh", "logout"):
+        no_origin = db_client.post(
+            f"{API}/auth/{path}",
+            headers={"X-Requested-With": "soc-lite", "Cookie": f"soc_refresh={cookie}"},
+        )
+        assert no_origin.status_code == 403, path
 
 
 def test_login_returns_short_lived_token_and_profile(db_client: TestClient, seed: Seeder) -> None:

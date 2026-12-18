@@ -13,7 +13,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.core.config import Settings
-from app.core.deps import get_app_settings, get_client_ip
+from app.core.deps import get_app_settings, get_client_ip, get_rate_limit_key
 from app.core.errors import PermissionDeniedError, TooManyRequestsError, UnauthorizedError
 from app.core.request_id import get_request_id
 from app.core.security import TokenClaims, decode_access_token
@@ -98,9 +98,8 @@ def require_role(minimum: Role) -> Callable[..., Awaitable[UserRecord]]:
 
 
 async def enforce_login_rate_limit(request: Request) -> None:
-    """Per-client-IP throttle on login. Runs before any database or hashing work."""
-    ip = get_client_ip(request)
-    retry_after = request.app.state.login_limiter.check(ip)
+    """Per-client throttle on login (IPv4 address or IPv6 /64), before any database work."""
+    retry_after = request.app.state.login_limiter.check(get_rate_limit_key(request))
     if retry_after is not None:
         raise TooManyRequestsError("Too many login attempts.", retry_after=retry_after)
 
@@ -110,9 +109,40 @@ CSRF_HEADER_VALUE = "soc-lite"
 
 
 async def enforce_refresh_rate_limit(request: Request) -> None:
-    retry_after = request.app.state.refresh_limiter.check(get_client_ip(request))
+    retry_after = request.app.state.refresh_limiter.check(get_rate_limit_key(request))
     if retry_after is not None:
         raise TooManyRequestsError("Too many refresh attempts.", retry_after=retry_after)
+
+
+async def require_trusted_login_origin(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_app_settings)],
+    audit: Annotated[AuditService, Depends(get_audit_service)],
+) -> None:
+    """Login CSRF guard: an ``Origin`` that is present must be on the CORS allow-list.
+
+    Deliberately weaker than ``require_csrf_protection`` on one point: a MISSING ``Origin`` is
+    accepted. Login is also the entry point for scripts and tools (curl, the collector's
+    tests and labs, integrations) that send no ``Origin``; refresh and logout are
+    cookie-authenticated browser calls and keep requiring it. A browser always sends ``Origin``
+    on a cross-site POST, so a forged login from a web page is always judged; ``null``,
+    malformed and unlisted values are all refused (the comparison is exact apart from case).
+    Defence in depth with JSON-only parsing and the CORS preflight, which already stop it today.
+
+    Runs after the rate limiter and before any credential check, so a refused request can
+    never count as a failed password attempt or reach lockout.
+    """
+    origin = request.headers.get("origin")
+    if origin is None or origin.lower() in settings.cors_allowed_origins:
+        return
+    await audit.record(
+        AuditAction.AUTHZ_DENIED,
+        AuditOutcome.DENIED,
+        ip=get_client_ip(request),
+        request_id=get_request_id(request.scope),
+        details={"path": request.url.path, "reason": "origin_not_allowed"},
+    )
+    raise PermissionDeniedError("Cross-site request rejected.")
 
 
 async def require_csrf_protection(

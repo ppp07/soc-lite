@@ -4,6 +4,7 @@ from ipaddress import ip_address
 
 from fastapi import Request
 
+from app.common.ratelimit import rate_limit_key
 from app.core.config import Settings
 
 
@@ -39,3 +40,11 @@ def get_client_ip(request: Request) -> str:
         return str(ip_address(entries[-1]))
     except ValueError:
         return peer
+
+
+def get_rate_limit_key(request: Request) -> str:
+    """The rate-limit bucket for this request: ``get_client_ip`` grouped per IPv6 /64.
+
+    Audit records keep using the full address from ``get_client_ip``.
+    """
+    return rate_limit_key(get_client_ip(request))
