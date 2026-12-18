@@ -277,6 +277,33 @@ block a production deployment; that is stated where it applies.
 - **Status.** Confirmed.
 - **Improvement.** See future scope.
 
+## 22. Assistive-technology and cross-browser coverage of the sign-in pages (Day 34)
+
+- **What.** The sign-in pages are verified by automated Chromium tests (including emulated forced colours,
+  reduced motion and zoom-equivalent viewports), not by people. No screen reader, password manager, Windows
+  High Contrast, real browser zoom, Firefox or WebKit run has been done. The checklist is in
+  `docs/DAY-34-REPORT.md` section 7.
+- **Impact.** Announcement behaviour and autofill in real products are unconfirmed.
+- **Status.** Confirmed gap; no defect is known.
+- **Improvement.** A manual pass with VoiceOver and NVDA, 1Password/Chrome autofill, and a Firefox/WebKit Playwright project.
+
+## 23. Sign-in throttling and token revocation limits (Day 35)
+
+- **What.** (a) Sign-in throttling is per client address (IPv6 per `/64`). Behind a TLS terminator or CDN that
+  nginx is not configured to trust, every client shares one address and one bucket
+  ([security.md](security.md#client-address-trusted-proxies-and-rate-limiting)). (b) Logout revokes the refresh
+  family, but an access token already issued stays valid until it expires (15 minutes by default). (c) Account
+  lockout can be triggered by anyone who knows a username and there is no unlock action; the design options are in
+  `docs/DAY-35-LOCKOUT-DESIGN-PROPOSAL.md`. (d) No MFA or password recovery
+  (`docs/DAY-35-ADMIN-MFA-DESIGN-NOTE.md`).
+- **Impact.** (a) One client can cause `429` for all users; audit addresses are the proxy's. (b) A stolen live token
+  is usable for up to 15 minutes after the victim signs out. (c) Temporary denial of service for a named account.
+- **Status.** Confirmed in code (`docs/DAY-35-AUTH-SECURITY-REVIEW.md`). (a) is a deployment requirement; (b) is
+  pinned by `test_an_issued_access_token_outlives_logout_until_its_own_expiry`; (c) and (d) are product decisions.
+- **Improvement.** See the review's prioritized plan. Login CSRF: `POST /auth/login` now also refuses an `Origin` that is present
+  and not allow-listed (Day 35). A *missing* `Origin` is deliberately accepted so scripts and tools keep working;
+  JSON-only parsing and the CORS preflight remain the independent layers for that case (all pinned by tests).
+
 ## Future scope
 
 Not started, in rough order of value for a real deployment:

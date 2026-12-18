@@ -2,10 +2,11 @@ import { lazy } from 'react'
 import { Navigate, createBrowserRouter, type RouteObject } from 'react-router'
 
 import AppShell from './layouts/AppShell'
+import AuthLayout from './layouts/AuthLayout'
 import { RequireAdmin } from './features/auth/RequireAdmin'
 import { RequireAnalyst } from './features/auth/RequireAnalyst'
 import { RequireAuth } from './features/auth/RequireAuth'
-import NotFoundPage from './pages/NotFoundPage'
+import NotFoundRoute from './pages/NotFoundRoute'
 import RootErrorPage from './pages/RootErrorPage'
 import RouteErrorPage from './pages/RouteErrorPage'
 import { DEFAULT_PATH, ROUTES, type RouteKey } from './routes'
@@ -13,6 +14,7 @@ import { DEFAULT_PATH, ROUTES, type RouteKey } from './routes'
 // Pages are code-split: heavier pages (charts, tables) won't weigh on first load.
 const detailPages = {
   login: lazy(() => import('./features/auth/LoginPage')),
+  adminLogin: lazy(() => import('./features/auth/AdminLoginPage')),
   alert: lazy(() => import('./features/alerts/AlertDetailPage')),
   incident: lazy(() => import('./features/incidents/IncidentDetailPage')),
   execution: lazy(() => import('./features/response/ExecutionDetailPage')),
@@ -41,6 +43,16 @@ const protectedKeys = allKeys.filter((key) => !isAdminArea(key) && !isAnalystAre
 
 export const appRoutes: RouteObject[] = [
   {
+    // The sign-in pages sit OUTSIDE the application shell: no sidebar, top bar or navigation for
+    // a signed-out visitor. Both entrances use the same form and the same API.
+    element: <AuthLayout />,
+    errorElement: <RootErrorPage />,
+    children: [
+      { path: 'login', element: <detailPages.login /> },
+      { path: 'login/admin', element: <detailPages.adminLogin /> },
+    ],
+  },
+  {
     path: '/',
     element: <AppShell />,
     // Failures in the shell itself: a standalone screen, since the shell can't be trusted.
@@ -51,7 +63,6 @@ export const appRoutes: RouteObject[] = [
         // crashing page keeps the navigation working.
         errorElement: <RouteErrorPage />,
         children: [
-          { path: 'login', element: <detailPages.login /> },
           {
             // Every application page sits behind one guard; there is no per-page sign-in form.
             element: <RequireAuth />,
@@ -82,11 +93,12 @@ export const appRoutes: RouteObject[] = [
               },
             ],
           },
-          { path: '*', element: <NotFoundPage /> },
         ],
       },
     ],
   },
+  // Unknown paths. One route, two presentations (shell when signed in, standalone when not).
+  { path: '*', element: <NotFoundRoute />, errorElement: <RootErrorPage /> },
 ]
 
 export const createAppRouter = () => createBrowserRouter(appRoutes)

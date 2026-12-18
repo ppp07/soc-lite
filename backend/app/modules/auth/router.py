@@ -13,6 +13,7 @@ from app.modules.auth.deps import (
     enforce_refresh_rate_limit,
     get_auth_service,
     require_csrf_protection,
+    require_trusted_login_origin,
 )
 from app.modules.auth.refresh_service import IssuedToken
 from app.modules.auth.schemas import LoginRequest, TokenResponse
@@ -60,7 +61,7 @@ def _clear_refresh_cookie(response: Response, settings: Settings) -> None:
 @router.post(
     "/login",
     response_model=TokenResponse,
-    dependencies=[Depends(enforce_login_rate_limit)],
+    dependencies=[Depends(enforce_login_rate_limit), Depends(require_trusted_login_origin)],
     summary="Exchange username/password for an access token and a refresh cookie",
 )
 async def login(

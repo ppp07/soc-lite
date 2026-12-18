@@ -6,7 +6,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 
 from app.common.ids import parse_object_id
 from app.core.config import Settings
-from app.core.deps import get_app_settings, get_client_ip
+from app.core.deps import get_app_settings, get_client_ip, get_rate_limit_key
 from app.core.errors import TooManyRequestsError, UnauthorizedError
 from app.core.request_id import get_request_id
 from app.db.client import Document
@@ -39,7 +39,8 @@ async def get_ingest_principal(
     A key bound to a registered source is only valid while that source is active. A disabled
     source looks exactly like a bad key to the caller (the reason is audited, not disclosed).
     """
-    ip = get_client_ip(request)
+    ip = get_client_ip(request)  # audit: the full address
+    bucket = get_rate_limit_key(request)  # throttle: IPv4 address or IPv6 /64
     limiter = request.app.state.apikey_failure_limiter
     # Valid keys are never throttled by other clients' failures: authenticate first, and
     # only throttle callers that present a bad key.
@@ -51,12 +52,12 @@ async def get_ingest_principal(
         if source is None or source["status"] != SourceStatus.ACTIVE.value:
             record, reason = None, "source_disabled"
     if record is None:
-        blocked = limiter.peek(ip)
+        blocked = limiter.peek(bucket)
         if blocked is not None:
             raise TooManyRequestsError(
                 "Too many failed authentication attempts.", retry_after=blocked
             )
-        limiter.check(ip)
+        limiter.check(bucket)
         await service.record_auth_failure(
             ip=ip, request_id=get_request_id(request.scope), reason=reason
         )

@@ -61,7 +61,7 @@ HTTP-client modules and call no `eval`, `exec` or process-spawning functions: `i
 |---|---|---|
 | Access tokens are not individually revocable | A stolen token works until `exp` (15 minutes by default) | Role and `is_active` are re-read per request; password changes, deactivation and reactivation set `tokens_valid_from`, rejecting every token issued up to that second. Refresh families are revoked on password, role and activation changes and on logout |
 | Rate-limit and lockout counters are in memory | Reset on restart, not shared across workers | Fine for the single-process model ([ADR-0002](adr/0002-in-process-event-bus.md)); needs a shared store to scale out |
-| Client IP behind a proxy | Per-IP limits and audit IPs need a trusted proxy | `SOC_TRUSTED_PROXIES` (Compose defaults to the private ranges); only the LAST `X-Forwarded-For` entry from a trusted peer is used; earlier entries are ignored. Under Docker Desktop the client can appear as the Docker gateway address, i.e. a shared limit, never a spoofable one. Multi-proxy chains are unsupported |
+| Client IP behind a proxy | Per-IP limits and audit IPs need a trusted proxy | `SOC_TRUSTED_PROXIES` (Compose defaults to the private ranges); only the LAST `X-Forwarded-For` entry from a trusted peer is used; earlier entries are ignored. Under Docker Desktop the client can appear as the Docker gateway address, i.e. a shared limit, never a spoofable one. Multi-proxy chains are unsupported. A TLS terminator or CDN in front of nginx puts every client in one bucket unless nginx is told to trust it: see [Client address, trusted proxies and rate limiting](#client-address-trusted-proxies-and-rate-limiting). IPv6 is limited per `/64` |
 | Account lockout can be triggered by someone who knows a username | Temporary denial of service for that account (15 minutes) | The per-IP login throttle slows it; there is no unlock endpoint |
 | Last-admin guard across several worker processes | An in-process lock serializes updates; a cross-process race is repaired by a post-update check that rolls back | Never leaves zero admins; run a single worker or add a database-level guard when scaling out |
 | `POST /ingest/events` parses the body before API-key authentication | An unauthenticated client can make the server read and parse up to `SOC_INGEST_MAX_BODY_BYTES` per request before the `401` | Bounded by the body cap (1 MiB default) and the failed-key throttle |
@@ -89,6 +89,7 @@ HTTP-client modules and call no `eval`, `exec` or process-spawning functions: `i
 | Lifetime | Idle expiry 8 hours (slides on each rotation), absolute 30 days from the login (never extends); both configurable |
 | Rotation and reuse | Every refresh issues a new token. Reuse of an already-rotated token outside a short grace window (`SOC_REFRESH_REUSE_GRACE_SECONDS`, default 10 s, treated as a concurrent request and answered `409` without revocation) revokes the whole family and ends the user's live streams |
 | CSRF on cookie endpoints | `POST /auth/refresh` and `/auth/logout` require the header `X-Requested-With: soc-lite`, an `Origin` listed in `SOC_CORS_ALLOWED_ORIGINS`, and no `Sec-Fetch-Site: cross-site`. Failures are `403` and audited as `authz.denied`. Layered with `SameSite=Strict` |
+| Login CSRF | `POST /auth/login` sets a session cookie, and `SameSite=Strict` does **not** stop a cross-site page from causing a cookie to be *stored* (verified in Chromium on Day 35) | Three independent layers: (1) a present `Origin` must be in `SOC_CORS_ALLOWED_ORIGINS` (`null`, malformed and unlisted values get 403, audited as `authz.denied` with `origin_not_allowed`, and never count as a failed password); (2) only `application/json` is parsed, so an HTML form or `no-cors` fetch cannot produce a login (422); (3) a cross-origin JSON request needs a CORS preflight that only allow-listed origins pass. **A missing `Origin` is accepted on login only**, because scripts and tools (curl, the collector's tests and labs, integrations) send none and a browser always sends one on a cross-site POST; refresh and logout still require it. A browser or extension that strips `Origin` is therefore covered by layers 2 and 3 only |
 | Login throttling | Per client IP, in memory: `SOC_LOGIN_RATE_LIMIT_PER_MINUTE` (default 10); refresh and logout `SOC_REFRESH_RATE_LIMIT_PER_MINUTE` (default 30). There is no per-username rate limit; per-account protection is the lockout |
 | Account lockout | `SOC_LOGIN_MAX_FAILURES` (default 5) failures lock the account for `SOC_LOGIN_LOCKOUT_MINUTES` (default 15); audited as `auth.lockout` |
 | Credential changes | Password change, deactivation and reactivation set `tokens_valid_from` and revoke refresh families |
@@ -192,6 +193,56 @@ Summary of who may do what (the complete table for the alert and incident workfl
   ([ADR-0012](adr/0012-realtime-sse-invalidation.md)).
 - **TLS** is the operator's responsibility (reverse proxy or load balancer) for any non-local use. In production the
   refresh cookie is always `Secure`, so sign-in over plain HTTP does not persist.
+
+### Client address, trusted proxies and rate limiting
+
+**What depends on the client address.** The login throttle (10 per minute), the refresh and logout throttle (30 per
+minute), the throttle on failed API-key authentication, and the address recorded in audit entries and refresh-token
+records. Account lockout is per account and does not depend on the address.
+
+**How the address is chosen** (`get_client_ip`, `backend/app/core/deps.py`). The socket peer is the client unless the
+peer is inside `SOC_TRUSTED_PROXIES`. For a trusted peer the **last** `X-Forwarded-For` entry is used, if it is a valid
+IP; otherwise the peer. No other header (`X-Real-IP`, `Forwarded`, `True-Client-IP`, a CDN's own header) is ever read.
+
+**Why the last entry, and why client-supplied headers are never trusted.** The shipped nginx sets
+`X-Forwarded-For $proxy_add_x_forwarded_for`, which *appends* the address nginx itself saw to whatever the client
+sent. Everything to the left of the last entry is text the client wrote. Believing the first or any earlier entry
+would let a client pick its own rate-limit bucket and its own audit address by sending `X-Forwarded-For: 203.0.113.9`.
+The last entry is the only one written by infrastructure we control. This assumes **exactly one trusted hop** (nginx).
+
+**How a TLS terminator or CDN changes the trust boundary.** Production use normally puts another proxy in front of
+the shipped nginx. Then nginx's `$remote_addr` is that proxy, nginx appends *its* address, and the backend sees one
+client for everybody. Consequences: every user shares one login bucket, so a single client's failed attempts (or an
+attacker's) make **everyone** receive `429` after 10 attempts a minute; and audit records show the proxy, not the
+person. This is a configuration problem, not a code defect, and it is invisible in the shipped Compose setup. To
+correct it, tell the SPA nginx which upstream addresses it may believe, so `$remote_addr` becomes the real client:
+
+```nginx
+# in the server block of frontend/nginx/default.conf, with YOUR front proxy's addresses
+set_real_ip_from  <CIDR of the front proxy or load balancer>;   # repeat per range; never 0.0.0.0/0
+real_ip_header    X-Forwarded-For;                              # or the header your provider documents
+real_ip_recursive on;
+```
+
+No provider is assumed here: take the header name and the address ranges from your provider's documentation.
+
+**Requirements for a correct setup.**
+1. The front proxy must set or append the header itself and must not pass a client's value through unexamined.
+2. `set_real_ip_from` lists only your proxies. A broad range lets anyone who can reach nginx choose their address.
+3. `SOC_TRUSTED_PROXIES` lists only the backend's immediate peer (the nginx container or its network). The Compose
+   default is all three private ranges; narrow it to the Compose subnet when it is known.
+4. The backend must not be reachable except through nginx; otherwise any host in a trusted range could set the header.
+5. Multi-proxy chains are not supported by the backend itself; terminate the chain in nginx as above.
+6. **Verify** after deploying: fail a sign-in from two different machines and confirm the audit log shows two
+   different addresses, neither of them your proxy.
+
+**IPv6 and the rate-limit bucket.** One IPv6 subscriber or site normally owns an entire `/64`, so limiting per
+address would let one client rotate through 2^64 addresses. The throttles therefore group IPv6 by `/64`
+(`rate_limit_key`, `backend/app/common/ratelimit.py`). IPv4 is unchanged (one bucket per address); an IPv4-mapped IPv6
+address (`::ffff:203.0.113.7`) shares the IPv4 bucket; anything that is not an IP address shares one fixed bucket
+(fails closed). Audit records keep the full address. Trade-off: hosts that share a `/64` share a budget. That is one
+site in the usual case; an operator that hands one `/64` to many unrelated users would throttle them together. The
+prefix is a constant, not a setting, and addresses that embed IPv4 in other ways (NAT64, 6to4) are not unwrapped.
 
 ## 8. Docker and deployment hardening
 

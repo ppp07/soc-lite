@@ -59,6 +59,30 @@ npm run preview           # serve the production build locally
   secrets in them.
 - **Sample-data states (dev/test only):** append `?sample=slow|empty|error|flaky` to the
   dashboard URL to see loading, empty, error and retry states. Production builds ignore it.
+- **Browser tests (Playwright).** Two projects, deliberately separate:
+  - `npm run e2e` runs the **mocked** project: every `/api` call is answered by the test, no
+    backend needed. It proves the UI (layouts, keyboard, focus, announcements, motion) and
+    nothing about the real backend.
+  - `npm run e2e:real` runs the **real-backend** project through `scripts/e2e-real-backend.sh`:
+    the real FastAPI app on the throwaway MongoDB (`TEST_MONGODB_URI`, from
+    `scripts/test-mongo.sh up`), disposable accounts with random per-run passwords (written to a
+    0600 temp file, never printed, removed on exit), real cookies, real refresh-token revocation.
+    The harness refuses a non-loopback MongoDB, never reads `.env`, never touches the Compose
+    stack, and drops its own database on exit. Rate limiting and lockout stay on.
+  - **Browser setup (once per machine, and again after a Playwright upgrade):**
+    `cd frontend && npx playwright install chromium`. This downloads the Chromium build pinned by
+    the locked `@playwright/test` (1.66.0 pins build 1259). On Linux add `--with-deps` to install
+    the OS libraries (needs root; this is what CI does). `E2E_CHROMIUM_PATH` points the tests at
+    a different Chromium instead, only as a local workaround: a different build can render
+    differently, so CI never uses it. Test titles carry `[mocked API]` or `[real backend]` so
+    results are never mixed up. Failed runs leave `frontend/playwright-report/` and
+    `frontend/test-results/` (git-ignored; traces and screenshots, which may show typed
+    placeholder text, never real credentials).
+  - **CI** (`.github/workflows/ci.yml`) runs them in two jobs separate from the lint/unit job:
+    `e2e-mocked` (no backend, no secrets) and `e2e-real` (the real app on a MongoDB service
+    container that exists only for that job; the harness still refuses a non-loopback URI and uses
+    random per-run passwords). Neither uses a repository secret. Retries are off on purpose, and
+    a failure uploads the report as an artifact for 7 days.
 - **Production build:** `npm run build` emits static files to `frontend/dist/` (git-ignored).
   The Docker image serves it with nginx (see [Docker](#docker) below).
 

@@ -22,6 +22,8 @@ interface CardHeaderProps {
   titleId?: string
   /** Lets a page move focus to its heading after navigation (makes it programmatically focusable). */
   titleRef?: Ref<HTMLHeadingElement>
+  /** Replaces the default `text-lg` (e.g. a page-level card title). */
+  titleClassName?: string
   description?: ReactNode
   /** Right-aligned controls, e.g. a table-view toggle or a link. */
   actions?: ReactNode
@@ -32,6 +34,7 @@ export function CardHeader({
   titleAs: Heading = 'h2',
   titleId,
   titleRef,
+  titleClassName = 'text-lg',
   description,
   actions,
 }: CardHeaderProps) {
@@ -42,7 +45,7 @@ export function CardHeader({
           id={titleId}
           ref={titleRef}
           tabIndex={titleRef ? -1 : undefined}
-          className="text-lg [overflow-wrap:anywhere] text-text outline-none"
+          className={cx(titleClassName, '[overflow-wrap:anywhere] text-text outline-none')}
         >
           {title}
         </Heading>

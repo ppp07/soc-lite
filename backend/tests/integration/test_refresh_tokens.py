@@ -3,14 +3,15 @@
 import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
 from pymongo import MongoClient
 
 from app.cli import reset_admin_password
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
+from app.core.security import decode_access_token
 from tests.integration.helpers import API, PASSWORD, Seeder, login
 
 pytestmark = pytest.mark.mongo
@@ -321,6 +322,45 @@ def test_logout_leaves_other_devices_signed_in(sessions: Sessions) -> None:
     a, b = sessions.login("alice"), sessions.login("alice")
     sessions.logout(a)
     assert sessions.refresh(b).status_code == 200
+
+
+def test_an_issued_access_token_outlives_logout_until_its_own_expiry(
+    sessions: Sessions, db_client: TestClient
+) -> None:
+    """PINS A KNOWN, DOCUMENTED LIMITATION; it is not a guarantee we want to keep forever.
+
+    Logout revokes the refresh-token FAMILY. Access tokens are stateless (ADR-0004), so one
+    that was already issued keeps working until it expires, at most the configured lifetime
+    (15 minutes by default). Nothing here is revoked per token, and logout deliberately does not
+    touch ``tokens_valid_from`` (that would also sign the user out of every other device; see
+    ``test_logout_leaves_other_devices_signed_in``). If this test starts failing because the
+    token stopped working after logout, someone strengthened the guarantee: update the
+    limitation notes (docs/KNOWN-LIMITATIONS.md, DAY-35 review item 7) in the same change.
+    """
+    settings: Settings = cast(Any, db_client.app).state.settings  # what this app signs with
+    assert settings.access_token_ttl_minutes == 15  # the lifetime the limitation is bounded by
+    response = login(db_client, "alice")
+    cookie = str(response.cookies[COOKIE])
+    token = response.json()["access_token"]
+    db_client.cookies.clear()
+    assert response.json()["expires_in"] == settings.access_token_ttl_minutes * 60
+
+    assert sessions.logout(cookie).status_code == 204
+
+    # The family is revoked: the cookie can no longer obtain anything.
+    assert not sessions.docs(revoked_at=None)
+    assert sessions.refresh(cookie).status_code == 401
+
+    # ...but the access token already issued still authorizes, until its own expiry.
+    claims = decode_access_token(settings, token)
+    assert claims.expires_at - claims.issued_at == timedelta(
+        minutes=settings.access_token_ttl_minutes
+    )
+    remaining = claims.expires_at - datetime.now(UTC)
+    assert timedelta(0) < remaining <= timedelta(minutes=settings.access_token_ttl_minutes)
+    me = db_client.get(f"{API}/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200
+    assert me.json()["username"] == "alice"
 
 
 # --- revocation triggers ------------------------------------------------------------------

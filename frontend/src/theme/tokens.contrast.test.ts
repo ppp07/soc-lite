@@ -86,6 +86,21 @@ describe('WCAG AA: body text (>= 4.5:1)', () => {
   })
 })
 
+describe('WCAG AA: text on the ink panel (administrator sign-in)', () => {
+  for (const panel of ['panel', 'panel-raised'] as const) {
+    for (const text of ['panel-text', 'panel-muted'] as const) {
+      it(`${text} on ${panel}`, () => {
+        expect(ratio(text, panel)).toBeGreaterThanOrEqual(4.5)
+      })
+    }
+  }
+
+  it('the coral mark and the teal line stay visible on the panel (decorative, >= 3:1)', () => {
+    expect(ratio('coral-bright', 'panel')).toBeGreaterThanOrEqual(3)
+    expect(ratio('panel-line', 'panel')).toBeGreaterThanOrEqual(2)
+  })
+})
+
 describe('WCAG AA: severity and status text (>= 4.5:1)', () => {
   for (const level of SEVERITY_LEVELS) {
     it(`sev-${level}-ink on its soft tint and on every surface`, () => {
