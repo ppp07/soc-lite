@@ -83,6 +83,9 @@ npm run preview           # serve the production build locally
     container that exists only for that job; the harness still refuses a non-loopback URI and uses
     random per-run passwords). Neither uses a repository secret. Retries are off on purpose, and
     a failure uploads the report as an artifact for 7 days.
+- **Dev-console noise:** in `npm run dev` one `409` on `/auth/refresh` at page load is expected (React
+  StrictMode mounts the session provider twice; the retry recovers). It does not occur in a production
+  build. See limitation 24 in [KNOWN-LIMITATIONS.md](KNOWN-LIMITATIONS.md).
 - **Production build:** `npm run build` emits static files to `frontend/dist/` (git-ignored).
   The Docker image serves it with nginx (see [Docker](#docker) below).
 

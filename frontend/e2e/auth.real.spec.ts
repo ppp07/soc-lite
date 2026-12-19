@@ -88,6 +88,52 @@ test.describe('[real backend] anonymous visitors', () => {
   })
 })
 
+test.describe('[real backend] sensitive data', () => {
+  test('no password, and no refresh-cookie value, appears in any API response or console message', async ({
+    page,
+    context,
+  }) => {
+    const a = acct('analyst')
+    const wrong = `${a.password}-not-the-password` // contains the real one: a leak of either is caught
+    const bodies: string[] = []
+    const consoleText: string[] = []
+    page.on('console', (m) => consoleText.push(m.text()))
+    page.on('pageerror', (e) => consoleText.push(e.message))
+    page.on('response', (r) => {
+      if (new URL(r.url()).pathname.startsWith('/api/')) {
+        void r.text().then(
+          (t) => bodies.push(t),
+          () => undefined,
+        )
+      }
+    })
+
+    // A refused sign-in, a successful one, a reload (refresh), a page that makes real calls,
+    // and a sign-out: every kind of response the sign-in flow produces.
+    await page.goto('/login')
+    await fillCredentials(page, a.username, wrong)
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(page.getByRole('alert')).toHaveText('Incorrect username or password.')
+    await fillCredentials(page, a.username, a.password)
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expectPath(page, '/dashboard')
+    const cookie = (await context.cookies()).find((c) => c.name === 'soc_refresh')?.value ?? ''
+    expect(cookie.length).toBeGreaterThan(20)
+    await page.reload()
+    await expectPath(page, '/dashboard')
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await expectPath(page, '/login')
+    await page.waitForTimeout(300) // let the last response bodies be collected
+
+    const haystack = [...bodies, ...consoleText].join('\n')
+    expect(bodies.length).toBeGreaterThan(3)
+    expect(haystack).not.toContain(a.password)
+    expect(haystack).not.toContain(wrong)
+    expect(haystack).not.toContain(cookie) // HttpOnly cookie value never travels in a body
+    expect(haystack).not.toMatch(/Traceback|File ".*\.py"/)
+  })
+})
+
 test.describe('[real backend] analyst', () => {
   test('signs in to the dashboard, survives a reload, and signs out', async ({ page }) => {
     const user = acct('analyst')

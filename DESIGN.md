@@ -75,6 +75,7 @@ Outside `AppShell`, in `AuthLayout`: no sidebar, top bar, data-source label or l
 - **Message placement.** The notice and the failure message sit at the top of the form, before the fields, so reading order matches announcement order. The notice is linked to the username field (`aria-describedby`) and the failure message to the password field, so each is read again when focus reaches that field. A persistent polite region (no role, so it never competes with the notice) says "Signing in…" and "Signed in. Redirecting…".
 - **Notices** use the existing tints, never new colours: an `accent-soft` status line for "Your session has ended. Sign in again to continue." and "You have been signed out." (`role="status"`), and a `coral-soft` alert for failures (`role="alert"`). A notice states what happened and never shows session details.
 - **Honest outcomes.** If a sign-in must be undone (a non-administrator on the administrator entrance), the page says "signed out" only when the server confirmed it. Otherwise it warns that confirmation failed, offers a retry, and keeps the form away so nobody signs in on top of a live session.
+- **Day 36 verification.** The production build was inspected in Chromium at 1440, 768, 390 and 320 px and at 200–400 % zoom equivalents (device-scale emulation, not real browser zoom): no horizontal overflow and no design change was needed.
 - **Not-found for signed-out visitors** is a standalone page (no navigation, a link to sign in). Signed-in users keep the shell.
 
 ## 6. Motion

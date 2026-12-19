@@ -425,6 +425,7 @@ both are already full compromise of the data tier.
 | Injection | `$ne`, `$gt`, `$where` payloads rejected; bounded filters |
 | Input | oversized bodies and fields rejected; unknown fields rejected |
 | Response safety | no process or network imports in the listed packages; `simulated` always true |
+| Browser, real backend | Playwright against the real app: wrong-portal login leaves no refresh cookie, expiry and deactivation sign the user out, and (Day 36) no password or refresh-cookie value appears in any API response or console message |
 | Secrets | gitleaks in CI; startup refuses weak secrets in production |
 | Headers and isolation | security headers present on API responses and the backend has no route to the internet, checked by `scripts/docker-resilience.sh` |
 
