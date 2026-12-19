@@ -284,7 +284,9 @@ block a production deployment; that is stated where it applies.
   High Contrast, real browser zoom, Firefox or WebKit run has been done. The checklist is in
   `docs/DAY-34-REPORT.md` section 7.
 - **Impact.** Announcement behaviour and autofill in real products are unconfirmed.
-- **Status.** Confirmed gap; no defect is known.
+- **Status.** Confirmed gap; no defect is known. Day 36 added a Chromium accessibility-tree review and
+  tab-order check (not a screen-reader test) and decided not to drive VoiceOver unattended; see
+  `docs/DAY-36-REPORT.md` section 4 for exactly what was and was not tested.
 - **Improvement.** A manual pass with VoiceOver and NVDA, 1Password/Chrome autofill, and a Firefox/WebKit Playwright project.
 
 ## 23. Sign-in throttling and token revocation limits (Day 35)
@@ -303,6 +305,16 @@ block a production deployment; that is stated where it applies.
 - **Improvement.** See the review's prioritized plan. Login CSRF: `POST /auth/login` now also refuses an `Origin` that is present
   and not allow-listed (Day 35). A *missing* `Origin` is deliberately accepted so scripts and tools keep working;
   JSON-only parsing and the CORS preflight remain the independent layers for that case (all pinned by tests).
+
+## 24. Development-only duplicate refresh (409) in the browser console (Day 36)
+
+- **What.** In `npm run dev`, React StrictMode mounts the session provider twice, so two refresh calls race
+  on page load; the second is answered `409` ("concurrent") and the existing retry recovers.
+- **Impact.** One expected red line in the dev console and backend log. Not present in a production build
+  (verified in a `vite preview` run on Day 36). No user-visible effect.
+- **Status.** Understood and left as is: changing session-refresh semantics to silence a dev-only message was
+  judged riskier than documenting it.
+- **Improvement.** Make the refresher registration idempotent under StrictMode.
 
 ## Future scope
 
