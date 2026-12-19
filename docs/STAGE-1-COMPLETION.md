@@ -49,7 +49,7 @@ logs (browser regression test added Day 36). Details: `docs/security.md` section
 
 ## 6. Test coverage and results
 
-Counts at Day 36 (details and the full table in `DAY-36-REPORT.md` section 6): backend @@BACKEND@@;
+Counts at Day 36 (details and the full table in `DAY-36-REPORT.md` section 6): backend 1959 passed, 96% coverage, 21m37s;
 frontend Vitest 834; Playwright 46 mocked and 23 real-backend; collector 57 contract and 1229 unit/process tests;
 linters, type checks and build clean; gitleaks clean on `main` history. CI runs backend, collector, frontend,
 e2e-mocked, e2e-real, docker and secrets jobs.

@@ -64,8 +64,8 @@ script about where an admin sign-out lands, which is `/login/admin` by design, a
 
 | Suite | Result |
 |---|---|
-| Backend pytest (full, with coverage), Mongo on the throwaway instance | @@BACKEND@@ |
-| Backend ruff, ruff format, mypy | @@LINT@@ |
+| Backend pytest (full, with coverage), Mongo on the throwaway instance | 1959 passed, 96% coverage, 21m37s |
+| Backend ruff, ruff format, mypy | clean (261 files formatted, 260 files type-checked) |
 | Frontend Vitest | 834 passed (53 files) |
 | ESLint, Prettier, `tsc -b`, `tsc -p tsconfig.e2e.json` | clean |
 | Production build | OK |
